@@ -15103,6 +15103,81 @@ body:has(#panel-review.active) {
   transform: scale(0.93);
 }
 
+/* True/False (Đ / S) Mode on Trap Flip Card Front */
+.rv-trap-tf-bar {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.rv-trap-tf-btn {
+  height: 38px;
+  border-radius: 11px;
+  border: 1.5px solid #e2e8f0;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 0.94rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.12s ease, box-shadow 0.16s ease;
+}
+
+.rv-trap-tf-btn.is-true:hover,
+.rv-trap-tf-btn.is-true.is-picked {
+  background: #ecfdf5;
+  border-color: #10b981;
+  color: #047857;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.12);
+}
+
+.rv-trap-tf-btn.is-false:hover,
+.rv-trap-tf-btn.is-false.is-picked {
+  background: #fff1f2;
+  border-color: #f43f5e;
+  color: #be123c;
+  box-shadow: 0 0 0 3px rgba(244, 63, 94, 0.12);
+}
+
+.rv-trap-tf-btn:active {
+  transform: scale(0.97);
+}
+
+.rv-ed-tf-pick-group {
+  display: flex;
+  gap: 6px;
+}
+
+.rv-ed-tf-pick {
+  flex: 1;
+  height: 34px;
+  border-radius: 8px;
+  border: 1.5px solid #e2e8f0;
+  background: #ffffff;
+  color: #475569;
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.rv-ed-tf-pick.is-true.is-active {
+  background: #ecfdf5;
+  border-color: #10b981;
+  color: #047857;
+}
+
+.rv-ed-tf-pick.is-false.is-active {
+  background: #fff1f2;
+  border-color: #f43f5e;
+  color: #be123c;
+}
+
 /* Back Face Trap Category Icon Badge + Verdict + Full Breakdown */
 .rv-trap-cat-badge {
   display: inline-flex;

@@ -607,6 +607,14 @@ def build_review_template_xlsx() -> bytes:
             "Viết $S_{10} = \\dfrac{10}{2}[u_1 + 9d] = 105$ (quên nhân $2$ trước $u_1$).",
             "$S_{10} = \\dfrac{10}{2}[2u_1 + 9d] = 5(6 + 18) = \\mathbf{120}$.",
         ],
+        [
+            "Bẫy nhầm dãy không đổi với cấp số cộng",
+            "Dãy số không đổi $5; 5; 5; 5; \\dots$ không phải là một cấp số cộng.",
+            "tf",
+            "S",
+            "Nghĩ rằng cấp số cộng phải tăng hoặc giảm ($d \\neq 0$).",
+            "**Sai.** Dãy không đổi vẫn là cấp số cộng với công sai $d = \\mathbf{0}$.",
+        ],
     ]
 
     sheet4_quizzes = [
@@ -738,10 +746,13 @@ def build_review_template_xlsx() -> bytes:
         ],
         [
             "9. Sheet BayHaySai (Thẻ lật 2 mặt)",
-            "• Mặt trước hiển thị DeBai + ô nhập đáp án (KHÔNG lộ tên bẫy).\n"
+            "• Mặt trước hiển thị DeBai (KHÔNG lộ tên bẫy).\n"
             "• Mặt sau hiển thị TenBay, GiaiThichBay (chỉ ra lỗi hay nhầm) và LoiGiaiDung.\n"
-            "• Cột KieuDapAn: ghi single (1 đáp án; nhiều cách viết tương đương cách nhau dấu ;) hoặc multi (bắt buộc nhập đủ mọi nghiệm, VD: -6; 6).",
-            "KieuDapAn = single, DapAnDung = 21\nhoặc KieuDapAn = multi, DapAnDung = -6; 6",
+            "• Cột KieuDapAn hỗ trợ 3 kiểu:\n"
+            "  - single: 1 đáp án nhập tay (nhiều dạng tương đương cách nhau dấu ;)\n"
+            "  - multi: nhiều nghiệm nhập tay bắt buộc đủ (VD: -6; 6)\n"
+            "  - tf: Đúng/Sai 1 ý lẻ — hiển thị 2 nút Đ và S (DeBai viết thẳng mệnh đề, KHÔNG cần ghi 'Mệnh đề này đúng hay sai'; DapAnDung ghi Đ hoặc S).",
+            "KieuDapAn = single, DapAnDung = 21\nKieuDapAn = multi, DapAnDung = -6; 6\nKieuDapAn = tf, DapAnDung = S",
         ],
         [
             "10. Sheet LuyenNhanh — 3 Phần chuẩn BGD 2025",
@@ -1095,7 +1106,8 @@ def parse_review_lesson_xlsx(raw_bytes: bytes) -> dict:
             mode_tok = _norm_key(_get_cell(row, fmap.get("mode")))
             ans_raw = _get_cell(row, fmap.get("answer"))
             ans_parts = [p.strip() for p in re.split(r"\s*[;|]\s*", ans_raw) if p.strip()]
-            is_multi = mode_tok in ("multi", "nhieu", "nhieu_nghiem", "multiset")
+            is_tf = mode_tok in ("tf", "ds", "dung_sai", "dungsai", "true_false", "bool", "boolean")
+            is_multi = (not is_tf) and mode_tok in ("multi", "nhieu", "nhieu_nghiem", "multiset")
 
             fc: dict = {
                 "id": f"xl-{uid}-f{len(flip_cards) + 1}",
@@ -1106,7 +1118,10 @@ def parse_review_lesson_xlsx(raw_bytes: bytes) -> dict:
                 "trapExplanation": friendly_inline_to_html(_get_cell(row, fmap.get("trap"))),
                 "correctExplanation": friendly_inline_to_html(_get_cell(row, fmap.get("correct"))),
             }
-            if is_multi:
+            if is_tf:
+                fc["answerType"] = "tf"
+                fc["tfAnswer"] = _parse_bool_vn(ans_raw)
+            elif is_multi:
                 fc["acceptedMultiSet"] = ans_parts or [""]
             else:
                 fc["acceptedAnswers"] = ans_parts or [""]

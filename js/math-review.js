@@ -1,4 +1,4 @@
-import { REVIEW_CURRICULUM, DEFAULT_BOX_PRESETS } from './review-data.js?v=20261128j';
+import { REVIEW_CURRICULUM, DEFAULT_BOX_PRESETS } from './review-data.js?v=20261128k';
 import { escapeHtml, escapeAttr, formatShortAnswerSlots } from './exam-engine.js?v=20261127p';
 import { getParametricShortAnswerPool, generateRandomFromShortAnswers } from './review-param.js?v=20261128c';
 import {
@@ -15,7 +15,7 @@ import {
   renderTouch1EditorHtml,
   renderTouch3EditorHtml,
   applyTextareaSnippet,
-} from './math-review-editor.js?v=20261128j';
+} from './math-review-editor.js?v=20261128k';
 
 const LS_BOOKMARKS_KEY = 'math_review_bookmarks';
 const LS_PROGRESS_KEY = 'math_review_progress';
@@ -273,7 +273,17 @@ function normalizeShortAnswer(raw) {
   return s.toLowerCase();
 }
 
+function isTfFlipCard(fc) {
+  return fc?.answerType === 'tf' || typeof fc?.tfAnswer === 'boolean';
+}
+
 function checkTrapAnswer(fc, rawInput) {
+  if (isTfFlipCard(fc)) {
+    if (typeof rawInput === 'boolean') return rawInput === Boolean(fc.tfAnswer);
+    const tok = stripAccents(String(rawInput ?? '').trim()).toLowerCase();
+    const picked = tok === 'true' || tok === 'd' || tok === 'dung' || tok === '1';
+    return picked === Boolean(fc.tfAnswer);
+  }
   const raw = String(rawInput ?? '').trim();
   if (!raw) return false;
 
@@ -1126,6 +1136,9 @@ export function createMathReviewController({ rootEl, uiHelpers, api, getUser, on
       ? `<button type="button" class="rv-nb-jump-ico-btn" data-jump-lesson="${escapeAttr(jumpLessonId)}" data-jump-card="${escapeAttr(fc.id)}" data-tip="Xem bài" title="Xem bài" aria-label="Xem bài">${renderJumpLessonIconSvg()}</button>`
       : '';
 
+    const isTfCard = isTfFlipCard(fc);
+    const tfPicked = attempt && typeof attempt.pickedBool === 'boolean' ? attempt.pickedBool : null;
+
     return `
       <div
         class="rv-flip-card ${isFlipped ? 'is-flipped' : ''} ${isClickFlippable ? 'is-click-flippable' : ''}"
@@ -1133,7 +1146,7 @@ export function createMathReviewController({ rootEl, uiHelpers, api, getUser, on
         data-flip-id="${escapeAttr(fc.id)}"
       >
         <div class="rv-flip-inner">
-          <!-- FRONT: Clean Problem + Answer Input (Zero Trap Spoiler!) -->
+          <!-- FRONT: Clean Problem + Answer Input or Đ/S Buttons (Zero Trap Spoiler!) -->
           <div class="rv-flip-face rv-flip-front">
             <div class="rv-flip-top">
               <span class="rv-flip-badge is-front">${escapeHtml(frontBadgeTxt)}</span>
@@ -1150,23 +1163,48 @@ export function createMathReviewController({ rootEl, uiHelpers, api, getUser, on
             ${showLessonMeta ? `<div class="rv-flip-crumb">${escapeHtml(showLessonMeta)}</div>` : ''}
             <div class="rv-flip-problem"><div class="rv-flip-problem-txt">${fc.problem}</div></div>
             <div class="rv-flip-front-bar">
-              <div class="rv-trap-form" data-trap-form="${escapeAttr(fc.id)}">
-                <input
-                  type="text"
-                  class="rv-trap-input"
-                  data-trap-inp="${escapeAttr(fc.id)}"
-                  placeholder="${escapeAttr(fc.placeholder || 'Nhập đáp án...')}"
-                  value="${escapeAttr(attempt?.raw || '')}"
-                  autocomplete="off"
-                />
-                <button
-                  type="button"
-                  class="rv-trap-enter-btn"
-                  data-trap-submit="${escapeAttr(fc.id)}"
-                  title="Kiểm tra đáp án (Enter)"
-                  aria-label="Kiểm tra đáp án"
-                >${enterIconSvg}</button>
-              </div>
+              ${
+                isTfCard
+                  ? `
+                    <div class="rv-trap-tf-bar" data-trap-form="${escapeAttr(fc.id)}">
+                      <button
+                        type="button"
+                        class="rv-trap-tf-btn is-true ${tfPicked === true ? 'is-picked' : ''}"
+                        data-trap-tf="${escapeAttr(fc.id)}"
+                        data-tf-val="true"
+                        title="Đúng"
+                        aria-label="Đúng"
+                      >Đ</button>
+                      <button
+                        type="button"
+                        class="rv-trap-tf-btn is-false ${tfPicked === false ? 'is-picked' : ''}"
+                        data-trap-tf="${escapeAttr(fc.id)}"
+                        data-tf-val="false"
+                        title="Sai"
+                        aria-label="Sai"
+                      >S</button>
+                    </div>
+                  `
+                  : `
+                    <div class="rv-trap-form" data-trap-form="${escapeAttr(fc.id)}">
+                      <input
+                        type="text"
+                        class="rv-trap-input"
+                        data-trap-inp="${escapeAttr(fc.id)}"
+                        placeholder="${escapeAttr(fc.placeholder || 'Nhập đáp án...')}"
+                        value="${escapeAttr(attempt?.raw || '')}"
+                        autocomplete="off"
+                      />
+                      <button
+                        type="button"
+                        class="rv-trap-enter-btn"
+                        data-trap-submit="${escapeAttr(fc.id)}"
+                        title="Kiểm tra đáp án (Enter)"
+                        aria-label="Kiểm tra đáp án"
+                      >${enterIconSvg}</button>
+                    </div>
+                  `
+              }
               <button
                 type="button"
                 class="rv-flip-ico-btn"
@@ -2557,6 +2595,42 @@ export function createMathReviewController({ rootEl, uiHelpers, api, getUser, on
       });
     });
 
+    rootEl.querySelectorAll('[data-trap-tf]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const fid = btn.dataset.trapTf;
+        const pickedBool = btn.dataset.tfVal === 'true';
+        const cardEl = btn.closest('[data-flip-id]');
+        const fc = flipCardsById.get(fid);
+        if (!fc || !cardEl) return;
+
+        const isCorrect = checkTrapAnswer(fc, pickedBool);
+        const attempt = { raw: pickedBool ? 'Đ' : 'S', pickedBool, isCorrect };
+        state.trapAttempts[fid] = attempt;
+
+        cardEl.querySelectorAll(`[data-trap-tf="${CSS.escape(fid)}"]`).forEach((b) => {
+          b.classList.toggle('is-picked', (b.dataset.tfVal === 'true') === pickedBool);
+        });
+
+        const backEl = cardEl.querySelector('.rv-flip-back');
+        const slotEl = cardEl.querySelector(`[data-verdict-slot="${CSS.escape(fid)}"]`);
+        if (slotEl) slotEl.innerHTML = renderTrapVerdictHtml(attempt);
+        if (backEl) {
+          backEl.classList.toggle('is-won', isCorrect);
+          backEl.classList.toggle('is-trapped', !isCorrect);
+        }
+
+        syncFlipCardHeights(rootEl);
+        state.flippedIds.add(fid);
+        cardEl.classList.add('is-click-flippable');
+        cardEl.classList.add('is-flipped');
+
+        if (!isCorrect) {
+          setTimeout(() => triggerCardWrongShake(cardEl), 340);
+        }
+      });
+    });
+
     rootEl.querySelectorAll('[data-flip-btn]').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -3496,30 +3570,52 @@ export function createMathReviewController({ rootEl, uiHelpers, api, getUser, on
           });
         });
 
-        const syncFlipAnswers = (idx) => {
+        const syncFlipAnswers = (idx, rerenderOnModeSwitch = false) => {
           const fc = rawLesson.flipCards?.[idx];
           if (!fc) return;
           const modeSel = rootEl.querySelector(`[data-ed-flip-ansmode="${idx}"]`);
-          const ansInp = rootEl.querySelector(`[data-ed-flip-ans="${idx}"]`);
-          const tokens = String(ansInp?.value || '')
-            .split(';')
-            .map((s) => s.trim())
-            .filter(Boolean);
-          if (modeSel?.value === 'multi') {
+          const mode = modeSel?.value || 'single';
+          if (mode === 'tf') {
             delete fc.acceptedAnswers;
-            fc.acceptedMultiSet = tokens.length ? tokens : ['0'];
-          } else {
             delete fc.acceptedMultiSet;
-            fc.acceptedAnswers = tokens.length ? tokens : ['0'];
+            fc.answerType = 'tf';
+            if (typeof fc.tfAnswer !== 'boolean') fc.tfAnswer = true;
+          } else {
+            delete fc.answerType;
+            delete fc.tfAnswer;
+            const ansInp = rootEl.querySelector(`[data-ed-flip-ans="${idx}"]`);
+            const tokens = String(ansInp?.value || '')
+              .split(';')
+              .map((s) => s.trim())
+              .filter(Boolean);
+            if (mode === 'multi') {
+              delete fc.acceptedAnswers;
+              fc.acceptedMultiSet = tokens.length ? tokens : ['0'];
+            } else {
+              delete fc.acceptedMultiSet;
+              fc.acceptedAnswers = tokens.length ? tokens : ['0'];
+            }
           }
           markDirty();
+          if (rerenderOnModeSwitch) render();
         };
 
         rootEl.querySelectorAll('[data-ed-flip-ansmode]').forEach((sel) => {
-          sel.addEventListener('change', () => syncFlipAnswers(Number(sel.dataset.edFlipAnsmode)));
+          sel.addEventListener('change', () => syncFlipAnswers(Number(sel.dataset.edFlipAnsmode), true));
         });
         rootEl.querySelectorAll('[data-ed-flip-ans]').forEach((inp) => {
-          inp.addEventListener('input', () => syncFlipAnswers(Number(inp.dataset.edFlipAns)));
+          inp.addEventListener('input', () => syncFlipAnswers(Number(inp.dataset.edFlipAns), false));
+        });
+        rootEl.querySelectorAll('[data-ed-flip-tf]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const idx = Number(btn.dataset.edFlipTf);
+            const fc = rawLesson.flipCards?.[idx];
+            if (!fc) return;
+            fc.answerType = 'tf';
+            fc.tfAnswer = btn.dataset.tfVal === 'true';
+            markDirty();
+            render();
+          });
         });
 
         rootEl.querySelectorAll('[data-ed-flip-move]').forEach((btn) => {

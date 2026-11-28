@@ -676,7 +676,8 @@ export function renderTouch1EditorHtml(lesson, boxPresets, { collapsedIds, trans
           ${flipCards
             .map((fc, idx) => {
               const isCollapsed = collapsedIds.has(`flip:${fc.id}`);
-              const isMulti = Array.isArray(fc.acceptedMultiSet) && fc.acceptedMultiSet.length > 0;
+              const isTf = fc.answerType === 'tf' || typeof fc.tfAnswer === 'boolean';
+              const isMulti = !isTf && Array.isArray(fc.acceptedMultiSet) && fc.acceptedMultiSet.length > 0;
               const ansStr = isMulti ? fc.acceptedMultiSet.join('; ') : (fc.acceptedAnswers || []).join('; ');
               return `
                 <div class="rv-ed-node is-trap-node ${isCollapsed ? 'is-collapsed' : ''}" style="--rv-accent:#e11d48; --rv-bg:#fff1f2; --rv-border:#fecdd3;">
@@ -703,23 +704,35 @@ export function renderTouch1EditorHtml(lesson, boxPresets, { collapsedIds, trans
                   <div class="rv-ed-node-body ${isCollapsed ? 'hidden' : ''}">
                     <div class="rv-ed-grid-2">
                       <label class="rv-ed-field">
-                        <span>Đề bài (Mặt trước)</span>
+                        <span>${isTf ? 'Mệnh đề (Mặt trước — không cần ghi "đúng hay sai")' : 'Đề bài (Mặt trước)'}</span>
                         <textarea class="rv-ed-prose-ta is-box" rows="2" data-ed-flip-field="problem" data-ed-flip-idx="${idx}">${escapeHtml(htmlToFriendlyInline(fc.problem || ''))}</textarea>
                       </label>
                       <div class="rv-ed-field">
                         <span>Đáp án đúng</span>
                         <div class="rv-ed-ans-row">
                           <select class="rv-ed-select is-sm" data-ed-flip-ansmode="${idx}">
-                            <option value="single" ${!isMulti ? 'selected' : ''}>1 đáp án (nhiều dạng cách bởi ;)</option>
+                            <option value="single" ${!isTf && !isMulti ? 'selected' : ''}>1 đáp án (nhiều dạng cách bởi ;)</option>
                             <option value="multi" ${isMulti ? 'selected' : ''}>Nhiều nghiệm bắt buộc đủ (VD: -6; 6)</option>
+                            <option value="tf" ${isTf ? 'selected' : ''}>Đúng / Sai (2 nút Đ · S)</option>
                           </select>
-                          <input
-                            type="text"
-                            class="rv-ed-input"
-                            data-ed-flip-ans="${idx}"
-                            value="${escapeAttr(ansStr)}"
-                            placeholder="${isMulti ? 'VD: -6; 6' : 'VD: 162'}"
-                          />
+                          ${
+                            isTf
+                              ? `
+                                <div class="rv-ed-tf-pick-group">
+                                  <button type="button" class="rv-ed-tf-pick is-true ${fc.tfAnswer === true ? 'is-active' : ''}" data-ed-flip-tf="${idx}" data-tf-val="true">Đ (Đúng)</button>
+                                  <button type="button" class="rv-ed-tf-pick is-false ${fc.tfAnswer === false ? 'is-active' : ''}" data-ed-flip-tf="${idx}" data-tf-val="false">S (Sai)</button>
+                                </div>
+                              `
+                              : `
+                                <input
+                                  type="text"
+                                  class="rv-ed-input"
+                                  data-ed-flip-ans="${idx}"
+                                  value="${escapeAttr(ansStr)}"
+                                  placeholder="${isMulti ? 'VD: -6; 6' : 'VD: 162'}"
+                                />
+                              `
+                          }
                         </div>
                       </div>
                     </div>
