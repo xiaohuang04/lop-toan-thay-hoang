@@ -1388,7 +1388,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
           );
           if (resolved) {
             prog.setStage(88, 'Đang lưu ảnh hình vẽ TikZ vào ngân hàng đề...');
-            await api.updateExam(savedExam.id, savedExam);
+            await api.updateExam(savedExam.id, { ...savedExam, _skipLatexCompile: true });
           }
         }
         prog.setStage(94, 'Đang tải lại danh sách ngân hàng đề...');
@@ -3471,7 +3471,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
               );
               if (resolved) {
                 prog.setStage(88, 'Đang đồng bộ ảnh hình vẽ vào ngân hàng...');
-                await api.updateExam(savedExam.id, savedExam);
+                await api.updateExam(savedExam.id, { ...savedExam, _skipLatexCompile: true });
               }
             }
             prog.setStage(94, 'Đang làm mới danh sách ngân hàng đề...');

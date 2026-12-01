@@ -2372,9 +2372,12 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                     "updatedAt": now_iso(),
                 }
                 compile_warnings: list[str] = []
-                updated, pend_pdfs, batch_pdf = compile_exam_latex_fields(
-                    updated, return_pending=True, warnings_out=compile_warnings
-                )
+                pend_pdfs: dict = {}
+                batch_pdf = None
+                if not body.get("_skipLatexCompile"):
+                    updated, pend_pdfs, batch_pdf = compile_exam_latex_fields(
+                        updated, return_pending=True, warnings_out=compile_warnings
+                    )
                 db["exams"][idx] = updated
                 save_db(db)
                 payload = {"exam": updated}

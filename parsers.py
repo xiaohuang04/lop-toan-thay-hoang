@@ -1039,6 +1039,17 @@ def compile_exam_latex_fields(
     # Each job: (q_dict, field_kind, raw_tex, extra_data)
     jobs: list[tuple[dict, str, str, object]] = []
 
+    def _has_compiled_tikz_html(html: str) -> bool:
+        if not html:
+            return False
+        if "EDULABTIKZPDF" in html or "tikz-placeholder" in html:
+            return False
+        return (
+            'data-tikz-compiled="1"' in html
+            or 'class="tikz-figure"' in html
+            or "<img " in html
+        )
+
     for part_key in ("part1", "part2", "part3", "part4"):
         q_list = exam.get(part_key)
         if not isinstance(q_list, list):
@@ -1052,9 +1063,20 @@ def compile_exam_latex_fields(
                 s_tex = q["stemTex"].strip()
                 q["stemTex"] = s_tex
                 if s_tex:
-                    jobs.append((q, "stem", s_tex, None))
+                    s_hash = _short_tex_hash(s_tex)
+                    existing_stem = str(q.get("stem") or "")
+                    has_tikz_in_stem = "\\begin{tikzpicture}" in s_tex
+                    if (
+                        has_tikz_in_stem
+                        and _has_compiled_tikz_html(existing_stem)
+                        and (q.get("stemTexHash") == s_hash or not q.get("stemTexHash"))
+                    ):
+                        q["stemTexHash"] = s_hash
+                    else:
+                        jobs.append((q, "stem", s_tex, s_hash))
                 else:
                     q["stem"] = ""
+                    q["stemTexHash"] = ""
 
             # 2. Figure LaTeX (TikZ) + Uploaded PNG/JPG images -> figureHtml
             if "figureTex" in q and isinstance(q.get("figureTex"), str):
@@ -1062,18 +1084,7 @@ def compile_exam_latex_fields(
                 q["figureTex"] = f_tex
                 existing_fig = str(q.get("figureHtml") or "")
                 f_hash = _short_tex_hash(f_tex) if f_tex else ""
-                has_unrendered_or_failed = (
-                    "EDULABTIKZPDF" in existing_fig
-                    or "tikz-placeholder" in existing_fig
-                )
-                has_compiled_tikz = (
-                    (not has_unrendered_or_failed)
-                    and (
-                        'data-tikz-compiled="1"' in existing_fig
-                        or 'class="tikz-figure"' in existing_fig
-                        or "<img " in existing_fig
-                    )
-                )
+                has_compiled_tikz = _has_compiled_tikz_html(existing_fig)
                 # Fast path: TikZ source already compiled & unchanged -> skip redundant MiKTeX/cloud run!
                 if f_tex and has_compiled_tikz and (q.get("figureTexHash") == f_hash or not q.get("figureTexHash")):
                     q["figureTexHash"] = f_hash
@@ -1099,9 +1110,20 @@ def compile_exam_latex_fields(
                 e_tex = q["explanationTex"].strip()
                 q["explanationTex"] = e_tex
                 if e_tex:
-                    jobs.append((q, "explanation", e_tex, None))
+                    e_hash = _short_tex_hash(e_tex)
+                    existing_exp = str(q.get("explanation") or "")
+                    has_tikz_in_exp = "\\begin{tikzpicture}" in e_tex
+                    if (
+                        has_tikz_in_exp
+                        and _has_compiled_tikz_html(existing_exp)
+                        and (q.get("explanationTexHash") == e_hash or not q.get("explanationTexHash"))
+                    ):
+                        q["explanationTexHash"] = e_hash
+                    else:
+                        jobs.append((q, "explanation", e_tex, e_hash))
                 else:
                     q["explanation"] = ""
+                    q["explanationTexHash"] = ""
 
     pending_pdfs: dict[str, str] = {}
     batch_pdf: dict | None = None
@@ -1117,9 +1139,21 @@ def compile_exam_latex_fields(
 
         for (q, kind, _raw_tex, extra), proc_text in zip(jobs, processed_parts):
             if kind == "stem":
-                q["stem"] = clean_latex_fragment(proc_text, tikz_tokens, [])
+                compiled_s = clean_latex_fragment(proc_text, tikz_tokens, [])
+                compiled_s = compiled_s.replace(
+                    '<div class="q-figure"><img ',
+                    '<div class="q-figure" data-tikz-compiled="1"><img ',
+                )
+                q["stem"] = compiled_s
+                q["stemTexHash"] = extra
             elif kind == "explanation":
-                q["explanation"] = clean_latex_fragment(proc_text, tikz_tokens, [])
+                compiled_e = clean_latex_fragment(proc_text, tikz_tokens, [])
+                compiled_e = compiled_e.replace(
+                    '<div class="q-figure"><img ',
+                    '<div class="q-figure" data-tikz-compiled="1"><img ',
+                )
+                q["explanation"] = compiled_e
+                q["explanationTexHash"] = extra
             elif kind == "figure":
                 kept_uploads, f_hash = extra
                 compiled_html = clean_latex_fragment(proc_text, tikz_tokens, [])
