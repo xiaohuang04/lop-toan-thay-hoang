@@ -1,6 +1,6 @@
 import { api } from './api.js?v=20261126l';
 import { escapeHtml, escapeAttr } from './exam-engine.js?v=20261127p';
-import { cropPdfFiguresFromFile, replaceTokensInExamOrDeck } from './pdf-reader.js?v=20261126l';
+import { cropPdfFiguresFromFile, replaceTokensInExamOrDeck } from './pdf-reader.js?v=20261201b';
 import { mountAnimatedDropzone } from './ux-dropzone.js?v=20261124z2';
 import {
   normalizeImgKey,

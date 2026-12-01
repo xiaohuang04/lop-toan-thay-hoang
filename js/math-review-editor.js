@@ -82,34 +82,86 @@ export function resolveBoxPreset(typeId, boxPresets) {
   );
 }
 
+function decodeBase64Utf8(b64) {
+  try {
+    const bin = atob(String(b64 || '').trim());
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder('utf-8').decode(bytes);
+  } catch {
+    return '';
+  }
+}
+
 /**
  * Zero-HTML Friendly Text Conversion:
- * Converts stored HTML (`<strong>...</strong>`, `<br/>`) <-> friendly teacher syntax (`**...**`, newlines)
- * so teachers NEVER have to read or write raw HTML tags!
+ * Converts stored HTML (`<strong>...</strong>`, `<br/>`, compiled TikZ figures) <->
+ * friendly teacher syntax (`**...**`, newlines, pure `\begin{tikzpicture}...\end{tikzpicture}`)
+ * so teachers NEVER have to read or write raw HTML tags or base64 SVG!
  */
 export function htmlToFriendlyInline(rawHtml) {
-  return String(rawHtml || '')
+  let s = String(rawHtml || '');
+  // Restore compiled TikZ figure divs back into pure LaTeX \begin{tikzpicture}...\end{tikzpicture}
+  s = s.replace(
+    /<div\b[^>]*class="[^"]*\brv-tikz-fig\b[^"]*"[^>]*data-tikz-src="([^"]+)"[^>]*>[\s\S]*?<\/div>/gi,
+    (_, b64) => {
+      const decoded = decodeBase64Utf8(b64);
+      return decoded ? `\n${decoded}\n` : '';
+    }
+  );
+  return s
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<(strong|b)>([\s\S]*?)<\/\1>/gi, '**$2**')
     .replace(/<(em|i)>([\s\S]*?)<\/\1>/gi, '*$2*')
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n[ \t]+/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
     .trim();
 }
 
 export function friendlyInlineToHtml(rawText) {
   let s = String(rawText || '').trim();
   if (!s) return '';
+  // Protect \begin{tikzpicture}...\end{tikzpicture} blocks from bold/italic/<br/> mangling
+  const tikzBlocks = [];
+  s = s.replace(/\\begin\{tikzpicture\}[\s\S]*?\\end\{tikzpicture\}/g, (match) => {
+    const idx = tikzBlocks.length;
+    tikzBlocks.push(match.replace(/\r\n/g, '\n'));
+    return `@@TIKZBLOCK${idx}@@`;
+  });
   // Convert **bold** -> <strong>bold</strong>
   s = s.replace(/\*\*([\s\S]+?)\*\*/g, '<strong>$1</strong>');
-  // Convert *italic* (avoiding math like \mathbb{N}^* by requiring non-space boundary & not preceded by ^)
-  s = s.replace(/(^|[\s(])\*([^*\n]+?)\*(?=[\s.,;:?!)]|$)/g, '$1<em>$2</em>');
-  // Convert user newlines to <br/> (avoiding extra <br/> immediately before/after $$ block math)
+  // Protect LaTeX $...$ / $$...$$ before italicizing *...*
+  const mathTokens = [];
+  s = s.replace(/\$\$[\s\S]+?\$\$|\$[^$\n]+?\$/g, (match) => {
+    const idx = mathTokens.length;
+    mathTokens.push(match);
+    return `@@MATH${idx}@@`;
+  });
+  s = s.replace(/(^|[\s(>])\*([^*\n]+?)\*(?=[\s.,;:?!<)]|$)/g, '$1<em>$2</em>');
+  mathTokens.forEach((mStr, idx) => {
+    s = s.replace(`@@MATH${idx}@@`, mStr);
+  });
+  // Convert user newlines to <br/> (avoiding extra <br/> immediately before/after $$ block math or TikZ)
   s = s.replace(/\r\n/g, '\n');
   s = s.replace(/\n\s*(\$\$)/g, ' $1');
   s = s.replace(/(\$\$)\s*\n/g, '$1 ');
   s = s.replace(/\n/g, '<br/>');
+  tikzBlocks.forEach((tStr, idx) => {
+    s = s.replace(`<br/>@@TIKZBLOCK${idx}@@<br/>`, `\n${tStr}\n`);
+    s = s.replace(`<br/>@@TIKZBLOCK${idx}@@`, `\n${tStr}`);
+    s = s.replace(`@@TIKZBLOCK${idx}@@<br/>`, `${tStr}\n`);
+    s = s.replace(`@@TIKZBLOCK${idx}@@`, tStr);
+  });
   return s;
+}
+
+export function formatInlinePreviewHtml(html, transformRecallMasksFn) {
+  const safe = String(html || '').replace(
+    /\\begin\{tikzpicture\}[\s\S]*?\\end\{tikzpicture\}/g,
+    '<div class="rv-tikz-pending-pill">📐 Mã hình vẽ TikZ — bấm "Biên dịch TikZ" hoặc "Lưu lên web" để xem hình</div>'
+  );
+  return transformRecallMasksFn ? transformRecallMasksFn(safe) : safe;
 }
 
 /**
@@ -269,6 +321,15 @@ export function renderEditorCommandBarHtml({ isDirty, isSaving, showPresetManage
           <span>Nhập Excel</span>
         </button>
         <input type="file" id="inpImportReviewXlsx" accept=".xlsx" class="hidden" />
+        <button
+          type="button"
+          class="rv-ed-btn"
+          id="btnCompileReviewTikz"
+          title="Biên dịch toàn bộ mã hình LaTeX (TikZ) trong bài học này thành hình vẽ"
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+          <span>Biên dịch TikZ</span>
+        </button>
         <button
           type="button"
           class="rv-ed-btn ${showPresetManager ? 'is-active' : ''}"
@@ -565,6 +626,7 @@ export function renderTouch1EditorHtml(lesson, boxPresets, { collapsedIds, trans
                                     <button type="button" class="rv-ed-micro-btn" data-insert-snip="che" title="Che phần bôi đen khi ôn công thức">Che CT</button>
                                     <button type="button" class="rv-ed-micro-btn" data-insert-snip="frac" title="Chèn phân số">Phân số</button>
                                     <button type="button" class="rv-ed-micro-btn" data-insert-snip="mathblock" title="Chèn công thức dòng riêng">CT dòng riêng</button>
+                                    <button type="button" class="rv-ed-micro-btn" data-insert-snip="tikz" title="Chèn khung mã hình vẽ LaTeX TikZ">+ Hình TikZ</button>
                                     ${
                                       !hasTags
                                         ? `<button type="button" class="rv-ed-micro-btn" data-ed-tag-add="${idx}:${iIdx}" title="Thêm nhóm thẻ chip liệt kê / trường hợp">+ Thẻ phân loại</button>`
@@ -575,7 +637,7 @@ export function renderTouch1EditorHtml(lesson, boxPresets, { collapsedIds, trans
                               </div>
 
                               <div class="rv-ed-inline-prev" id="ed-prev-item-${idx}-${iIdx}">
-                                ${transformRecallMasks(item.html || '')}
+                                ${formatInlinePreviewHtml(item.html || '', transformRecallMasks)}
                               </div>
 
                               ${
@@ -705,7 +767,11 @@ export function renderTouch1EditorHtml(lesson, boxPresets, { collapsedIds, trans
                     <div class="rv-ed-grid-2">
                       <label class="rv-ed-field">
                         <span>${isTf ? 'Mệnh đề (Mặt trước — không cần ghi "đúng hay sai")' : 'Đề bài (Mặt trước)'}</span>
-                        <textarea class="rv-ed-prose-ta is-box" rows="2" data-ed-flip-field="problem" data-ed-flip-idx="${idx}">${escapeHtml(htmlToFriendlyInline(fc.problem || ''))}</textarea>
+                        <textarea id="ed-ta-flip-prob-${idx}" class="rv-ed-prose-ta is-box" rows="2" data-ed-flip-field="problem" data-ed-flip-idx="${idx}">${escapeHtml(htmlToFriendlyInline(fc.problem || ''))}</textarea>
+                        <div class="rv-ed-fmt-bar is-micro" data-fmt-target="flip-prob-${idx}" style="margin-top:4px;">
+                          <button type="button" class="rv-ed-micro-btn" data-insert-snip="bold"><b>B</b> In đậm</button>
+                          <button type="button" class="rv-ed-micro-btn" data-insert-snip="tikz">+ Hình TikZ</button>
+                        </div>
                       </label>
                       <div class="rv-ed-field">
                         <span>Đáp án đúng</span>
@@ -713,14 +779,14 @@ export function renderTouch1EditorHtml(lesson, boxPresets, { collapsedIds, trans
                           <select class="rv-ed-select is-sm" data-ed-flip-ansmode="${idx}">
                             <option value="single" ${!isTf && !isMulti ? 'selected' : ''}>1 đáp án (nhiều dạng cách bởi ;)</option>
                             <option value="multi" ${isMulti ? 'selected' : ''}>Nhiều nghiệm bắt buộc đủ (VD: -6; 6)</option>
-                            <option value="tf" ${isTf ? 'selected' : ''}>Đúng / Sai (2 nút Đ · S)</option>
+                            <option value="tf" ${isTf ? 'selected' : ''}>Đúng / Sai (1 ý)</option>
                           </select>
                           ${
                             isTf
                               ? `
                                 <div class="rv-ed-tf-pick-group">
-                                  <button type="button" class="rv-ed-tf-pick is-true ${fc.tfAnswer === true ? 'is-active' : ''}" data-ed-flip-tf="${idx}" data-tf-val="true">Đ (Đúng)</button>
-                                  <button type="button" class="rv-ed-tf-pick is-false ${fc.tfAnswer === false ? 'is-active' : ''}" data-ed-flip-tf="${idx}" data-tf-val="false">S (Sai)</button>
+                                  <button type="button" class="rv-ed-tf-pick is-true ${fc.tfAnswer === true ? 'is-active' : ''}" data-ed-flip-tf="${idx}" data-tf-val="true">Đúng</button>
+                                  <button type="button" class="rv-ed-tf-pick is-false ${fc.tfAnswer === false ? 'is-active' : ''}" data-ed-flip-tf="${idx}" data-tf-val="false">Sai</button>
                                 </div>
                               `
                               : `
@@ -796,7 +862,11 @@ export function renderTouch3EditorHtml(lesson, { collapsedIds }) {
                   <div class="rv-ed-node-body ${isCollapsed ? 'hidden' : ''}">
                     <label class="rv-ed-field">
                       <span>Nội dung câu hỏi</span>
-                      <textarea class="rv-ed-prose-ta is-box" rows="2" data-ed-mc-field="question" data-ed-mc-idx="${idx}">${escapeHtml(htmlToFriendlyInline(q.question || ''))}</textarea>
+                      <textarea id="ed-ta-mc-q-${idx}" class="rv-ed-prose-ta is-box" rows="2" data-ed-mc-field="question" data-ed-mc-idx="${idx}">${escapeHtml(htmlToFriendlyInline(q.question || ''))}</textarea>
+                      <div class="rv-ed-fmt-bar is-micro" data-fmt-target="mc-q-${idx}" style="margin-top:4px;">
+                        <button type="button" class="rv-ed-micro-btn" data-insert-snip="bold"><b>B</b> In đậm</button>
+                        <button type="button" class="rv-ed-micro-btn" data-insert-snip="tikz">+ Hình TikZ</button>
+                      </div>
                     </label>
                     <div class="rv-ed-mc-opts">
                       ${opts
@@ -856,7 +926,11 @@ export function renderTouch3EditorHtml(lesson, { collapsedIds }) {
                   <div class="rv-ed-node-body ${isCollapsed ? 'hidden' : ''}">
                     <label class="rv-ed-field">
                       <span>Đề dẫn chung</span>
-                      <textarea class="rv-ed-prose-ta is-box" rows="2" data-ed-tf-stem="${idx}">${escapeHtml(htmlToFriendlyInline(q.stem || ''))}</textarea>
+                      <textarea id="ed-ta-tf-stem-${idx}" class="rv-ed-prose-ta is-box" rows="2" data-ed-tf-stem="${idx}">${escapeHtml(htmlToFriendlyInline(q.stem || ''))}</textarea>
+                      <div class="rv-ed-fmt-bar is-micro" data-fmt-target="tf-stem-${idx}" style="margin-top:4px;">
+                        <button type="button" class="rv-ed-micro-btn" data-insert-snip="bold"><b>B</b> In đậm</button>
+                        <button type="button" class="rv-ed-micro-btn" data-insert-snip="tikz">+ Hình TikZ</button>
+                      </div>
                     </label>
                     <div class="rv-ed-sub-tree">
                       <div class="rv-ed-sub-tree-head"><strong>4 mệnh đề a, b, c, d</strong></div>
@@ -916,7 +990,11 @@ export function renderTouch3EditorHtml(lesson, { collapsedIds }) {
                   <div class="rv-ed-node-body ${isCollapsed ? 'hidden' : ''}">
                     <label class="rv-ed-field">
                       <span>Đề bài</span>
-                      <textarea class="rv-ed-prose-ta is-box" rows="2" data-ed-sa-field="question" data-ed-sa-idx="${idx}">${escapeHtml(htmlToFriendlyInline(q.question || ''))}</textarea>
+                      <textarea id="ed-ta-sa-q-${idx}" class="rv-ed-prose-ta is-box" rows="2" data-ed-sa-field="question" data-ed-sa-idx="${idx}">${escapeHtml(htmlToFriendlyInline(q.question || ''))}</textarea>
+                      <div class="rv-ed-fmt-bar is-micro" data-fmt-target="sa-q-${idx}" style="margin-top:4px;">
+                        <button type="button" class="rv-ed-micro-btn" data-insert-snip="bold"><b>B</b> In đậm</button>
+                        <button type="button" class="rv-ed-micro-btn" data-insert-snip="tikz">+ Hình TikZ</button>
+                      </div>
                     </label>
                     <div class="rv-ed-grid-2" style="margin-top:8px;">
                       <label class="rv-ed-field">
@@ -959,6 +1037,9 @@ export function applyTextareaSnippet(textarea, snippetType) {
     cursorOffset = replacement.length;
   } else if (snippetType === 'bold') {
     replacement = `**${sel || 'chữ đậm'}**`;
+    cursorOffset = replacement.length;
+  } else if (snippetType === 'tikz') {
+    replacement = `\n\\begin{tikzpicture}[scale=1]\n  ${sel || '\\draw[->, thick] (0,0) -- (2.5,0) node[right] {$\\vec{a}$};'}\n\\end{tikzpicture}\n`;
     cursorOffset = replacement.length;
   }
 

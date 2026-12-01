@@ -1,12 +1,18 @@
-import { REVIEW_CURRICULUM, DEFAULT_BOX_PRESETS } from './review-data.js?v=20261128k';
+import { REVIEW_CURRICULUM, DEFAULT_BOX_PRESETS } from './review-data.js?v=20261128n';
 import { escapeHtml, escapeAttr, formatShortAnswerSlots } from './exam-engine.js?v=20261127p';
 import { getParametricShortAnswerPool, generateRandomFromShortAnswers } from './review-param.js?v=20261128c';
+import {
+  renderPdfBase64ToPngDataUrl,
+  renderPdfBase64AllPagesToPngs,
+  replaceTokensInExamOrDeck,
+} from './pdf-reader.js?v=20261201b';
 import {
   renderBoxIconSvg,
   deriveBoxColorsFromHex,
   resolveBoxPreset,
   ensureCoreCardItems,
   friendlyInlineToHtml,
+  formatInlinePreviewHtml,
   parseItemForFriendlyEdit,
   buildItemHtmlFromFriendly,
   renderEditorCommandBarHtml,
@@ -15,7 +21,7 @@ import {
   renderTouch1EditorHtml,
   renderTouch3EditorHtml,
   applyTextareaSnippet,
-} from './math-review-editor.js?v=20261128k';
+} from './math-review-editor.js?v=20261128n';
 
 const LS_BOOKMARKS_KEY = 'math_review_bookmarks';
 const LS_PROGRESS_KEY = 'math_review_progress';
@@ -642,6 +648,38 @@ export function createMathReviewController({ rootEl, uiHelpers, api, getUser, on
     }
   }
 
+  async function resolvePendingTikzInReviewTarget(target, batchPdf, pendingPdfs) {
+    if (!target) return target;
+    const tokenToHtml = {};
+    if (batchPdf?.pdfBase64 && Array.isArray(batchPdf.tokens) && batchPdf.tokens.length) {
+      try {
+        const pngs = await renderPdfBase64AllPagesToPngs(batchPdf.pdfBase64);
+        batchPdf.tokens.forEach((tok, idx) => {
+          if (pngs[idx]) {
+            tokenToHtml[tok] = `<img src="${pngs[idx]}" class="tikz-figure" alt="Hình vẽ TikZ" />`;
+          }
+        });
+      } catch {
+        // ignore pdf render fallback error
+      }
+    }
+    if (pendingPdfs && typeof pendingPdfs === 'object') {
+      for (const [tok, b64] of Object.entries(pendingPdfs)) {
+        if (tokenToHtml[tok] || !b64) continue;
+        try {
+          const url = await renderPdfBase64ToPngDataUrl(b64);
+          if (url) tokenToHtml[tok] = `<img src="${url}" class="tikz-figure" alt="Hình vẽ TikZ" />`;
+        } catch {
+          // ignore
+        }
+      }
+    }
+    if (Object.keys(tokenToHtml).length > 0) {
+      return replaceTokensInExamOrDeck(target, tokenToHtml);
+    }
+    return target;
+  }
+
   async function saveCurriculumToServer() {
     if (!isAdmin() || !api?.saveReviewCurriculum || state.isSaving) return;
     state.isSaving = true;
@@ -652,10 +690,29 @@ export function createMathReviewController({ rootEl, uiHelpers, api, getUser, on
         boxPresets,
         grades: serializeCurriculumForServer(curriculum),
       };
-      await api.saveReviewCurriculum(payload);
+      const res = await api.saveReviewCurriculum(payload);
+      if (res?.reviewCurriculum?.grades) {
+        let updatedGrades = await resolvePendingTikzInReviewTarget(
+          res.reviewCurriculum.grades,
+          res.pendingTikzBatchPdf,
+          res.pendingTikzPdfs
+        );
+        // If cloud Render produced browser-rendered PNGs from PDF tokens, persist the resolved PNGs once
+        if (res.pendingTikzBatchPdf || (res.pendingTikzPdfs && Object.keys(res.pendingTikzPdfs).length)) {
+          await api.saveReviewCurriculum({ version: 2, boxPresets, grades: updatedGrades });
+        }
+        curriculum = cloneCurriculumWithGenerators(
+          updatedGrades,
+          builtinGeneratorsMap,
+          builtinCoreCardsMap,
+          builtinFlipCardsMap,
+          builtinLessonsMap,
+          2
+        );
+      }
       state.isDirty = false;
       rebuildIndexes();
-      showToast?.('Đã lưu toàn bộ nội dung Ôn tập lên máy chủ!', 'success');
+      showToast?.('Đã lưu toàn bộ nội dung Ôn tập (kèm biên dịch hình TikZ) lên máy chủ!', 'success');
     } catch (err) {
       showToast?.(err?.message || 'Không thể lưu dữ liệu Ôn tập.', 'error');
     } finally {
@@ -1174,7 +1231,7 @@ export function createMathReviewController({ rootEl, uiHelpers, api, getUser, on
                         data-tf-val="true"
                         title="Đúng"
                         aria-label="Đúng"
-                      >Đ</button>
+                      >Đúng</button>
                       <button
                         type="button"
                         class="rv-trap-tf-btn is-false ${tfPicked === false ? 'is-picked' : ''}"
@@ -1182,7 +1239,7 @@ export function createMathReviewController({ rootEl, uiHelpers, api, getUser, on
                         data-tf-val="false"
                         title="Sai"
                         aria-label="Sai"
-                      >S</button>
+                      >Sai</button>
                     </div>
                   `
                   : `
@@ -2605,7 +2662,7 @@ export function createMathReviewController({ rootEl, uiHelpers, api, getUser, on
         if (!fc || !cardEl) return;
 
         const isCorrect = checkTrapAnswer(fc, pickedBool);
-        const attempt = { raw: pickedBool ? 'Đ' : 'S', pickedBool, isCorrect };
+        const attempt = { raw: pickedBool ? 'Đúng' : 'Sai', pickedBool, isCorrect };
         state.trapAttempts[fid] = attempt;
 
         cardEl.querySelectorAll(`[data-trap-tf="${CSS.escape(fid)}"]`).forEach((b) => {
@@ -2696,6 +2753,44 @@ export function createMathReviewController({ rootEl, uiHelpers, api, getUser, on
 
     rootEl.querySelector('#btnSaveReviewCurriculum')?.addEventListener('click', saveCurriculumToServer);
 
+    rootEl.querySelector('#btnCompileReviewTikz')?.addEventListener('click', async () => {
+      if (!isAdmin() || !api?.compileReviewTikz) return;
+      const enriched = lessonsById.get(state.activeLessonId);
+      const rawLs = enriched?._raw;
+      if (!rawLs) {
+        showToast?.('Chưa chọn bài học để biên dịch hình TikZ.', 'info');
+        return;
+      }
+      const btn = rootEl.querySelector('#btnCompileReviewTikz');
+      if (btn) btn.disabled = true;
+      showToast?.('Đang biên dịch mã hình LaTeX (TikZ)...', 'info');
+      try {
+        const res = await api.compileReviewTikz({ lesson: deepCloneJson(rawLs) });
+        if (res?.lesson) {
+          const resolved = await resolvePendingTikzInReviewTarget(
+            res.lesson,
+            res.pendingTikzBatchPdf,
+            res.pendingTikzPdfs
+          );
+          rawLs.coreCards = resolved.coreCards || rawLs.coreCards;
+          rawLs.flipCards = resolved.flipCards || rawLs.flipCards;
+          rawLs.quizzes = resolved.quizzes || rawLs.quizzes;
+          rebuildIndexes();
+          markDirty();
+          render();
+          if (res.warnings?.length) {
+            showToast?.(`Biên dịch xong kèm cảnh báo: ${res.warnings[0]}`, 'warning');
+          } else {
+            showToast?.('Đã biên dịch xong toàn bộ hình vẽ TikZ trong bài!', 'success');
+          }
+        }
+      } catch (err) {
+        showToast?.(err?.message || 'Lỗi biên dịch hình TikZ.', 'error');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+
     rootEl.querySelectorAll('[data-start-edit-empty]').forEach((btn) => {
       btn.addEventListener('click', () => {
         if (!isAdmin()) return;
@@ -2733,6 +2828,13 @@ export function createMathReviewController({ rootEl, uiHelpers, api, getUser, on
           reader.readAsDataURL(file);
         });
         const parsed = await api.importReviewLessonXlsx({ filename: file.name, dataBase64 });
+        if (parsed?.lesson) {
+          parsed.lesson = await resolvePendingTikzInReviewTarget(
+            parsed.lesson,
+            parsed.pendingTikzBatchPdf,
+            parsed.pendingTikzPdfs
+          );
+        }
         const targetGradeNum = Number(parsed.grade) || 11;
         let gradeObj = curriculum.find((g) => Number(g.grade) === targetGradeNum);
         if (!gradeObj) {
@@ -3383,7 +3485,7 @@ export function createMathReviewController({ rootEl, uiHelpers, api, getUser, on
           previewDebounce = setTimeout(() => {
             const prevEl = rootEl.querySelector(`#ed-prev-item-${cIdx}-${iIdx}`);
             if (prevEl) {
-              prevEl.innerHTML = transformRecallMasks(item.html);
+              prevEl.innerHTML = formatInlinePreviewHtml(item.html, transformRecallMasks);
               triggerMathRender(prevEl);
             }
           }, 140);

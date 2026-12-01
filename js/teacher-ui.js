@@ -5,7 +5,49 @@ import {
   renderPdfBase64AllPagesToPngs,
   cropPdfFiguresFromFile,
   replaceTokensInExamOrDeck,
-} from './pdf-reader.js?v=20261126l';
+} from './pdf-reader.js?v=20261201b';
+
+async function resolveExamPendingTikzPdfs(exam, batchPdf, pendingPdfs, onStatus) {
+  const hasBatch = Boolean(
+    batchPdf && batchPdf.pdfBase64 && Array.isArray(batchPdf.tokens) && batchPdf.tokens.length > 0
+  );
+  const entries = pendingPdfs && typeof pendingPdfs === 'object' ? Object.entries(pendingPdfs) : [];
+  if (!exam || (!hasBatch && entries.length === 0)) return false;
+
+  const totalCount = (hasBatch ? batchPdf.tokens.length : 0) + entries.length;
+  onStatus?.(`Đang dựng ảnh độ nét cao cho ${totalCount} hình vẽ TikZ...`);
+  const imgHtmlByToken = {};
+
+  if (hasBatch) {
+    try {
+      const pngs = await renderPdfBase64AllPagesToPngs(batchPdf.pdfBase64, 2.5);
+      batchPdf.tokens.forEach((tok, idx) => {
+        if (pngs[idx]) {
+          imgHtmlByToken[tok] = `<div class="q-figure" data-tikz-compiled="1"><img src="${pngs[idx]}" class="tikz-figure" alt="Hình vẽ TikZ" /></div>`;
+        } else {
+          imgHtmlByToken[tok] = '<div class="tikz-placeholder">[Không thể dựng trang ảnh hình TikZ]</div>';
+        }
+      });
+    } catch {
+      batchPdf.tokens.forEach((tok) => {
+        imgHtmlByToken[tok] = '<div class="tikz-placeholder">[Không thể dựng ảnh hình TikZ]</div>';
+      });
+    }
+  }
+
+  for (const [tok, b64Pdf] of entries) {
+    if (imgHtmlByToken[tok]) continue;
+    try {
+      const pngUrl = await renderPdfBase64ToPngDataUrl(b64Pdf, 2.5);
+      imgHtmlByToken[tok] = `<div class="q-figure" data-tikz-compiled="1"><img src="${pngUrl}" class="tikz-figure" alt="Hình vẽ TikZ" /></div>`;
+    } catch {
+      imgHtmlByToken[tok] = '<div class="tikz-placeholder">[Không thể dựng ảnh hình TikZ]</div>';
+    }
+  }
+
+  replaceTokensInExamOrDeck(exam, imgHtmlByToken);
+  return true;
+}
 import {
   escapeHtml,
   escapeAttr,
@@ -38,7 +80,7 @@ import {
   bindAnalyticsAdminEvents,
 } from './analytics-admin.js?v=20261124a';
 import { mountAnimatedDropzone } from './ux-dropzone.js?v=20261124z2';
-import { attachJellyTabs } from './ux-effects.js?v=20261125l';
+import { attachJellyTabs, createSaveProgressBar } from './ux-effects.js?v=20261201a';
 import {
   normalizeImgKey,
   readImageFileAsDataUrl,
@@ -670,6 +712,8 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
           <button class="btn btn-primary btn-sm" id="btnSaveExamEditor">Lưu đề thi</button>
         </div>
       </div>
+
+      <div id="edSaveProgressWrap" class="hidden" style="margin-bottom:16px;"></div>
 
       ${
         missingInfo.uniqueNames.length > 0
@@ -1306,22 +1350,60 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
         showToast('Vui lòng nhập tên đề thi.', 'error');
         return;
       }
-      if (ex.part1.length + ex.part2.length + ex.part3.length + (ex.part4?.length || 0) === 0) {
+      const totalQ = ex.part1.length + ex.part2.length + ex.part3.length + (ex.part4?.length || 0);
+      if (totalQ === 0) {
         showToast('Đề thi cần có ít nhất 1 câu hỏi.', 'error');
         return;
       }
+      const saveBtn = rootEl.querySelector('#btnSaveExamEditor');
+      const cancelBtn = rootEl.querySelector('#btnCancelEditor');
+      const progWrap = rootEl.querySelector('#edSaveProgressWrap');
+      const prog = createSaveProgressBar(progWrap);
+      if (saveBtn) {
+        saveBtn.disabled = true;
+        saveBtn.textContent = 'Đang lưu...';
+      }
+      if (cancelBtn) cancelBtn.disabled = true;
+      prog.start([
+        { at: 0, text: `Đang kiểm tra & đóng gói đề thi (${totalQ} câu)...` },
+        { at: 26, text: 'Đang biên dịch mã LaTeX / hình vẽ & đồng bộ máy chủ...' },
+        { at: 64, text: 'Đang cập nhật ngân hàng đề thi...' },
+      ]);
       try {
+        let saveRes;
+        let savedExam = null;
         if (ex.id) {
-          await api.updateExam(ex.id, ex);
-          showToast('Đã lưu chỉnh sửa đề thi!', 'success');
+          saveRes = await api.updateExam(ex.id, ex);
+          savedExam = saveRes?.exam || null;
         } else {
-          await api.createExams(ex);
-          showToast('Đã tạo đề thi mới thành công!', 'success');
+          saveRes = await api.createExams(ex);
+          savedExam = saveRes?.exams?.[0] || null;
         }
+        if (savedExam && (saveRes?.pendingTikzBatchPdf || saveRes?.pendingTikzPdfs)) {
+          prog.setStage(80, 'Đang dựng ảnh độ nét cao cho hình vẽ TikZ...');
+          const resolved = await resolveExamPendingTikzPdfs(
+            savedExam,
+            saveRes.pendingTikzBatchPdf,
+            saveRes.pendingTikzPdfs
+          );
+          if (resolved) {
+            prog.setStage(88, 'Đang lưu ảnh hình vẽ TikZ vào ngân hàng đề...');
+            await api.updateExam(savedExam.id, savedExam);
+          }
+        }
+        prog.setStage(94, 'Đang tải lại danh sách ngân hàng đề...');
+        await prog.finish(ex.id ? '✓ Đã lưu chỉnh sửa đề thi!' : '✓ Đã tạo đề thi mới thành công!');
+        showToast(ex.id ? 'Đã lưu chỉnh sửa đề thi!' : 'Đã tạo đề thi mới thành công!', 'success');
         state.editingExam = null;
         await refresh();
       } catch (err) {
+        prog.fail(err?.message || 'Không thể lưu đề thi.');
         showToast(err.message, 'error');
+        if (saveBtn) {
+          saveBtn.disabled = false;
+          saveBtn.textContent = 'Lưu đề thi';
+        }
+        if (cancelBtn) cancelBtn.disabled = false;
       }
     });
   }
@@ -3167,72 +3249,16 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
         let lastTexFilename = '';
 
         async function resolvePendingTikzPdfs(res) {
-          const batch = res?.pendingTikzBatchPdf;
-          const pending = res?.pendingTikzPdfs;
-          const hasBatch = Boolean(batch && batch.pdfBase64 && Array.isArray(batch.tokens) && batch.tokens.length > 0);
-          const entries = pending && typeof pending === 'object' ? Object.entries(pending) : [];
-          if (!hasBatch && entries.length === 0) return res;
-
-          const totalCount = (hasBatch ? batch.tokens.length : 0) + entries.length;
-          setStatus(`Đang dựng ảnh độ nét cao cho ${totalCount} hình vẽ TikZ...`, 'info');
-          const imgHtmlByToken = {};
-
-          if (hasBatch) {
-            try {
-              const pngs = await renderPdfBase64AllPagesToPngs(batch.pdfBase64, 2.5);
-              batch.tokens.forEach((tok, idx) => {
-                if (pngs[idx]) {
-                  imgHtmlByToken[tok] = `<div class="q-figure"><img src="${pngs[idx]}" class="tikz-figure" alt="Hình vẽ TikZ" /></div>`;
-                } else {
-                  imgHtmlByToken[tok] = '<div class="tikz-placeholder">[Không thể dựng trang ảnh hình TikZ]</div>';
-                }
-              });
-            } catch {
-              batch.tokens.forEach((tok) => {
-                imgHtmlByToken[tok] = '<div class="tikz-placeholder">[Không thể dựng ảnh hình TikZ]</div>';
-              });
-            }
+          await resolveExamPendingTikzPdfs(
+            res?.exam,
+            res?.pendingTikzBatchPdf,
+            res?.pendingTikzPdfs,
+            (msg) => setStatus(msg, 'info')
+          );
+          if (res) {
+            delete res.pendingTikzPdfs;
+            delete res.pendingTikzBatchPdf;
           }
-
-          for (const [tok, b64Pdf] of entries) {
-            try {
-              const pngUrl = await renderPdfBase64ToPngDataUrl(b64Pdf, 2.5);
-              imgHtmlByToken[tok] = `<div class="q-figure"><img src="${pngUrl}" class="tikz-figure" alt="Hình vẽ TikZ" /></div>`;
-            } catch {
-              imgHtmlByToken[tok] = '<div class="tikz-placeholder">[Không thể dựng ảnh hình TikZ]</div>';
-            }
-          }
-
-          const replaceTokens = (str) => {
-            if (typeof str !== 'string') return str;
-            let out = str;
-            for (const [tok, html] of Object.entries(imgHtmlByToken)) {
-              if (out.includes(tok)) out = out.split(tok).join(html);
-            }
-            return out;
-          };
-
-          const ex = res.exam;
-          (ex.part1 || []).forEach((q) => {
-            q.stem = replaceTokens(q.stem);
-            q.explanation = replaceTokens(q.explanation);
-            (q.options || []).forEach((o) => (o.text = replaceTokens(o.text)));
-          });
-          (ex.part2 || []).forEach((q) => {
-            q.stem = replaceTokens(q.stem);
-            q.explanation = replaceTokens(q.explanation);
-            (q.statements || []).forEach((st) => (st.text = replaceTokens(st.text)));
-          });
-          (ex.part3 || []).forEach((q) => {
-            q.stem = replaceTokens(q.stem);
-            q.explanation = replaceTokens(q.explanation);
-          });
-          (ex.part4 || []).forEach((q) => {
-            q.stem = replaceTokens(q.stem);
-            q.explanation = replaceTokens(q.explanation);
-          });
-          delete res.pendingTikzPdfs;
-          delete res.pendingTikzBatchPdf;
           return res;
         }
 
@@ -3400,15 +3426,62 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
         });
 
         btnSaveParsed.addEventListener('click', async () => {
-          if (!parsedResult?.exam) return;
+          if (!parsedResult?.exam || btnSaveParsed.disabled) return;
           syncImportMeta();
+          const ex = parsedResult.exam;
+          const totalQ =
+            (ex.part1?.length || 0) +
+            (ex.part2?.length || 0) +
+            (ex.part3?.length || 0) +
+            (ex.part4?.length || 0);
+          let progWrap = m.querySelector('#impSaveProgressWrap');
+          if (!progWrap) {
+            progWrap = document.createElement('div');
+            progWrap.id = 'impSaveProgressWrap';
+            progWrap.style.marginTop = '12px';
+            previewEl.insertAdjacentElement('afterend', progWrap);
+          }
+          const prog = createSaveProgressBar(progWrap);
+          const closeBtn = m.querySelector('#mCloseImp');
+          btnSaveParsed.disabled = true;
+          btnSaveParsed.textContent = 'Đang lưu...';
+          if (btnEditParsed) btnEditParsed.disabled = true;
+          if (closeBtn) closeBtn.disabled = true;
+
+          prog.start([
+            { at: 0, text: `Đang kiểm tra & đóng gói đề "${ex.title}" (${totalQ} câu)...` },
+            { at: 28, text: 'Đang tải lên & đồng bộ dữ liệu, hình vẽ vào hệ thống...' },
+            { at: 66, text: 'Đang lưu vào ngân hàng đề thi...' },
+          ]);
+          progWrap.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
           try {
-            await api.createExams(parsedResult.exam);
-            closeModal();
-            showToast(`Đã nạp thành công đề "${parsedResult.exam.title}" vào ngân hàng!`, 'success');
+            const createRes = await api.createExams(ex);
+            const savedExam = createRes?.exams?.[0] || null;
+            if (savedExam && (createRes?.pendingTikzBatchPdf || createRes?.pendingTikzPdfs)) {
+              prog.setStage(78, 'Đang dựng ảnh độ nét cao cho hình vẽ TikZ...');
+              const resolved = await resolveExamPendingTikzPdfs(
+                savedExam,
+                createRes.pendingTikzBatchPdf,
+                createRes.pendingTikzPdfs
+              );
+              if (resolved) {
+                prog.setStage(88, 'Đang đồng bộ ảnh hình vẽ vào ngân hàng...');
+                await api.updateExam(savedExam.id, savedExam);
+              }
+            }
+            prog.setStage(94, 'Đang làm mới danh sách ngân hàng đề...');
             await refresh();
+            await prog.finish(`✓ Đã lưu thành công "${ex.title}" vào ngân hàng!`);
+            closeModal();
+            showToast(`Đã nạp thành công đề "${ex.title}" vào ngân hàng!`, 'success');
           } catch (err) {
+            prog.fail(err?.message || 'Lưu đề thất bại. Vui lòng thử lại.');
             setStatus(escapeHtml(err.message), 'error');
+            btnSaveParsed.disabled = false;
+            btnSaveParsed.textContent = 'Lưu ngay vào ngân hàng';
+            if (btnEditParsed) btnEditParsed.disabled = false;
+            if (closeBtn) closeBtn.disabled = false;
           }
         });
       },

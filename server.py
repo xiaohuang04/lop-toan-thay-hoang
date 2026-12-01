@@ -40,7 +40,11 @@ from parsers import (
     parse_presentation_source,
     parse_structured_exam_text,
 )
-from review_xlsx import build_review_template_xlsx, parse_review_lesson_xlsx
+from review_xlsx import (
+    build_review_template_xlsx,
+    compile_tikz_in_review_obj,
+    parse_review_lesson_xlsx,
+)
 from storage import StorageBackend
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -1969,6 +1973,39 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 except Exception as e:
                     return self.send_json(400, {"error": str(e)})
 
+            # Compile LaTeX TikZ diagrams inside a `/on-tap` lesson or grades payload (Admin only)
+            if path == "/api/admin/review-curriculum/compile-tikz":
+                try:
+                    if isinstance(body.get("lesson"), dict):
+                        target = body["lesson"]
+                        compiled, tikz_warnings, pending_pdfs, batch_pdf = compile_tikz_in_review_obj(target)
+                        return self.send_json(
+                            200,
+                            {
+                                "ok": True,
+                                "lesson": compiled,
+                                "warnings": tikz_warnings,
+                                "pendingTikzPdfs": pending_pdfs,
+                                "pendingTikzBatchPdf": batch_pdf,
+                            },
+                        )
+                    if isinstance(body.get("grades"), list):
+                        target = body["grades"]
+                        compiled, tikz_warnings, pending_pdfs, batch_pdf = compile_tikz_in_review_obj(target)
+                        return self.send_json(
+                            200,
+                            {
+                                "ok": True,
+                                "grades": compiled,
+                                "warnings": tikz_warnings,
+                                "pendingTikzPdfs": pending_pdfs,
+                                "pendingTikzBatchPdf": batch_pdf,
+                            },
+                        )
+                    return self.send_json(400, {"error": "Thiếu dữ liệu bài học để biên dịch TikZ."})
+                except Exception as exc:
+                    return self.send_json(400, {"error": f"Lỗi biên dịch hình TikZ: {exc}"})
+
             # Parse Exam from LaTeX (ex_test), Word (.docx), or PDF text
             if path == "/api/admin/review-curriculum/import-xlsx":
                 b64_data = str(body.get("dataBase64", "")).strip()
@@ -2009,6 +2046,8 @@ class EduLabHandler(SimpleHTTPRequestHandler):
             if path == "/api/admin/exams":
                 items = body if isinstance(body, list) else [body]
                 created = []
+                pending_pdfs_out = {}
+                batch_pdf_out = None
                 for item in items:
                     exam = {
                         "id": str(item.get("id") or gen_id("exam")),
@@ -2034,11 +2073,20 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                     # Ensure unique id
                     if any(e["id"] == exam["id"] for e in db["exams"]):
                         exam["id"] = gen_id("exam")
-                    compile_exam_latex_fields(exam)
+                    exam, pend_pdfs, batch_pdf = compile_exam_latex_fields(exam, return_pending=True)
                     db["exams"].insert(0, exam)
                     created.append(exam)
+                    if pend_pdfs:
+                        pending_pdfs_out.update(pend_pdfs)
+                    if batch_pdf and not batch_pdf_out:
+                        batch_pdf_out = batch_pdf
                 save_db(db)
-                return self.send_json(201, {"exams": created})
+                payload = {"exams": created}
+                if pending_pdfs_out:
+                    payload["pendingTikzPdfs"] = pending_pdfs_out
+                if batch_pdf_out:
+                    payload["pendingTikzBatchPdf"] = batch_pdf_out
+                return self.send_json(201, payload)
 
             # Create Student Account
             if path == "/api/admin/students":
@@ -2318,10 +2366,15 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                     "part4": body.get("part4", existing.get("part4", [])),
                     "updatedAt": now_iso(),
                 }
-                compile_exam_latex_fields(updated)
+                updated, pend_pdfs, batch_pdf = compile_exam_latex_fields(updated, return_pending=True)
                 db["exams"][idx] = updated
                 save_db(db)
-                return self.send_json(200, {"exam": updated})
+                payload = {"exam": updated}
+                if pend_pdfs:
+                    payload["pendingTikzPdfs"] = pend_pdfs
+                if batch_pdf:
+                    payload["pendingTikzBatchPdf"] = batch_pdf
+                return self.send_json(200, payload)
 
             # Update Student Account (including optional password reset)
             if path.startswith("/api/admin/students/"):
@@ -2414,15 +2467,25 @@ class EduLabHandler(SimpleHTTPRequestHandler):
             if path == "/api/admin/review-curriculum":
                 if not isinstance(body, dict) or not isinstance(body.get("grades"), list):
                     return self.send_json(400, {"error": "Dữ liệu chương trình Ôn tập không hợp lệ."})
+                grades_data = body["grades"]
+                grades_data, tikz_warnings, pending_pdfs, batch_pdf = compile_tikz_in_review_obj(grades_data)
                 clean_rc = {
                     "version": int(body.get("version") or 1),
                     "updatedAt": now_iso(),
                     "boxPresets": body.get("boxPresets") if isinstance(body.get("boxPresets"), list) else [],
-                    "grades": body["grades"],
+                    "grades": grades_data,
                 }
                 db["review_curriculum"] = clean_rc
                 save_db(db, keys=["review_curriculum"])
-                return self.send_json(200, {"reviewCurriculum": clean_rc})
+                return self.send_json(
+                    200,
+                    {
+                        "reviewCurriculum": clean_rc,
+                        "warnings": tikz_warnings,
+                        "pendingTikzPdfs": pending_pdfs,
+                        "pendingTikzBatchPdf": batch_pdf,
+                    },
+                )
 
             # Update Classroom Newsfeed Post (Admin) — syncs optional linked assignment
             if path.startswith("/api/admin/posts/"):

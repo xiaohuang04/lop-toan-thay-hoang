@@ -13,6 +13,7 @@ Produces and parses a 5-sheet workbook aligned 100% with the unified Cấp số 
 
 from __future__ import annotations
 
+import base64
 import io
 import re
 import uuid
@@ -226,10 +227,23 @@ def _read_xlsx_sheets(raw_bytes: bytes) -> dict[str, list[list[str]]]:
 # ZERO-HTML FRIENDLY TEXT -> HTML CONVERSION (MATCHES math-review-editor.js)
 # =========================================================================
 
+TIKZ_BLOCK_RE = re.compile(r"\\begin\{tikzpicture\}[\s\S]*?\\end\{tikzpicture\}")
+
+
 def friendly_inline_to_html(raw_text: str) -> str:
     s = str(raw_text or "").strip()
     if not s:
         return ""
+    # Protect \begin{tikzpicture}...\end{tikzpicture} blocks completely from bold/italic/<br/> mangling
+    tikz_blocks: list[str] = []
+
+    def _stash_tikz(m: re.Match) -> str:
+        idx = len(tikz_blocks)
+        tikz_blocks.append(m.group(0).replace("\r\n", "\n"))
+        return f"@@TIKZBLOCK{idx}@@"
+
+    s = TIKZ_BLOCK_RE.sub(_stash_tikz, s)
+
     # Bold works even when wrapping inline math like **công sai $d$**
     s = re.sub(r"\*\*([\s\S]+?)\*\*", r"<strong>\1</strong>", s)
     # Protect LaTeX $...$ / $$...$$ before italicizing *...* so \mathbb{N}^* or 2*3 stays untouched
@@ -248,8 +262,102 @@ def friendly_inline_to_html(raw_text: str) -> str:
     s = s.replace("\r\n", "\n")
     s = re.sub(r"\n\s*(\$\$)", r" \1", s)
     s = re.sub(r"(\$\$)\s*\n", r"\1 ", s)
+    s = re.sub(r"\n\s*(@@TIKZBLOCK\d+@@)", r"\n\1", s)
     s = s.replace("\n", "<br/>")
+    for idx, t_str in enumerate(tikz_blocks):
+        s = s.replace(f"<br/>@@TIKZBLOCK{idx}@@<br/>", f"\n{t_str}\n")
+        s = s.replace(f"<br/>@@TIKZBLOCK{idx}@@", f"\n{t_str}")
+        s = s.replace(f"@@TIKZBLOCK{idx}@@<br/>", f"{t_str}\n")
+        s = s.replace(f"@@TIKZBLOCK{idx}@@", t_str)
     return s
+
+
+def _normalize_tikz_inner_breaks(text: str) -> str:
+    """Restore any <br/> accidentally placed inside a \\begin{tikzpicture}...\\end{tikzpicture} block."""
+    if "\\begin{tikzpicture}" not in text:
+        return text
+
+    def _fix(m: re.Match) -> str:
+        return re.sub(r"<br\s*/?>", "\n", m.group(0), flags=re.IGNORECASE)
+
+    return TIKZ_BLOCK_RE.sub(_fix, text)
+
+
+def _wrap_compiled_tikz_with_source(html_or_tok: str, raw_src: str) -> str:
+    """Attach base64 UTF-8 original TikZ LaTeX source (`data-tikz-src`) so edit mode always edits pure LaTeX."""
+    src_b64 = base64.b64encode(raw_src.encode("utf-8")).decode("ascii")
+    if '<div class="q-figure">' in html_or_tok:
+        return html_or_tok.replace(
+            '<div class="q-figure">',
+            f'<div class="q-figure rv-tikz-fig" data-tikz-src="{src_b64}">',
+            1,
+        )
+    return f'<div class="q-figure rv-tikz-fig" data-tikz-src="{src_b64}">{html_or_tok}</div>'
+
+
+def compile_tikz_in_review_obj(obj) -> tuple[object, list[str], dict[str, str], dict | None]:
+    """
+    Recursively scan any `/on-tap` lesson or curriculum object for uncompiled
+    `\\begin{tikzpicture}...\\end{tikzpicture}` blocks in ALL text fields
+    (KienThuc lines, Speech Cloud examples, BayHaySai flip cards, LuyenNhanh MC/TF/SA),
+    compile all unique TikZ blocks in ONE batch via `parsers.compile_tikz_blocks_in_tex`,
+    and replace them with `<div class="q-figure rv-tikz-fig" data-tikz-src="...">...</div>`.
+    """
+    unique_codes: list[str] = []
+    seen_set: set[str] = set()
+
+    def _collect(node):
+        if isinstance(node, str):
+            fixed = _normalize_tikz_inner_breaks(node)
+            for m in TIKZ_BLOCK_RE.finditer(fixed):
+                code = m.group(0)
+                if code not in seen_set:
+                    seen_set.add(code)
+                    unique_codes.append(code)
+        elif isinstance(node, list):
+            for it in node:
+                _collect(it)
+        elif isinstance(node, dict):
+            for k, v in node.items():
+                if k in ("id", "type", "icon", "accent", "bg", "border", "style", "vars"):
+                    continue
+                _collect(v)
+
+    _collect(obj)
+    if not unique_codes:
+        return obj, [], {}, None
+
+    from parsers import compile_tikz_blocks_in_tex
+
+    warnings: list[str] = []
+    combined = "\n\n".join(unique_codes)
+    processed, tikz_tokens, pending_pdfs, batch_pdf, tikz_sources = compile_tikz_blocks_in_tex(combined, warnings)
+
+    # Map original TikZ source -> wrapped HTML (or PDF token wrapped with data-tikz-src)
+    code_to_html: dict[str, str] = {}
+    for tok, src in tikz_sources.items():
+        rendered = tikz_tokens.get(tok, "")
+        if rendered:
+            code_to_html[src] = _wrap_compiled_tikz_with_source(rendered, src)
+
+    def _replace(node):
+        if isinstance(node, str):
+            if "\\begin{tikzpicture}" not in node:
+                return node
+            fixed = _normalize_tikz_inner_breaks(node)
+            return TIKZ_BLOCK_RE.sub(lambda m: code_to_html.get(m.group(0), m.group(0)), fixed)
+        if isinstance(node, list):
+            return [_replace(it) for it in node]
+        if isinstance(node, dict):
+            for k in list(node.keys()):
+                if k in ("id", "type", "icon", "accent", "bg", "border", "style", "vars"):
+                    continue
+                node[k] = _replace(node[k])
+            return node
+        return node
+
+    _replace(obj)
+    return obj, warnings, pending_pdfs, batch_pdf
 
 
 def _build_item_html(text: str, tags_kind: str, raw_tags: str) -> str:
@@ -1238,6 +1346,11 @@ def parse_review_lesson_xlsx(raw_bytes: bytes) -> dict:
         },
     }
 
+    # Automatically compile any \begin{tikzpicture}...\end{tikzpicture} blocks across the imported lesson
+    lesson, tikz_warnings, pending_tikz_pdfs, pending_tikz_batch_pdf = compile_tikz_in_review_obj(lesson)
+    if tikz_warnings:
+        warnings.extend(tikz_warnings)
+
     total_lines = sum(len(c.get("items", [])) for c in core_cards)
     total_examples = sum(1 for c in core_cards for it in c.get("items", []) if it.get("hasExample"))
 
@@ -1256,4 +1369,6 @@ def parse_review_lesson_xlsx(raw_bytes: bytes) -> dict:
             "saCount": len(sas),
         },
         "warnings": warnings,
+        "pendingTikzPdfs": pending_tikz_pdfs,
+        "pendingTikzBatchPdf": pending_tikz_batch_pdf,
     }

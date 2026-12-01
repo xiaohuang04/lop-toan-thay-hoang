@@ -1178,3 +1178,109 @@ export function initAnimateUiPrimitives() {
   mo.observe(document.body, { childList: true, subtree: true });
 }
 
+// =========================================================================
+// SMOOTH STAGED SAVE PROGRESS BAR (Exam Bank Save & Editor Save)
+// =========================================================================
+export function createSaveProgressBar(containerEl) {
+  let timerId = null;
+  let currentPct = 0;
+
+  function renderHtml(pct, label, tone = '') {
+    return `
+      <div class="ux-save-prog ${tone}">
+        <div class="ux-save-prog-head">
+          <span class="ux-save-prog-status">
+            <span class="ux-save-prog-dot" aria-hidden="true"></span>
+            <span class="ux-save-prog-label">${escHtml(label)}</span>
+          </span>
+          <span class="ux-save-prog-pct">${Math.round(pct)}%</span>
+        </div>
+        <div class="ux-save-prog-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pct)}">
+          <div class="ux-save-prog-fill" style="width:${Math.max(2, Math.min(100, pct))}%"></div>
+        </div>
+      </div>
+    `;
+  }
+
+  function updateDom(pct, label, tone = '') {
+    if (!containerEl) return;
+    currentPct = Math.max(0, Math.min(100, pct));
+    const root = containerEl.querySelector('.ux-save-prog');
+    if (!root) {
+      containerEl.innerHTML = renderHtml(currentPct, label, tone);
+      containerEl.classList.remove('hidden');
+      return;
+    }
+    root.classList.remove('is-done', 'is-error');
+    if (tone) root.classList.add(tone);
+    const lblEl = root.querySelector('.ux-save-prog-label');
+    const pctEl = root.querySelector('.ux-save-prog-pct');
+    const fillEl = root.querySelector('.ux-save-prog-fill');
+    const trackEl = root.querySelector('.ux-save-prog-track');
+    if (lblEl && label) lblEl.textContent = label;
+    if (pctEl) pctEl.textContent = `${Math.round(currentPct)}%`;
+    if (fillEl) fillEl.style.width = `${Math.max(2, currentPct)}%`;
+    if (trackEl) trackEl.setAttribute('aria-valuenow', String(Math.round(currentPct)));
+  }
+
+  function stopTimer() {
+    if (timerId) {
+      clearInterval(timerId);
+      timerId = null;
+    }
+  }
+
+  return {
+    start(stages = [
+      { at: 0, text: 'Đang kiểm tra & đóng gói đề thi...' },
+      { at: 28, text: 'Đang tải lên & xử lý công thức, hình vẽ...' },
+      { at: 62, text: 'Đang lưu dữ liệu vào ngân hàng đề...' },
+    ]) {
+      stopTimer();
+      currentPct = 10;
+      const firstText = stages[0]?.text || 'Đang lưu đề thi...';
+      if (containerEl) {
+        containerEl.innerHTML = renderHtml(currentPct, firstText, '');
+        containerEl.classList.remove('hidden');
+      }
+      timerId = setInterval(() => {
+        // Asymptotic smooth easing up to 90% while waiting for backend
+        const remaining = 90 - currentPct;
+        if (remaining > 0.4) {
+          currentPct += Math.max(0.6, remaining * 0.14);
+        }
+        let stageText = firstText;
+        for (const st of stages) {
+          if (currentPct >= st.at) stageText = st.text;
+        }
+        updateDom(currentPct, stageText, '');
+      }, 220);
+    },
+
+    setStage(pct, label) {
+      if (pct > currentPct) currentPct = pct;
+      updateDom(currentPct, label, '');
+    },
+
+    finish(label = '✓ Đã lưu thành công vào ngân hàng đề!') {
+      stopTimer();
+      updateDom(100, label, 'is-done');
+      return new Promise((resolve) => setTimeout(resolve, 360));
+    },
+
+    fail(label = 'Không thể lưu đề thi. Vui lòng thử lại.') {
+      stopTimer();
+      updateDom(Math.max(currentPct, 15), label, 'is-error');
+    },
+
+    reset() {
+      stopTimer();
+      currentPct = 0;
+      if (containerEl) {
+        containerEl.innerHTML = '';
+        containerEl.classList.add('hidden');
+      }
+    },
+  };
+}
+

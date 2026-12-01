@@ -530,7 +530,8 @@ export async function cropPdfFiguresFromFile(file, pendingPdfFigures = [], scale
 }
 
 /**
- * Replace placeholder figure tokens across all 4 parts of an exam or slide deck object in place.
+ * Replace placeholder figure tokens across all 4 parts of an exam/slide deck (including figureHtml),
+ * or recursively across any review curriculum / lesson object in place.
  */
 export function replaceTokensInExamOrDeck(obj, tokenMap = {}) {
   if (!obj || !tokenMap || typeof tokenMap !== 'object') return obj;
@@ -546,23 +547,54 @@ export function replaceTokensInExamOrDeck(obj, tokenMap = {}) {
     return out;
   };
 
-  (obj.part1 || []).forEach((q) => {
-    q.stem = swap(q.stem);
-    q.explanation = swap(q.explanation);
-    (q.options || []).forEach((o) => (o.text = swap(o.text)));
-  });
-  (obj.part2 || []).forEach((q) => {
-    q.stem = swap(q.stem);
-    q.explanation = swap(q.explanation);
-    (q.statements || []).forEach((st) => (st.text = swap(st.text)));
-  });
-  (obj.part3 || []).forEach((q) => {
-    q.stem = swap(q.stem);
-    q.explanation = swap(q.explanation);
-  });
-  (obj.part4 || []).forEach((q) => {
-    q.stem = swap(q.stem);
-    q.explanation = swap(q.explanation);
-  });
-  return obj;
+  const hasExamParts =
+    Array.isArray(obj.part1) ||
+    Array.isArray(obj.part2) ||
+    Array.isArray(obj.part3) ||
+    Array.isArray(obj.part4);
+
+  if (hasExamParts) {
+    (obj.part1 || []).forEach((q) => {
+      q.stem = swap(q.stem);
+      q.figureHtml = swap(q.figureHtml);
+      q.explanation = swap(q.explanation);
+      (q.options || []).forEach((o) => (o.text = swap(o.text)));
+    });
+    (obj.part2 || []).forEach((q) => {
+      q.stem = swap(q.stem);
+      q.figureHtml = swap(q.figureHtml);
+      q.explanation = swap(q.explanation);
+      (q.statements || []).forEach((st) => (st.text = swap(st.text)));
+    });
+    (obj.part3 || []).forEach((q) => {
+      q.stem = swap(q.stem);
+      q.figureHtml = swap(q.figureHtml);
+      q.explanation = swap(q.explanation);
+    });
+    (obj.part4 || []).forEach((q) => {
+      q.stem = swap(q.stem);
+      q.figureHtml = swap(q.figureHtml);
+      q.explanation = swap(q.explanation);
+    });
+    return obj;
+  }
+
+  // Generic recursive walk for /on-tap review curriculum / lesson objects
+  const walk = (node) => {
+    if (typeof node === 'string') return swap(node);
+    if (Array.isArray(node)) {
+      for (let i = 0; i < node.length; i++) {
+        node[i] = walk(node[i]);
+      }
+      return node;
+    }
+    if (node && typeof node === 'object') {
+      for (const k of Object.keys(node)) {
+        if (k === 'stemTex' || k === 'figureTex' || k === 'explanationTex') continue;
+        node[k] = walk(node[k]);
+      }
+    }
+    return node;
+  };
+  return walk(obj);
 }

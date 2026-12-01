@@ -188,10 +188,11 @@ def _build_tikz_standalone_doc(tikz_codes: str | list[str]) -> str:
     extra_block = "\n".join(extra_pkgs)
     body = "\n\n".join(cleaned_list)
     return (
+        r"\PassOptionsToPackage{dvipsnames,svgnames}{xcolor}" "\n"
         r"\documentclass[tikz,multi=tikzpicture,border=4pt]{standalone}" "\n"
         r"\usepackage[utf8]{inputenc}" "\n"
         r"\usepackage[T5]{fontenc}" "\n"
-        r"\usepackage[dvipsnames,svgnames]{xcolor}" "\n"
+        r"\usepackage{xcolor}" "\n"
         r"\usepackage{amsmath,amssymb,mathrsfs}" "\n"
         r"\usepackage{tikz}" "\n"
         r"\usetikzlibrary{calc,angles,quotes,intersections,patterns,arrows,arrows.meta,shapes.geometric,decorations.markings,decorations.pathreplacing,positioning,3d,backgrounds,fit}" "\n"
@@ -933,18 +934,32 @@ def _compile_figure_tex_to_html(figure_tex: str, warnings: list[str]) -> str:
     return html
 
 
-def compile_exam_latex_fields(exam: dict) -> dict:
+def _short_tex_hash(text: str) -> str:
+    import hashlib
+    return hashlib.md5(str(text or "").strip().encode("utf-8")).hexdigest()[:12]
+
+
+def compile_exam_latex_fields(exam: dict, return_pending: bool = False):
     """
     Compile teacher-edited pure LaTeX fields (`stemTex`, `figureTex`, `explanationTex`)
     into rendered HTML (`stem`, `figureHtml`, `explanation`) while preserving uploaded PNG/JPG images.
+    - Skips redundant TikZ recompilation when `figureTex` is unchanged and `figureHtml` already has compiled TikZ!
+    - Batches all remaining TikZ blocks across the entire exam into a SINGLE `compile_tikz_blocks_in_tex` call
+      so cloud PDF fallback generates unique tokens (`EDULABTIKZPDF0END`, `EDULABTIKZPDF1END`, ...) and returns
+      `pending_pdfs` / `batch_pdf` cleanly instead of discarding them!
     """
     if not isinstance(exam, dict):
-        return exam
+        return (exam, {}, None) if return_pending else exam
+
     warnings: list[str] = []
     img_block_re = re.compile(
         r'<div\b[^>]*class="[^"]*\bq-figure\b[^"]*"[^>]*>[\s\S]*?<\/div>',
         flags=re.IGNORECASE,
     )
+
+    # Pass 1: Collect every LaTeX field that needs compiling into a single batch
+    # Each job: (q_dict, field_kind, raw_tex, extra_data)
+    jobs: list[tuple[dict, str, str, object]] = []
 
     for part_key in ("part1", "part2", "part3", "part4"):
         q_list = exam.get(part_key)
@@ -959,8 +974,7 @@ def compile_exam_latex_fields(exam: dict) -> dict:
                 s_tex = q["stemTex"].strip()
                 q["stemTex"] = s_tex
                 if s_tex:
-                    proc, t_toks, _, _, _ = compile_tikz_blocks_in_tex(s_tex, warnings)
-                    q["stem"] = clean_latex_fragment(proc, t_toks, [])
+                    jobs.append((q, "stem", s_tex, None))
                 else:
                     q["stem"] = ""
 
@@ -969,29 +983,74 @@ def compile_exam_latex_fields(exam: dict) -> dict:
                 f_tex = q["figureTex"].strip()
                 q["figureTex"] = f_tex
                 existing_fig = str(q.get("figureHtml") or "")
-                # Preserve non-TikZ uploaded PNG/JPG blocks cleanly
-                kept_uploads = [
-                    m.group(0)
-                    for m in img_block_re.finditer(existing_fig)
-                    if (
-                        'data-tikz-compiled="1"' not in m.group(0)
-                        and 'class="tikz-figure"' not in m.group(0)
+                f_hash = _short_tex_hash(f_tex) if f_tex else ""
+                has_unrendered_pdf_tok = "EDULABTIKZPDF" in existing_fig
+                has_compiled_tikz = (
+                    (not has_unrendered_pdf_tok)
+                    and (
+                        'data-tikz-compiled="1"' in existing_fig
+                        or 'class="tikz-figure"' in existing_fig
+                        or "<img " in existing_fig
                     )
-                    or 'data-upload-img="1"' in m.group(0)
-                ]
-                compiled_tikz = _compile_figure_tex_to_html(f_tex, warnings) if f_tex else ""
-                q["figureHtml"] = (compiled_tikz + "".join(kept_uploads)).strip()
+                )
+                # Fast path: TikZ source already compiled & unchanged -> skip redundant MiKTeX/cloud run!
+                if f_tex and has_compiled_tikz and (q.get("figureTexHash") == f_hash or not q.get("figureTexHash")):
+                    q["figureTexHash"] = f_hash
+                else:
+                    # Preserve non-TikZ uploaded PNG/JPG blocks cleanly
+                    kept_uploads = [
+                        m.group(0)
+                        for m in img_block_re.finditer(existing_fig)
+                        if (
+                            'data-tikz-compiled="1"' not in m.group(0)
+                            and 'class="tikz-figure"' not in m.group(0)
+                        )
+                        or 'data-upload-img="1"' in m.group(0)
+                    ]
+                    if f_tex:
+                        jobs.append((q, "figure", f_tex, (kept_uploads, f_hash)))
+                    else:
+                        q["figureHtml"] = "".join(kept_uploads).strip()
+                        q["figureTexHash"] = ""
 
             # 3. Explanation LaTeX -> rendered HTML
             if "explanationTex" in q and isinstance(q.get("explanationTex"), str):
                 e_tex = q["explanationTex"].strip()
                 q["explanationTex"] = e_tex
                 if e_tex:
-                    proc, t_toks, _, _, _ = compile_tikz_blocks_in_tex(e_tex, warnings)
-                    q["explanation"] = clean_latex_fragment(proc, t_toks, [])
+                    jobs.append((q, "explanation", e_tex, None))
                 else:
                     q["explanation"] = ""
 
+    pending_pdfs: dict[str, str] = {}
+    batch_pdf: dict | None = None
+
+    if jobs:
+        sep = "\nEDULABEXAMCOMPILEFIELDSEP\n"
+        combined = sep.join(job[2] for job in jobs)
+        processed_combined, tikz_tokens, pending_pdfs, batch_pdf, _ = compile_tikz_blocks_in_tex(combined, warnings)
+        processed_parts = processed_combined.split(sep)
+        # Safety fallback if separator count somehow differed
+        if len(processed_parts) != len(jobs):
+            processed_parts = [job[2] for job in jobs]
+
+        for (q, kind, _raw_tex, extra), proc_text in zip(jobs, processed_parts):
+            if kind == "stem":
+                q["stem"] = clean_latex_fragment(proc_text, tikz_tokens, [])
+            elif kind == "explanation":
+                q["explanation"] = clean_latex_fragment(proc_text, tikz_tokens, [])
+            elif kind == "figure":
+                kept_uploads, f_hash = extra
+                compiled_html = clean_latex_fragment(proc_text, tikz_tokens, [])
+                compiled_html = compiled_html.replace(
+                    '<div class="q-figure"><img ',
+                    '<div class="q-figure" data-tikz-compiled="1"><img ',
+                )
+                q["figureHtml"] = (compiled_html + "".join(kept_uploads)).strip()
+                q["figureTexHash"] = f_hash
+
+    if return_pending:
+        return exam, pending_pdfs, batch_pdf
     return exam
 
 

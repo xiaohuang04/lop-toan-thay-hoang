@@ -44,6 +44,7 @@ class StorageBackend:
 
         # Write-through memory cache so reads are instant on single-instance Render
         self._db_cache: dict | None = None
+        self._db_mtime: float | None = None
         self._sessions_cache: dict | None = None
         self._models_cache: list[dict] | None = None
 
@@ -222,6 +223,10 @@ class StorageBackend:
                 if not isinstance(db.get("review_curriculum"), dict):
                     db["review_curriculum"] = None
                 self._db_cache = db
+                try:
+                    self._db_mtime = self.db_file.stat().st_mtime
+                except OSError:
+                    self._db_mtime = None
                 return db
         db = self.seed_factory()
         db.setdefault("posts", [])
@@ -234,10 +239,21 @@ class StorageBackend:
         db.setdefault("review_curriculum", None)
         self._atomic_write_json(self.db_file, db)
         self._db_cache = db
+        try:
+            self._db_mtime = self.db_file.stat().st_mtime
+        except OSError:
+            self._db_mtime = None
         return db
 
     def load_db(self) -> dict:
         if self._db_cache is not None:
+            if not self.use_supabase and self.db_file.exists():
+                try:
+                    cur_mtime = self.db_file.stat().st_mtime
+                    if self._db_mtime is None or cur_mtime != self._db_mtime:
+                        return self._init_local()
+                except OSError:
+                    pass
             return self._db_cache
         return self.init()
 
@@ -260,6 +276,10 @@ class StorageBackend:
             )
         else:
             self._atomic_write_json(self.db_file, db)
+            try:
+                self._db_mtime = self.db_file.stat().st_mtime
+            except OSError:
+                self._db_mtime = None
 
     def load_sessions(self) -> dict:
         if self._sessions_cache is not None:
