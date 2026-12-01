@@ -2048,6 +2048,7 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 created = []
                 pending_pdfs_out = {}
                 batch_pdf_out = None
+                compile_warnings: list[str] = []
                 for item in items:
                     exam = {
                         "id": str(item.get("id") or gen_id("exam")),
@@ -2073,7 +2074,9 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                     # Ensure unique id
                     if any(e["id"] == exam["id"] for e in db["exams"]):
                         exam["id"] = gen_id("exam")
-                    exam, pend_pdfs, batch_pdf = compile_exam_latex_fields(exam, return_pending=True)
+                    exam, pend_pdfs, batch_pdf = compile_exam_latex_fields(
+                        exam, return_pending=True, warnings_out=compile_warnings
+                    )
                     db["exams"].insert(0, exam)
                     created.append(exam)
                     if pend_pdfs:
@@ -2086,6 +2089,8 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                     payload["pendingTikzPdfs"] = pending_pdfs_out
                 if batch_pdf_out:
                     payload["pendingTikzBatchPdf"] = batch_pdf_out
+                if compile_warnings:
+                    payload["warnings"] = compile_warnings
                 return self.send_json(201, payload)
 
             # Create Student Account
@@ -2366,7 +2371,10 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                     "part4": body.get("part4", existing.get("part4", [])),
                     "updatedAt": now_iso(),
                 }
-                updated, pend_pdfs, batch_pdf = compile_exam_latex_fields(updated, return_pending=True)
+                compile_warnings: list[str] = []
+                updated, pend_pdfs, batch_pdf = compile_exam_latex_fields(
+                    updated, return_pending=True, warnings_out=compile_warnings
+                )
                 db["exams"][idx] = updated
                 save_db(db)
                 payload = {"exam": updated}
@@ -2374,6 +2382,8 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                     payload["pendingTikzPdfs"] = pend_pdfs
                 if batch_pdf:
                     payload["pendingTikzBatchPdf"] = batch_pdf
+                if compile_warnings:
+                    payload["warnings"] = compile_warnings
                 return self.send_json(200, payload)
 
             # Update Student Account (including optional password reset)

@@ -267,8 +267,59 @@ def _compile_single_tikz_local(tikz_code: str) -> tuple[str | None, str | None]:
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
-def _request_ytotech_pdf(doc: str, retries: int = 2) -> tuple[bytes | None, str | None]:
-    """Send a standalone LaTeX doc to latex.ytotech.com with automatic retry on HTTP 429."""
+def _request_texlive_pdf(doc: str, timeout: int = 22) -> tuple[bytes | None, str | None, bool]:
+    """
+    Primary cloud compiler via texlive.net (~2.5s for full multi-page TikZ batch with full TeX Live:
+    T5 Vietnamese, tkz-euclide, tkz-tab, pgfplots, tikz-3dplot, standalone).
+    Returns (pdf_bytes_or_none, err_or_none, is_syntax_error).
+    """
+    boundary = "----EduLabTeXLiveBoundary7f3a"
+
+    def _part(name: str, val: str) -> bytes:
+        return (
+            f"--{boundary}\r\n"
+            f'Content-Disposition: form-data; name="{name}"\r\n\r\n'
+            f"{val}\r\n"
+        ).encode("utf-8")
+
+    body = (
+        _part("filename[]", "document.tex")
+        + _part("filecontents[]", doc)
+        + _part("engine", "pdflatex")
+        + _part("return", "pdf")
+        + f"--{boundary}--\r\n".encode("utf-8")
+    )
+    req = urllib.request.Request(
+        "https://texlive.net/cgi-bin/latexcgi",
+        data=body,
+        headers={
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "User-Agent": "EduLab/2025",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read()
+            if raw and raw.startswith(b"%PDF"):
+                return raw, None, False
+            text = raw.decode("utf-8", errors="replace")
+            err_lines = [ln.strip() for ln in text.splitlines() if ln.strip().startswith("!")]
+            if err_lines:
+                return None, err_lines[0][:140], True
+            return None, "texlive.net không trả về PDF hợp lệ", False
+    except urllib.error.HTTPError as e:
+        body_txt = e.read().decode("utf-8", errors="replace")
+        err_lines = [ln.strip() for ln in body_txt.splitlines() if ln.strip().startswith("!")]
+        if err_lines:
+            return None, err_lines[0][:140], True
+        return None, f"texlive.net HTTP {e.code}", False
+    except Exception as exc:
+        return None, f"texlive.net: {exc}", False
+
+
+def _request_ytotech_pdf(doc: str, retries: int = 1, timeout: int = 18) -> tuple[bytes | None, str | None, bool]:
+    """Secondary fallback cloud compiler via latex.ytotech.com with capped timeout."""
     payload = json.dumps({
         "compiler": "pdflatex",
         "resources": [{"main": True, "content": doc}],
@@ -283,40 +334,51 @@ def _request_ytotech_pdf(doc: str, retries: int = 2) -> tuple[bytes | None, str 
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=35) as resp:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
                 ctype = resp.headers.get("Content-Type", "")
                 raw = resp.read()
                 if ("application/pdf" in ctype or raw.startswith(b"%PDF")) and raw:
-                    return raw, None
-                return None, "Phản hồi biên dịch không phải PDF"
+                    return raw, None, False
+                return None, "Phản hồi biên dịch không phải PDF", False
         except urllib.error.HTTPError as e:
             body = e.read().decode("utf-8", errors="replace")
             if e.code == 429 and attempt < retries:
-                time.sleep(2.2 * (attempt + 1))
+                time.sleep(1.5 * (attempt + 1))
                 continue
             try:
                 j = json.loads(body)
                 logs = str(j.get("logs", ""))
                 err_lines = [ln.strip() for ln in logs.splitlines() if ln.strip().startswith("!")]
                 if err_lines:
-                    return None, err_lines[0][:120]
+                    return None, err_lines[0][:140], True
             except Exception:
                 pass
-            last_err = f"HTTP {e.code}"
+            last_err = f"ytotech HTTP {e.code}"
             break
         except Exception as exc:
-            last_err = str(exc)
+            last_err = f"ytotech: {exc}"
             break
-    return None, last_err
+    return None, last_err, False
+
+
+def _request_cloud_pdf(doc: str) -> tuple[bytes | None, str | None, bool]:
+    """Compile standalone TikZ LaTeX on cloud: fast texlive.net first, fallback to ytotech on network error."""
+    raw, err, is_syntax = _request_texlive_pdf(doc, timeout=22)
+    if raw or is_syntax:
+        return raw, err, is_syntax
+    raw2, err2, is_syntax2 = _request_ytotech_pdf(doc, retries=1, timeout=18)
+    if raw2 or is_syntax2:
+        return raw2, err2, is_syntax2
+    return None, err or err2, False
 
 
 def _compile_single_tikz_cloud(tikz_code: str) -> tuple[str | None, str | None, str | None]:
     """
-    Cloud compiler (for Render.com where pdflatex is not installed) via latex.ytotech.com.
+    Cloud compiler (for Render.com where pdflatex is not installed) via texlive.net -> ytotech fallback.
     Returns (html_or_none, pdf_b64_or_none, err_or_none).
     """
     doc = _build_tikz_standalone_doc(tikz_code)
-    raw, err = _request_ytotech_pdf(doc, retries=2)
+    raw, err, _ = _request_cloud_pdf(doc)
     if not raw:
         return None, None, err
 
@@ -338,8 +400,8 @@ def compile_tikz_blocks_in_tex(raw_tex: str, warnings: list[str]) -> tuple[str, 
     """
     Find all \\begin{tikzpicture}...\\end{tikzpicture} blocks in raw_tex:
     - Local MiKTeX: compiles in parallel to crisp vector SVG.
-    - Cloud (Render): compiles ALL diagrams in 1 SINGLE multi-page standalone PDF request (zero HTTP 429!);
-      falls back to sequential 1-by-1 with backoff only if a single broken diagram breaks the batch.
+    - Cloud (Render): compiles ALL diagrams in 1 SINGLE multi-page standalone PDF request via fast texlive.net (~2.5s);
+      if 1 broken diagram causes a syntax error in the batch, compiles remaining diagrams in parallel (max 3 workers).
     """
     pattern = re.compile(r"\\begin\{tikzpicture\}[\s\S]*?\\end\{tikzpicture\}")
     matches = list(pattern.finditer(raw_tex))
@@ -360,9 +422,9 @@ def compile_tikz_blocks_in_tex(raw_tex: str, warnings: list[str]) -> tuple[str, 
     batch_pdf: dict | None = None
 
     if not has_local:
-        # Cloud mode: compile ALL unique TikZ diagrams in ONE single HTTP request (prevents HTTP 429!)
+        # Cloud mode: compile ALL unique TikZ diagrams in ONE single HTTP request (~2.5s via texlive.net)
         batch_doc = _build_tikz_standalone_doc(unique_codes)
-        batch_raw, _ = _request_ytotech_pdf(batch_doc, retries=2)
+        batch_raw, batch_err, is_syntax_err = _request_cloud_pdf(batch_doc)
         if batch_raw:
             pdf_tokens = []
             for idx in range(len(unique_codes)):
@@ -374,12 +436,18 @@ def compile_tikz_blocks_in_tex(raw_tex: str, warnings: list[str]) -> tuple[str, 
                 "pdfBase64": base64.b64encode(batch_raw).decode("ascii"),
                 "tokens": pdf_tokens,
             }
-        else:
-            # Batch failed (likely 1 figure has syntax error) -> compile sequentially with gentle spacing
-            for idx, code in enumerate(unique_codes):
-                if idx > 0:
-                    time.sleep(1.2)
-                html, pdf_b64, err = _compile_single_tikz_cloud(code)
+        elif is_syntax_err and len(unique_codes) > 1:
+            # 1 figure likely has a syntax error -> isolate by compiling individually in parallel
+            results_c: list[tuple[str | None, str | None, str | None]] = [None] * len(unique_codes)  # type: ignore
+            with concurrent.futures.ThreadPoolExecutor(max_workers=min(3, len(unique_codes))) as pool:
+                futs = {pool.submit(_compile_single_tikz_cloud, code): idx for idx, code in enumerate(unique_codes)}
+                for fut in concurrent.futures.as_completed(futs):
+                    idx = futs[fut]
+                    try:
+                        results_c[idx] = fut.result()
+                    except Exception as exc:
+                        results_c[idx] = (None, None, str(exc))
+            for idx, (html, pdf_b64, err) in enumerate(results_c):
                 tok = f"EDULABTIKZTOKEN{idx}END"
                 if html:
                     tokens[tok] = html
@@ -390,6 +458,12 @@ def compile_tikz_blocks_in_tex(raw_tex: str, warnings: list[str]) -> tuple[str, 
                 else:
                     warnings.append(f"Hình TikZ #{idx + 1} chưa biên dịch được ({err or 'lỗi cú pháp'}).")
                     tokens[tok] = '<div class="tikz-placeholder">[Hình vẽ TikZ chưa biên dịch được — kiểm tra mã nguồn]</div>'
+        else:
+            # Either single figure syntax error, or cloud compiler unreachable -> fail fast without multi-minute hang
+            for idx in range(len(unique_codes)):
+                tok = f"EDULABTIKZTOKEN{idx}END"
+                warnings.append(f"Hình TikZ #{idx + 1} chưa biên dịch được ({batch_err or 'lỗi biên dịch'}).")
+                tokens[tok] = '<div class="tikz-placeholder">[Hình vẽ TikZ chưa biên dịch được — kiểm tra mã nguồn]</div>'
     else:
         # Local MiKTeX mode: compile in parallel to vector SVG
         def _compile_one_local(code: str) -> tuple[str | None, str | None, str | None]:
@@ -939,7 +1013,11 @@ def _short_tex_hash(text: str) -> str:
     return hashlib.md5(str(text or "").strip().encode("utf-8")).hexdigest()[:12]
 
 
-def compile_exam_latex_fields(exam: dict, return_pending: bool = False):
+def compile_exam_latex_fields(
+    exam: dict,
+    return_pending: bool = False,
+    warnings_out: list[str] | None = None,
+):
     """
     Compile teacher-edited pure LaTeX fields (`stemTex`, `figureTex`, `explanationTex`)
     into rendered HTML (`stem`, `figureHtml`, `explanation`) while preserving uploaded PNG/JPG images.
@@ -951,7 +1029,7 @@ def compile_exam_latex_fields(exam: dict, return_pending: bool = False):
     if not isinstance(exam, dict):
         return (exam, {}, None) if return_pending else exam
 
-    warnings: list[str] = []
+    warnings: list[str] = warnings_out if warnings_out is not None else []
     img_block_re = re.compile(
         r'<div\b[^>]*class="[^"]*\bq-figure\b[^"]*"[^>]*>[\s\S]*?<\/div>',
         flags=re.IGNORECASE,
@@ -984,9 +1062,12 @@ def compile_exam_latex_fields(exam: dict, return_pending: bool = False):
                 q["figureTex"] = f_tex
                 existing_fig = str(q.get("figureHtml") or "")
                 f_hash = _short_tex_hash(f_tex) if f_tex else ""
-                has_unrendered_pdf_tok = "EDULABTIKZPDF" in existing_fig
+                has_unrendered_or_failed = (
+                    "EDULABTIKZPDF" in existing_fig
+                    or "tikz-placeholder" in existing_fig
+                )
                 has_compiled_tikz = (
-                    (not has_unrendered_pdf_tok)
+                    (not has_unrendered_or_failed)
                     and (
                         'data-tikz-compiled="1"' in existing_fig
                         or 'class="tikz-figure"' in existing_fig

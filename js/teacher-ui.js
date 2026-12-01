@@ -1393,7 +1393,11 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
         }
         prog.setStage(94, 'Đang tải lại danh sách ngân hàng đề...');
         await prog.finish(ex.id ? '✓ Đã lưu chỉnh sửa đề thi!' : '✓ Đã tạo đề thi mới thành công!');
-        showToast(ex.id ? 'Đã lưu chỉnh sửa đề thi!' : 'Đã tạo đề thi mới thành công!', 'success');
+        if (Array.isArray(saveRes?.warnings) && saveRes.warnings.length > 0) {
+          showToast(`Đã lưu đề, nhưng có cảnh báo: ${saveRes.warnings[0]}`, 'error');
+        } else {
+          showToast(ex.id ? 'Đã lưu chỉnh sửa đề thi!' : 'Đã tạo đề thi mới thành công!', 'success');
+        }
         state.editingExam = null;
         await refresh();
       } catch (err) {
