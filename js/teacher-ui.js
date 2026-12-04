@@ -1,4 +1,4 @@
-import { api } from './api.js?v=20261204l';
+import { api } from './api.js?v=20261204m';
 import {
   extractTextFromPdfFile,
   renderPdfBase64ToPngDataUrl,
@@ -82,7 +82,7 @@ import {
 import {
   renderNotificationsAdminSection,
   bindNotificationsAdminEvents,
-} from './notifications-admin.js?v=20261204l';
+} from './notifications-admin.js?v=20261204m';
 import { mountAnimatedDropzone } from './ux-dropzone.js?v=20261124z2';
 import { attachJellyTabs, createSaveProgressBar } from './ux-effects.js?v=20261201a';
 import {

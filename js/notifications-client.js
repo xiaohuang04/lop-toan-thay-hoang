@@ -1,4 +1,4 @@
-import { api } from './api.js?v=20261204l';
+import { api } from './api.js?v=20261204m';
 import { escapeHtml, escapeAttr, formatDateTimeVN } from './exam-engine.js?v=20261127p';
 
 const SEEN_KEY_PREFIX = 'edulab_seen_ntfs_v1_';
@@ -121,10 +121,15 @@ export function createStudentNotificationBell({ showToast, onNavigate }) {
     }
 
     try {
-      const reg = await navigator.serviceWorker.ready;
+      let reg = await navigator.serviceWorker.getRegistration();
+      if (!reg) {
+        reg = await navigator.serviceWorker.register('/sw.js');
+      }
+      reg = await navigator.serviceWorker.ready;
       const vapid = await api.getVapidPublicKey();
       if (!vapid?.enabled || !vapid?.publicKey) {
         pushSubscribed = false;
+        if (promptUser) showToast?.('Máy chủ chưa bật Web Push (pywebpush).', 'error');
         return false;
       }
       let sub = await reg.pushManager.getSubscription();
@@ -137,8 +142,11 @@ export function createStudentNotificationBell({ showToast, onNavigate }) {
       await api.subscribePush(sub.toJSON());
       pushSubscribed = true;
       return true;
-    } catch {
+    } catch (err) {
       pushSubscribed = false;
+      if (promptUser) {
+        showToast?.(`Không thể đăng ký Push: ${err?.message || 'lỗi trình duyệt'}`, 'error');
+      }
       return false;
     }
   }
@@ -227,8 +235,11 @@ export function createStudentNotificationBell({ showToast, onNavigate }) {
     if (Notification.permission === 'granted' && pushSubscribed) {
       return `
         <div class="notif-perm-bar is-active">
-          <span>● Đã bật thông báo đẩy trên thiết bị này (kể cả khi tắt app)</span>
-          <button type="button" class="notif-pop-markall" id="btnDisableDeviceNotif">Tắt</button>
+          <span>● Đã bật thông báo đẩy trên thiết bị này</span>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <button type="button" class="notif-pop-markall" id="btnTestDeviceNotif">Thử gửi</button>
+            <button type="button" class="notif-pop-markall" id="btnDisableDeviceNotif" style="color:var(--text-muted);">Tắt</button>
+          </div>
         </div>
       `;
     }
@@ -311,6 +322,23 @@ export function createStudentNotificationBell({ showToast, onNavigate }) {
     });
 
     popover.querySelector('#btnDisableDeviceNotif')?.addEventListener('click', unsubscribeWebPush);
+
+    popover.querySelector('#btnTestDeviceNotif')?.addEventListener('click', async () => {
+      try {
+        const res = await api.testStudentPush();
+        const rep = res?.pushReport || {};
+        if (rep.delivered > 0) {
+          showToast?.(`Đã gửi thông báo thử tới ${rep.delivered} thiết bị!`, 'success');
+        } else {
+          showToast?.(
+            `Không gửi được Push (${(rep.errors || [])[0] || 'kiểm tra cài đặt thông báo máy'}).`,
+            'error'
+          );
+        }
+      } catch (err) {
+        showToast?.(err?.message || 'Không gửi được thông báo thử.', 'error');
+      }
+    });
 
     popover.querySelectorAll('[data-ntf-open]').forEach((btn) => {
       btn.addEventListener('click', async () => {

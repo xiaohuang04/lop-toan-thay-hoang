@@ -1,4 +1,4 @@
-import { api } from './api.js?v=20261204l';
+import { api } from './api.js?v=20261204m';
 import {
   escapeHtml,
   escapeAttr,
@@ -541,25 +541,39 @@ export function openNotificationComposerModal({
 
         saveBtn.disabled = true;
         try {
+          const describePushReport = (rep, fallback) => {
+            if (!rep) return fallback;
+            if (rep.delivered > 0 && rep.failed === 0) {
+              return `Đã Push thành công tới ${rep.delivered} thiết bị học sinh!`;
+            }
+            if (rep.delivered > 0 && rep.failed > 0) {
+              return `Đã Push tới ${rep.delivered} thiết bị (${rep.failed} thiết bị lỗi: ${(rep.errors || [])[0] || ''}).`;
+            }
+            if (rep.queued === 0) {
+              return `${fallback} (Chưa có thiết bị HS nào bật Push nền).`;
+            }
+            return `Đã lưu chuông trong app, nhưng Push nền lỗi: ${(rep.errors || [])[0] || 'không rõ'}`;
+          };
+
           if (existing) {
-            await api.updateNotification(existing.id, payload);
+            const res = await api.updateNotification(existing.id, payload);
             showToast(
               sendMode === 'now'
-                ? 'Đã cập nhật và đẩy thông báo tới học sinh!'
+                ? describePushReport(res?.pushReport, 'Đã cập nhật & gửi thông báo!')
                 : sendMode === 'schedule'
                   ? 'Đã lưu lịch hẹn gửi thông báo!'
                   : 'Đã lưu bản nháp thông báo!',
-              'success'
+              res?.pushReport?.failed > 0 && res?.pushReport?.delivered === 0 ? 'error' : 'success'
             );
           } else {
-            await api.createNotification(payload);
+            const res = await api.createNotification(payload);
             showToast(
               sendMode === 'now'
-                ? 'Đã Push thông báo tới học sinh!'
+                ? describePushReport(res?.pushReport, 'Đã gửi thông báo!')
                 : sendMode === 'schedule'
                   ? 'Đã hẹn giờ gửi thông báo!'
                   : 'Đã lưu bản nháp — thầy có thể bấm Push bất cứ lúc nào!',
-              'success'
+              res?.pushReport?.failed > 0 && res?.pushReport?.delivered === 0 ? 'error' : 'success'
             );
           }
           closeModal();
@@ -682,8 +696,15 @@ export function bindNotificationsAdminEvents({
       btn.disabled = true;
       btn.textContent = 'Đang gửi...';
       try {
-        await api.pushNotification(id, {});
-        showToast('Đã Push thông báo tới học sinh ngay lập tức!', 'success');
+        const res = await api.pushNotification(id, {});
+        const rep = res?.pushReport;
+        if (rep && rep.delivered > 0) {
+          showToast(`Đã Push thành công tới ${rep.delivered} thiết bị!`, 'success');
+        } else if (rep && rep.failed > 0) {
+          showToast(`Đã gửi chuông trong app, Push nền lỗi: ${(rep.errors || [])[0] || ''}`, 'error');
+        } else {
+          showToast('Đã gửi vào chuông trong app (chưa có thiết bị HS nào bật Push nền).', 'info');
+        }
         await refresh();
       } catch (err) {
         showToast(err.message || 'Không thể gửi thông báo.', 'error');
@@ -704,8 +725,15 @@ export function bindNotificationsAdminEvents({
       });
       if (!ok) return;
       try {
-        await api.pushNotification(id, { resetRead: true });
-        showToast('Đã Push lại thông báo tới học sinh!', 'success');
+        const res = await api.pushNotification(id, { resetRead: true });
+        const rep = res?.pushReport;
+        if (rep && rep.delivered > 0) {
+          showToast(`Đã Push lại thành công tới ${rep.delivered} thiết bị!`, 'success');
+        } else if (rep && rep.failed > 0) {
+          showToast(`Đã gửi chuông trong app, Push nền lỗi: ${(rep.errors || [])[0] || ''}`, 'error');
+        } else {
+          showToast('Đã gửi lại vào chuông trong app (chưa có thiết bị HS nào bật Push nền).', 'info');
+        }
         await refresh();
       } catch (err) {
         showToast(err.message || 'Không thể Push lại.', 'error');

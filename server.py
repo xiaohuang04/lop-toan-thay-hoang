@@ -48,7 +48,7 @@ from review_xlsx import (
 from storage import StorageBackend
 from webpush_service import (
     WEBPUSH_AVAILABLE,
-    dispatch_webpush_async,
+    dispatch_webpush,
     ensure_push_subscriptions,
     ensure_vapid_config,
     remove_push_subscription,
@@ -1057,13 +1057,14 @@ def get_push_stats(db: dict) -> dict:
     }
 
 
-def trigger_webpush_for_notification(ntf: dict, db: dict) -> int:
-    """Queue real background Web Push to all subscribed devices of targeted students."""
+def trigger_webpush_for_notification(ntf: dict, db: dict, sync: bool = False) -> dict:
+    """Send real background Web Push to all subscribed devices of targeted students."""
+    empty = {"queued": 0, "delivered": 0, "failed": 0, "pruned": 0, "errors": []}
     if not WEBPUSH_AVAILABLE or not isinstance(ntf, dict) or ntf.get("status") != "sent":
-        return 0
+        return empty
     subs = ensure_push_subscriptions(db)
     if not subs:
-        return 0
+        return empty
     students_by_id = {u["id"]: u for u in db.get("users", []) if u.get("role") == "student"}
     target_subs = []
     unread_by_student: dict[str, int] = {}
@@ -1090,11 +1091,19 @@ def trigger_webpush_for_notification(ntf: dict, db: dict) -> int:
                     cnt += 1
             unread_by_student[sid] = max(1, cnt)
     if not target_subs:
-        return 0
+        return empty
 
     vapid_cfg = ensure_vapid_config(db, save_settings_cb=lambda: save_db(db, keys=["settings"]))
 
     def _prune(stale_eps: list[str]):
+        if sync:
+            removed = False
+            for ep in stale_eps:
+                if remove_push_subscription(db, ep):
+                    removed = True
+            if removed:
+                save_db(db, keys=["push_subscriptions"])
+            return
         with LOCK:
             cur_db = load_db()
             removed = False
@@ -1104,12 +1113,13 @@ def trigger_webpush_for_notification(ntf: dict, db: dict) -> int:
             if removed:
                 save_db(cur_db, keys=["push_subscriptions"])
 
-    return dispatch_webpush_async(
+    return dispatch_webpush(
         notification=ntf,
         target_subs=target_subs,
         unread_by_student=unread_by_student,
         vapid_cfg=vapid_cfg,
         on_prune_endpoints=_prune,
+        sync=sync,
     )
 
 
@@ -2345,6 +2355,38 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                     save_db(db, keys=["push_subscriptions"])
                 return self.send_json(200, {"ok": True})
 
+            # Student self-test Web Push on current device (returns exact APNs/FCM delivery report)
+            if path == "/api/student/push-test":
+                subs = [s for s in ensure_push_subscriptions(db) if isinstance(s, dict) and s.get("studentId") == user["id"]]
+                if not subs:
+                    return self.send_json(400, {"error": "Thiết bị này chưa đăng ký nhận thông báo đẩy."})
+                vapid_cfg = ensure_vapid_config(db, save_settings_cb=lambda: save_db(db, keys=["settings"]))
+                test_ntf = {
+                    "id": gen_id("test"),
+                    "type": "manual",
+                    "title": "Kiểm tra thông báo đẩy",
+                    "body": "Kết nối thành công! Điện thoại này sẽ nhận thông báo kể cả khi tắt app.",
+                    "pushCount": 1,
+                }
+
+                def _prune_test(stale_eps: list[str]):
+                    removed = False
+                    for ep in stale_eps:
+                        if remove_push_subscription(db, ep):
+                            removed = True
+                    if removed:
+                        save_db(db, keys=["push_subscriptions"])
+
+                report = dispatch_webpush(
+                    notification=test_ntf,
+                    target_subs=subs,
+                    unread_by_student={user["id"]: 1},
+                    vapid_cfg=vapid_cfg,
+                    on_prune_endpoints=_prune_test,
+                    sync=True,
+                )
+                return self.send_json(200, {"ok": report["delivered"] > 0, "pushReport": report})
+
             # Admin-only POST routes
             if user["role"] != "admin":
                 return self.send_json(403, {"error": "Chỉ tài khoản Giáo viên (Admin) mới có quyền thực hiện."})
@@ -2361,10 +2403,10 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                     return self.send_json(400, {"error": err})
                 ensure_notifications(db).insert(0, ntf)
                 save_db(db, keys=["notifications"])
-                pushed_devices = trigger_webpush_for_notification(ntf, db) if ntf.get("status") == "sent" else 0
+                push_report = trigger_webpush_for_notification(ntf, db, sync=True) if ntf.get("status") == "sent" else None
                 return self.send_json(201, {
                     "notification": format_notification_for_admin(ntf, db),
-                    "pushedDevices": pushed_devices,
+                    "pushReport": push_report,
                 })
 
             # Manually Push Notification now (works on draft, scheduled, or resend on sent)
@@ -2381,10 +2423,10 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 if bool(body.get("resetRead")):
                     ntf["readBy"] = []
                 save_db(db, keys=["notifications"])
-                pushed_devices = trigger_webpush_for_notification(ntf, db)
+                push_report = trigger_webpush_for_notification(ntf, db, sync=True)
                 return self.send_json(200, {
                     "notification": format_notification_for_admin(ntf, db),
-                    "pushedDevices": pushed_devices,
+                    "pushReport": push_report,
                 })
 
             # Save Gemini AI settings (API key & model) to db['settings'] (synced to Supabase Cloud / local)
@@ -3087,14 +3129,14 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                     return self.send_json(400, {"error": err})
                 ntfs[idx] = updated_ntf
                 save_db(db, keys=["notifications"])
-                pushed_devices = 0
+                push_report = None
                 if updated_ntf.get("status") == "sent" and (
                     existing_ntf.get("status") != "sent" or str(body.get("sendMode") or "").lower() == "now"
                 ):
-                    pushed_devices = trigger_webpush_for_notification(updated_ntf, db)
+                    push_report = trigger_webpush_for_notification(updated_ntf, db, sync=True)
                 return self.send_json(200, {
                     "notification": format_notification_for_admin(updated_ntf, db),
-                    "pushedDevices": pushed_devices,
+                    "pushReport": push_report,
                 })
 
             # Update HTML Model metadata / visibility / file (Admin)

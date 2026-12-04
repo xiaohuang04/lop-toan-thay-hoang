@@ -114,6 +114,7 @@ export const api = {
   getVapidPublicKey: () => request('/api/push/vapid-public-key'),
   subscribePush: (subscription) => request('/api/student/push-subscribe', { method: 'POST', body: { subscription } }),
   unsubscribePush: (endpoint) => request('/api/student/push-unsubscribe', { method: 'POST', body: { endpoint } }),
+  testStudentPush: () => request('/api/student/push-test', { method: 'POST', body: {} }),
 
   // Student
   studentDashboard: () => request('/api/student/dashboard'),
