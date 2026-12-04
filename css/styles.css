@@ -18627,10 +18627,125 @@ body:has(#panel-review.active) {
   }
 
   .exam-float-timer.is-warn {
-    background: rgba(225, 29, 72, 0.94);
-    border-color: rgba(255, 228, 230, 0.45);
-    box-shadow: 0 6px 22px rgba(225, 29, 72, 0.36);
+    background: #dc2626;
+    color: #fff;
+    border-color: rgba(255, 255, 255, 0.25);
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.2);
   }
+}
+
+/* =========================================================
+   5-MINUTE EXAM WARNING BANNER & CLOCK STATE (FLAT, CLEAN)
+   ========================================================= */
+.timer-card.is-warn {
+  border-color: #f59e0b;
+  background: #ffffff;
+}
+
+.timer-card.is-warn .timer-label {
+  color: #b45309;
+}
+
+.exam-5min-banner {
+  position: fixed;
+  top: max(14px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translate(-50%, -14px);
+  opacity: 0;
+  z-index: 9990;
+  width: min(390px, calc(100vw - 24px));
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 12px 14px 13px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  overflow: hidden;
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+}
+
+.exam-5min-banner.is-show {
+  transform: translate(-50%, 0);
+  opacity: 1;
+}
+
+.exam-5min-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: #fef3c7;
+  color: #b45309;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.exam-5min-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.exam-5min-title {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: #0f172a;
+  line-height: 1.25;
+}
+
+.exam-5min-sub {
+  font-size: 0.8rem;
+  color: #475569;
+  margin-top: 2px;
+  line-height: 1.35;
+}
+
+.exam-5min-sub strong {
+  color: #b45309;
+}
+
+.exam-5min-close {
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  font-size: 1.15rem;
+  line-height: 1;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.exam-5min-close:hover {
+  background: #f1f5f9;
+  color: #334155;
+}
+
+.exam-5min-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: #f1f5f9;
+}
+
+.exam-5min-bar-fill {
+  display: block;
+  height: 100%;
+  width: 100%;
+  background: #d97706;
+  transform-origin: left center;
+  animation: exam5MinCountdown 5s linear forwards;
+}
+
+@keyframes exam5MinCountdown {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
 }
 
 /* =========================================================

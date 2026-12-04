@@ -54,6 +54,8 @@ export function createExamRunner({ rootEl, uiHelpers }) {
     flagged: new Set(),
     filter: 'all',
     secondsLeft: 0,
+    initialDurationSeconds: 0,
+    warned5Min: false,
     elapsedSeconds: 0,
     result: null,
     showSolutions: true,
@@ -62,11 +64,62 @@ export function createExamRunner({ rootEl, uiHelpers }) {
     onRetry: null,
   };
 
+  let banner5MinTimerId = null;
+
+  function dismiss5MinBanner() {
+    if (banner5MinTimerId) {
+      clearTimeout(banner5MinTimerId);
+      banner5MinTimerId = null;
+    }
+    const existing = document.getElementById('exam5MinBanner');
+    if (existing) {
+      existing.classList.remove('is-show');
+      setTimeout(() => existing.remove(), 260);
+    }
+  }
+
+  function show5MinWarningBanner() {
+    dismiss5MinBanner();
+    const { done, total } = countAnswered();
+    const unanswered = Math.max(0, total - done);
+
+    const el = document.createElement('div');
+    el.id = 'exam5MinBanner';
+    el.className = 'exam-5min-banner';
+    el.setAttribute('role', 'status');
+    el.setAttribute('aria-live', 'polite');
+    el.innerHTML = `
+      <div class="exam-5min-icon" aria-hidden="true">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/>
+        </svg>
+      </div>
+      <div class="exam-5min-body">
+        <div class="exam-5min-title">Còn 5 phút làm bài</div>
+        <div class="exam-5min-sub">
+          ${
+            unanswered > 0
+              ? `Còn <strong>${unanswered} câu</strong> chưa hoàn thành.`
+              : 'Bạn đã làm đủ các câu — hãy kiểm tra lại trước khi nộp.'
+          }
+        </div>
+      </div>
+      <button type="button" class="exam-5min-close" id="btn5MinClose" aria-label="Đóng thông báo">×</button>
+      <div class="exam-5min-bar"><span class="exam-5min-bar-fill"></span></div>
+    `;
+    document.body.appendChild(el);
+    requestAnimationFrame(() => el.classList.add('is-show'));
+
+    el.querySelector('#btn5MinClose')?.addEventListener('click', dismiss5MinBanner);
+    banner5MinTimerId = setTimeout(dismiss5MinBanner, 5000);
+  }
+
   function clearTimer() {
     if (timerId) {
       clearInterval(timerId);
       timerId = null;
     }
+    dismiss5MinBanner();
   }
 
   function teardownStrictMode(exitFs = true) {
@@ -228,6 +281,8 @@ export function createExamRunner({ rootEl, uiHelpers }) {
     state.elapsedSeconds = 0;
     const mins = Number(durationMinutes) || Number(assignment?.durationMinutes) || Number(state.exam.durationMinutes) || 45;
     state.secondsLeft = mins * 60;
+    state.initialDurationSeconds = mins * 60;
+    state.warned5Min = false;
     state.onSubmitPersist = onSubmitPersist;
     state.onExit = onExit;
     state.onRetry = null;
@@ -245,6 +300,15 @@ export function createExamRunner({ rootEl, uiHelpers }) {
       if (state.timedMode) {
         state.secondsLeft--;
         updateTimerDom();
+        if (
+          !state.warned5Min &&
+          state.initialDurationSeconds > 300 &&
+          state.secondsLeft <= 300 &&
+          state.secondsLeft > 0
+        ) {
+          state.warned5Min = true;
+          show5MinWarningBanner();
+        }
         if (state.secondsLeft <= 0) {
           clearTimer();
           showToast('Đã hết thời gian làm bài! Hệ thống tự động nộp bài.', 'error');
@@ -296,6 +360,8 @@ export function createExamRunner({ rootEl, uiHelpers }) {
     if (clockEl) {
       updateFlipClock(clockEl, secVal, { warnUnder: state.timedMode ? 300 : 0 });
     }
+    const timerCard = rootEl.querySelector('.timer-card');
+    if (timerCard) timerCard.classList.toggle('is-warn', isWarn);
     const floatValEl = rootEl.querySelector('#examFloatTimerVal');
     const floatBtn = rootEl.querySelector('#examFloatTimer');
     if (floatValEl) floatValEl.textContent = formatTime(secVal);
@@ -476,7 +542,7 @@ export function createExamRunner({ rootEl, uiHelpers }) {
           ${
             !isReview
               ? `
-                <div class="card timer-card">
+                <div class="card timer-card ${!isReview && state.timedMode && state.secondsLeft <= 300 ? 'is-warn' : ''}">
                   <div class="timer-label">${state.timedMode ? 'Thời gian còn lại' : 'Thời gian làm bài'}</div>
                   <div class="timer-clock-wrap">
                     ${renderFlipClockHtml(state.timedMode ? state.secondsLeft : state.elapsedSeconds, {
