@@ -353,18 +353,17 @@ export function createExamRunner({ rootEl, uiHelpers }) {
           }
           <div class="exam-topbar-info">
             <h2>${escapeHtml(state.assignment?.title || ex.title)}</h2>
-            <div class="exam-topbar-meta">
-              <span>Thí sinh: <strong>${escapeHtml(state.studentName)}</strong>${state.studentClass ? ` (${escapeHtml(state.studentClass)})` : ''}</span>
-              <span>• Mã đề: <strong>${escapeHtml(ex.code)}</strong></span>
-              ${state.assignment?.dueAt ? `<span>• Hạn nộp: <strong>${escapeHtml(formatDateTimeVN(state.assignment.dueAt))}</strong></span>` : ''}
-              ${state.isPreview ? `<span class="badge badge-warning">Chế độ xem trước của Giáo viên</span>` : ''}
-            </div>
+            ${
+              state.isPreview
+                ? `<div class="exam-topbar-meta"><span class="badge badge-warning">Chế độ xem trước của Giáo viên</span></div>`
+                : ''
+            }
           </div>
         </div>
         ${
           isReview
             ? `
-              <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+              <div class="exam-topbar-actions">
                 <button class="btn btn-secondary btn-sm" id="btnToggleSolutions">
                   ${state.showSolutions ? 'Ẩn lời giải' : 'Hiện lời giải'}
                 </button>
@@ -627,17 +626,14 @@ export function createExamRunner({ rootEl, uiHelpers }) {
             <div class="score-denom">/ ${formatScoreVN(res.maxScore)} điểm</div>
           </div>
         </div>
-        <div>
-          <div style="display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-bottom:6px;">
+        <div class="result-hero-body">
+          <div class="result-hero-badges">
             <span class="badge badge-success">Đã chấm điểm</span>
             <span class="badge badge-neutral">Thời gian làm: ${formatTime(state.elapsedSeconds)}</span>
           </div>
-          <h2 style="margin:0 0 4px; font-size:1.3rem;">
+          <h2 class="result-hero-title">
             Kết quả bài làm — ${escapeHtml(state.studentName)}
           </h2>
-          <p style="margin:0; font-size:0.86rem; color:var(--text-secondary);">
-            Chấm tự động theo thang điểm lũy tiến Bộ GD&amp;ĐT 2025. Cuộn xuống để đối chiếu đáp án và lời giải chi tiết.
-          </p>
           <div class="result-breakdown">
             <div class="rb-card">
               <div class="rb-label">PHẦN I</div>
