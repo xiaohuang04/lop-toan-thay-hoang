@@ -1,1 +1,2 @@
-# Zero external dependencies — uses Python 3.12 standard library only
+# Python dependencies (Render installs automatically during build)
+pywebpush>=2.0.0

@@ -19543,6 +19543,12 @@ body:has(#panel-review.active) {
   color: var(--text-muted);
 }
 
+.notif-perm-bar.is-active {
+  background: #f0fdf4;
+  color: #15803d;
+  font-weight: 600;
+}
+
 .notif-pop-list {
   max-height: 380px;
   overflow-y: auto;

@@ -1,11 +1,11 @@
-import { api, setToken } from './api.js?v=20261204j';
+import { api, setToken } from './api.js?v=20261204l';
 import { createExamRunner } from './exam-runner.js?v=20261204i';
-import { createTeacherController } from './teacher-ui.js?v=20261204k';
+import { createTeacherController } from './teacher-ui.js?v=20261204l';
 import { createStudentController } from './student-ui.js?v=20261204j';
 import {
   registerPwaServiceWorker,
   createStudentNotificationBell,
-} from './notifications-client.js?v=20261204j';
+} from './notifications-client.js?v=20261204l';
 import { createHtmlLabController } from './html-lab.js?v=20261127u';
 import { createTeachingLogController } from './teaching-log.js?v=20261125h';
 import { createGradebookController } from './gradebook.js?v=20261127u';

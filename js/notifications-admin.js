@@ -1,4 +1,4 @@
-import { api } from './api.js?v=20261204j';
+import { api } from './api.js?v=20261204l';
 import {
   escapeHtml,
   escapeAttr,
@@ -43,6 +43,7 @@ export function renderNotificationsAdminSection({
   posts = [],
   assignments = [],
   classes = [],
+  pushStats = null,
   state,
 }) {
   const filter = state.notifFilter || 'all';
@@ -50,6 +51,8 @@ export function renderNotificationsAdminSection({
   const scheduledCount = notifications.filter((n) => n.status === 'scheduled').length;
   const draftCount = notifications.filter((n) => n.status === 'draft').length;
   const sentCount = notifications.filter((n) => n.status === 'sent').length;
+  const pushDevCount = Number(pushStats?.deviceCount || 0);
+  const pushEnabled = Boolean(pushStats?.enabled);
 
   const filtered = notifications.filter((n) => {
     if (filter === 'all') return true;
@@ -86,6 +89,10 @@ export function renderNotificationsAdminSection({
             <span class="ntf-stat-num">${sentCount}</span>
             <span class="ntf-stat-lbl">Đã gửi</span>
           </div>
+          <div class="ntf-stat-chip is-push" title="${pushEnabled ? 'Web Push VAPID đang hoạt động' : 'Chưa cài pywebpush'}">
+            <span class="ntf-stat-num">${pushDevCount}</span>
+            <span class="ntf-stat-lbl">Thiết bị bật Push</span>
+          </div>
         </div>
 
         <div class="ntf-admin-actions">
@@ -97,6 +104,9 @@ export function renderNotificationsAdminSection({
           </button>
           <button type="button" class="btn btn-secondary btn-sm" id="btnNewNotifPost" ${posts.length === 0 ? 'disabled title="Chưa có bài viết nào"' : ''}>
             + Nhắc bài viết mới
+          </button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnNotifCronInfo" title="Thiết lập gọi hẹn giờ tự động 24/7 miễn phí trên Render Free">
+            Hẹn giờ 24/7
           </button>
         </div>
       </div>
@@ -635,6 +645,34 @@ export function bindNotificationsAdminEvents({
       classes,
       uiHelpers,
       onSaved: refresh,
+    });
+  });
+
+  rootEl.querySelector('#btnNotifCronInfo')?.addEventListener('click', () => {
+    const cronUrl = `${window.location.origin}/api/cron/notifications`;
+    openModal({
+      title: 'Hẹn giờ thông báo 24/7 (miễn phí)',
+      bodyHtml: `
+        <p style="margin:0 0 10px; font-size:0.88rem; color:var(--text-secondary); line-height:1.55;">
+          Khi thầy bấm <strong>Push ngay</strong>, thông báo nền nổ tức thì 100%. Riêng với các thông báo <strong>Hẹn giờ</strong> khi chạy trên Render gói miễn phí (server ngủ sau 15 phút không có truy cập), thầy có thể dán đường dẫn bên dưới vào dịch vụ miễn phí <strong>cron-job.org</strong> (chạy mỗi 5 phút):
+        </p>
+        <div style="display:flex; gap:8px; align-items:center;">
+          <input id="inpCronNotifUrl" class="input-control" type="text" readonly value="${escapeAttr(cronUrl)}" style="font-family:var(--font-mono); font-size:0.82rem;" />
+          <button type="button" class="btn btn-primary btn-sm" id="btnCopyCronUrl">Sao chép</button>
+        </div>
+      `,
+      footerHtml: `<button type="button" class="btn btn-secondary" id="mCronClose">Đóng</button>`,
+      onMount: (m) => {
+        m.querySelector('#mCronClose')?.addEventListener('click', closeModal);
+        m.querySelector('#btnCopyCronUrl')?.addEventListener('click', async () => {
+          try {
+            await navigator.clipboard.writeText(cronUrl);
+            showToast('Đã sao chép đường dẫn Cron!', 'success');
+          } catch {
+            m.querySelector('#inpCronNotifUrl')?.select();
+          }
+        });
+      },
     });
   });
 

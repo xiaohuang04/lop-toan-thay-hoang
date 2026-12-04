@@ -46,6 +46,14 @@ from review_xlsx import (
     parse_review_lesson_xlsx,
 )
 from storage import StorageBackend
+from webpush_service import (
+    WEBPUSH_AVAILABLE,
+    dispatch_webpush_async,
+    ensure_push_subscriptions,
+    ensure_vapid_config,
+    remove_push_subscription,
+    upsert_push_subscription,
+)
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data"
@@ -1039,11 +1047,77 @@ def is_student_targeted_by_notification(ntf: dict, student: dict, db: dict) -> b
     return True
 
 
-def process_due_notifications(db: dict) -> bool:
-    """Promote scheduled notifications whose scheduledAt <= now_vn() to 'sent'."""
+def get_push_stats(db: dict) -> dict:
+    subs = ensure_push_subscriptions(db)
+    stu_ids = {s.get("studentId") for s in subs if isinstance(s, dict) and s.get("studentId")}
+    return {
+        "enabled": bool(WEBPUSH_AVAILABLE),
+        "deviceCount": len(subs),
+        "studentCount": len(stu_ids),
+    }
+
+
+def trigger_webpush_for_notification(ntf: dict, db: dict) -> int:
+    """Queue real background Web Push to all subscribed devices of targeted students."""
+    if not WEBPUSH_AVAILABLE or not isinstance(ntf, dict) or ntf.get("status") != "sent":
+        return 0
+    subs = ensure_push_subscriptions(db)
+    if not subs:
+        return 0
+    students_by_id = {u["id"]: u for u in db.get("users", []) if u.get("role") == "student"}
+    target_subs = []
+    unread_by_student: dict[str, int] = {}
+    ntfs = ensure_notifications(db)
+    for sub in subs:
+        if not isinstance(sub, dict):
+            continue
+        sid = sub.get("studentId")
+        stu = students_by_id.get(sid)
+        if not stu:
+            continue
+        if not is_student_targeted_by_notification(ntf, stu, db):
+            continue
+        target_subs.append(sub)
+        if sid not in unread_by_student:
+            cnt = 0
+            for item in ntfs:
+                if (
+                    isinstance(item, dict)
+                    and item.get("status") == "sent"
+                    and sid not in (item.get("readBy") or [])
+                    and is_student_targeted_by_notification(item, stu, db)
+                ):
+                    cnt += 1
+            unread_by_student[sid] = max(1, cnt)
+    if not target_subs:
+        return 0
+
+    vapid_cfg = ensure_vapid_config(db, save_settings_cb=lambda: save_db(db, keys=["settings"]))
+
+    def _prune(stale_eps: list[str]):
+        with LOCK:
+            cur_db = load_db()
+            removed = False
+            for ep in stale_eps:
+                if remove_push_subscription(cur_db, ep):
+                    removed = True
+            if removed:
+                save_db(cur_db, keys=["push_subscriptions"])
+
+    return dispatch_webpush_async(
+        notification=ntf,
+        target_subs=target_subs,
+        unread_by_student=unread_by_student,
+        vapid_cfg=vapid_cfg,
+        on_prune_endpoints=_prune,
+    )
+
+
+def process_due_notifications(db: dict) -> int:
+    """Promote scheduled notifications whose scheduledAt <= now_vn() to 'sent' and dispatch Web Push."""
     ntfs = ensure_notifications(db)
     now = now_vn()
-    changed = False
+    promoted: list[dict] = []
     for n in ntfs:
         if not isinstance(n, dict) or n.get("status") != "scheduled":
             continue
@@ -1053,10 +1127,12 @@ def process_due_notifications(db: dict) -> bool:
             n["sentAt"] = now_iso()
             n["updatedAt"] = now_iso()
             n["pushCount"] = int(n.get("pushCount") or 0) + 1
-            changed = True
-    if changed:
+            promoted.append(n)
+    if promoted:
         save_db(db, keys=["notifications"])
-    return changed
+        for n in promoted:
+            trigger_webpush_for_notification(n, db)
+    return len(promoted)
 
 
 def build_notification_record(
@@ -1539,6 +1615,24 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                     "supabaseError": STORE.supabase_error,
                 })
 
+            # Free external cron trigger (e.g. cron-job.org every 5 min) so scheduled notifications
+            # fire accurately 24/7 even on Render Free tier!
+            if path == "/api/cron/notifications":
+                dispatched = process_due_notifications(db)
+                return self.send_json(200, {
+                    "ok": True,
+                    "dispatched": dispatched,
+                    "webpushEnabled": bool(WEBPUSH_AVAILABLE),
+                    "serverNow": now_iso(),
+                })
+
+            if path == "/api/push/vapid-public-key":
+                cfg = ensure_vapid_config(db, save_settings_cb=lambda: save_db(db, keys=["settings"]))
+                return self.send_json(200, {
+                    "enabled": bool(cfg.get("enabled")),
+                    "publicKey": cfg.get("publicKey", ""),
+                })
+
             if path == "/api/me":
                 vis_mode = get_models_visibility_mode(db)
                 me_user, tok, imp_admin_id = self.get_auth_session(db)
@@ -1806,6 +1900,7 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                     "submissions": db["submissions"],
                     "posts": posts,
                     "notifications": notifications,
+                    "pushStats": get_push_stats(db),
                     "tuition": ensure_tuition(db),
                     "analytics": ensure_analytics(db),
                     "modelsSummary": models_summary,
@@ -1823,7 +1918,11 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                         reverse=True,
                     )
                 ]
-                return self.send_json(200, {"notifications": notifications, "serverNow": now_iso()})
+                return self.send_json(200, {
+                    "notifications": notifications,
+                    "pushStats": get_push_stats(db),
+                    "serverNow": now_iso(),
+                })
 
             if path == "/api/student/notifications":
                 process_due_notifications(db)
@@ -2226,6 +2325,26 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                     save_db(db, keys=["notifications"])
                 return self.send_json(200, format_notifications_for_student(user, db))
 
+            # Student registers / removes browser Web Push subscription
+            if path == "/api/student/push-subscribe":
+                sub_obj = body.get("subscription") if isinstance(body, dict) and "subscription" in body else body
+                rec = upsert_push_subscription(
+                    db,
+                    user["id"],
+                    sub_obj,
+                    user_agent=self.headers.get("User-Agent", ""),
+                )
+                if not rec:
+                    return self.send_json(400, {"error": "Dữ liệu đăng ký thông báo đẩy không hợp lệ."})
+                save_db(db, keys=["push_subscriptions"])
+                return self.send_json(200, {"ok": True, "pushStats": get_push_stats(db)})
+
+            if path == "/api/student/push-unsubscribe":
+                ep = str(body.get("endpoint") or "").strip() if isinstance(body, dict) else ""
+                if remove_push_subscription(db, ep, student_id=user["id"]):
+                    save_db(db, keys=["push_subscriptions"])
+                return self.send_json(200, {"ok": True})
+
             # Admin-only POST routes
             if user["role"] != "admin":
                 return self.send_json(403, {"error": "Chỉ tài khoản Giáo viên (Admin) mới có quyền thực hiện."})
@@ -2242,7 +2361,11 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                     return self.send_json(400, {"error": err})
                 ensure_notifications(db).insert(0, ntf)
                 save_db(db, keys=["notifications"])
-                return self.send_json(201, {"notification": format_notification_for_admin(ntf, db)})
+                pushed_devices = trigger_webpush_for_notification(ntf, db) if ntf.get("status") == "sent" else 0
+                return self.send_json(201, {
+                    "notification": format_notification_for_admin(ntf, db),
+                    "pushedDevices": pushed_devices,
+                })
 
             # Manually Push Notification now (works on draft, scheduled, or resend on sent)
             if path.startswith("/api/admin/notifications/") and path.endswith("/push"):
@@ -2258,7 +2381,11 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 if bool(body.get("resetRead")):
                     ntf["readBy"] = []
                 save_db(db, keys=["notifications"])
-                return self.send_json(200, {"notification": format_notification_for_admin(ntf, db)})
+                pushed_devices = trigger_webpush_for_notification(ntf, db)
+                return self.send_json(200, {
+                    "notification": format_notification_for_admin(ntf, db),
+                    "pushedDevices": pushed_devices,
+                })
 
             # Save Gemini AI settings (API key & model) to db['settings'] (synced to Supabase Cloud / local)
             if path == "/api/admin/ai-settings":
@@ -2497,6 +2624,8 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                         ensure_notifications(db).insert(0, ntf_rec)
                         created_ntf = format_notification_for_admin(ntf_rec, db)
                 save_db(db, keys=["assignments", "notifications"] if created_ntf else ["assignments"])
+                if created_ntf and created_ntf.get("status") == "sent":
+                    trigger_webpush_for_notification(created_ntf, db)
                 return self.send_json(201, {"assignment": asg, "notification": created_ntf})
 
             # Teacher manual submission check for External Link / Google Form assignments
@@ -2664,6 +2793,8 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                         created_ntf = format_notification_for_admin(ntf_rec, db)
                         save_keys.append("notifications")
                 save_db(db, keys=save_keys)
+                if created_ntf and created_ntf.get("status") == "sent":
+                    trigger_webpush_for_notification(created_ntf, db)
                 return self.send_json(201, {"post": post, "assignment": linked_asg, "notification": created_ntf})
 
             return self.send_json(404, {"error": "API không tồn tại."})
@@ -2956,7 +3087,15 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                     return self.send_json(400, {"error": err})
                 ntfs[idx] = updated_ntf
                 save_db(db, keys=["notifications"])
-                return self.send_json(200, {"notification": format_notification_for_admin(updated_ntf, db)})
+                pushed_devices = 0
+                if updated_ntf.get("status") == "sent" and (
+                    existing_ntf.get("status") != "sent" or str(body.get("sendMode") or "").lower() == "now"
+                ):
+                    pushed_devices = trigger_webpush_for_notification(updated_ntf, db)
+                return self.send_json(200, {
+                    "notification": format_notification_for_admin(updated_ntf, db),
+                    "pushedDevices": pushed_devices,
+                })
 
             # Update HTML Model metadata / visibility / file (Admin)
             if path.startswith("/api/models/"):

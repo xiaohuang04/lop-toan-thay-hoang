@@ -111,6 +111,9 @@ export const api = {
   deleteNotification: (id) => request(`/api/admin/notifications/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   getStudentNotifications: () => request('/api/student/notifications'),
   markNotificationsRead: (payload) => request('/api/student/notifications/read', { method: 'POST', body: payload }),
+  getVapidPublicKey: () => request('/api/push/vapid-public-key'),
+  subscribePush: (subscription) => request('/api/student/push-subscribe', { method: 'POST', body: { subscription } }),
+  unsubscribePush: (endpoint) => request('/api/student/push-unsubscribe', { method: 'POST', body: { endpoint } }),
 
   // Student
   studentDashboard: () => request('/api/student/dashboard'),

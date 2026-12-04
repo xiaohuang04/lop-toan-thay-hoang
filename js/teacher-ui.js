@@ -1,4 +1,4 @@
-import { api } from './api.js?v=20261204j';
+import { api } from './api.js?v=20261204l';
 import {
   extractTextFromPdfFile,
   renderPdfBase64ToPngDataUrl,
@@ -82,7 +82,7 @@ import {
 import {
   renderNotificationsAdminSection,
   bindNotificationsAdminEvents,
-} from './notifications-admin.js?v=20261204k';
+} from './notifications-admin.js?v=20261204l';
 import { mountAnimatedDropzone } from './ux-dropzone.js?v=20261124z2';
 import { attachJellyTabs, createSaveProgressBar } from './ux-effects.js?v=20261201a';
 import {
@@ -243,6 +243,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
       submissions,
       posts,
       notifications = [],
+      pushStats = null,
       tuition,
       analytics,
       modelsSummary,
@@ -393,7 +394,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
         ${state.subTab === 'tuition' ? renderTuitionAdminSection({ students, classes: getKnownClasses(), tuition, state }) : ''}
         ${state.subTab === 'assignments' ? renderMergedHomeworkSection() : ''}
         ${state.subTab === 'analytics' ? renderAnalyticsAdminSection({ students, classes: getKnownClasses(), modelsSummary, analytics, state }) : ''}
-        ${state.subTab === 'notifications' ? renderNotificationsAdminSection({ notifications, posts, assignments, classes: getKnownClasses(), state }) : ''}
+        ${state.subTab === 'notifications' ? renderNotificationsAdminSection({ notifications, posts, assignments, classes: getKnownClasses(), pushStats, state }) : ''}
         ${state.subTab === 'students' ? renderStudentsSection() : ''}
       </div>
     `;

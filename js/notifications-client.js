@@ -1,4 +1,4 @@
-import { api } from './api.js?v=20261204j';
+import { api } from './api.js?v=20261204l';
 import { escapeHtml, escapeAttr, formatDateTimeVN } from './exam-engine.js?v=20261127p';
 
 const SEEN_KEY_PREFIX = 'edulab_seen_ntfs_v1_';
@@ -12,6 +12,38 @@ function formatRelativeVN(isoStr) {
   if (diffSec < 3600) return `${Math.floor(diffSec / 60)} phút trước`;
   if (diffSec < 86400) return `${Math.floor(diffSec / 3600)} giờ trước`;
   return formatDateTimeVN(isoStr);
+}
+
+function urlBase64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const raw = atob(base64);
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out;
+}
+
+function isIosDevice() {
+  return /iphone|ipad|ipod/i.test(navigator.userAgent || '');
+}
+
+function isStandalonePwa() {
+  return (
+    window.matchMedia?.('(display-mode: standalone)').matches ||
+    window.navigator.standalone === true
+  );
+}
+
+function syncHomeScreenBadge(count) {
+  try {
+    if (count > 0 && typeof navigator.setAppBadge === 'function') {
+      navigator.setAppBadge(count).catch(() => {});
+    } else if (count <= 0 && typeof navigator.clearAppBadge === 'function') {
+      navigator.clearAppBadge().catch(() => {});
+    }
+  } catch {
+    // ignore unsupported platforms
+  }
 }
 
 const TYPE_LABEL = {
@@ -42,6 +74,8 @@ export function createStudentNotificationBell({ showToast, onNavigate }) {
   let isOpen = false;
   let pollTimer = null;
   let hasInitialFetch = false;
+  let pushSubscribed = false;
+  let pushBusy = false;
 
   const getSeenKey = () => `${SEEN_KEY_PREFIX}${currentUser?.id || 'anon'}`;
 
@@ -62,13 +96,80 @@ export function createStudentNotificationBell({ showToast, onNavigate }) {
     }
   };
 
-  async function fireDeviceNotification(ntf) {
+  async function syncWebPushSubscription({ promptUser = false } = {}) {
+    if (!currentUser || currentUser.role !== 'student') return false;
+    if (typeof Notification === 'undefined') return false;
+
+    if (promptUser && Notification.permission === 'default') {
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') {
+        if (perm === 'denied') {
+          showToast?.('Bạn đã chặn quyền thông báo trên trình duyệt.', 'info');
+        }
+        return false;
+      }
+    }
+
+    if (Notification.permission !== 'granted') {
+      pushSubscribed = false;
+      return false;
+    }
+
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+      pushSubscribed = true;
+      return true;
+    }
+
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      const vapid = await api.getVapidPublicKey();
+      if (!vapid?.enabled || !vapid?.publicKey) {
+        pushSubscribed = false;
+        return false;
+      }
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(vapid.publicKey),
+        });
+      }
+      await api.subscribePush(sub.toJSON());
+      pushSubscribed = true;
+      return true;
+    } catch {
+      pushSubscribed = false;
+      return false;
+    }
+  }
+
+  async function unsubscribeWebPush() {
+    try {
+      if ('serviceWorker' in navigator) {
+        const reg = await navigator.serviceWorker.getRegistration();
+        const sub = await reg?.pushManager?.getSubscription();
+        if (sub) {
+          const ep = sub.endpoint;
+          await sub.unsubscribe().catch(() => {});
+          await api.unsubscribePush(ep).catch(() => {});
+        }
+      }
+    } finally {
+      pushSubscribed = false;
+      showToast?.('Đã tắt thông báo đẩy trên thiết bị này.', 'info');
+      renderPopover();
+    }
+  }
+
+  async function fireForegroundNotification(ntf) {
     if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+    // If real background Web Push is already subscribed, the SW `push` event already alerts the OS!
+    if (pushSubscribed) return;
     const title = ntf.title || 'Lớp toán thầy Hoàng';
     const opts = {
       body: ntf.body || 'Bạn có thông báo mới từ thầy Hoàng.',
       icon: '/assets/icons/icon-192.png',
-      badge: '/assets/icons/icon-192.png',
+      badge: '/assets/icons/badge-96.png',
       tag: `${ntf.id}-${ntf.pushCount || 1}`,
       data: {
         url: '/lop-hoc',
@@ -86,11 +187,12 @@ export function createStudentNotificationBell({ showToast, onNavigate }) {
       }
       new Notification(title, opts);
     } catch {
-      // ignore on browsers that block Notification constructor
+      // ignore
     }
   }
 
   function updateBadge() {
+    syncHomeScreenBadge(unreadCount);
     if (!badge) return;
     if (unreadCount > 0) {
       badge.textContent = unreadCount > 9 ? '9+' : String(unreadCount);
@@ -106,13 +208,42 @@ export function createStudentNotificationBell({ showToast, onNavigate }) {
     trigger?.setAttribute('aria-expanded', 'false');
   }
 
+  function renderPushStatusBar() {
+    if (isIosDevice() && !isStandalonePwa()) {
+      return `
+        <div class="notif-perm-bar">
+          <span>Trên iPhone: bấm <strong>Chia sẻ (↑) → Thêm vào MH chính</strong> rồi mở từ màn hình chính để bật thông báo khóa màn hình.</span>
+        </div>
+      `;
+    }
+    if (typeof Notification === 'undefined') return '';
+    if (Notification.permission === 'denied') {
+      return `
+        <div class="notif-perm-bar is-muted">
+          <span>Trình duyệt đang chặn thông báo. Có thể bật lại trong Cài đặt trang web.</span>
+        </div>
+      `;
+    }
+    if (Notification.permission === 'granted' && pushSubscribed) {
+      return `
+        <div class="notif-perm-bar is-active">
+          <span>● Đã bật thông báo đẩy trên thiết bị này (kể cả khi tắt app)</span>
+          <button type="button" class="notif-pop-markall" id="btnDisableDeviceNotif">Tắt</button>
+        </div>
+      `;
+    }
+    return `
+      <div class="notif-perm-bar">
+        <span>Bật thông báo đẩy để nhận nhắc hạn nộp &amp; bài mới ngay cả khi tắt app.</span>
+        <button type="button" class="btn btn-primary btn-sm" id="btnEnableDeviceNotif" ${pushBusy ? 'disabled' : ''}>
+          ${pushBusy ? 'Đang bật...' : 'Bật ngay'}
+        </button>
+      </div>
+    `;
+  }
+
   function renderPopover() {
     if (!popover) return;
-    const canAskPerm =
-      typeof Notification !== 'undefined' && Notification.permission === 'default';
-    const permDenied =
-      typeof Notification !== 'undefined' && Notification.permission === 'denied';
-
     popover.innerHTML = `
       <div class="notif-pop-head">
         <div class="notif-pop-title">
@@ -126,18 +257,7 @@ export function createStudentNotificationBell({ showToast, onNavigate }) {
         }
       </div>
 
-      ${
-        canAskPerm
-          ? `
-            <div class="notif-perm-bar">
-              <span>Bật thông báo trên thiết bị để nhận nhắc hạn nộp &amp; bài mới.</span>
-              <button type="button" class="btn btn-primary btn-sm" id="btnEnableDeviceNotif">Bật ngay</button>
-            </div>
-          `
-          : permDenied
-            ? `<div class="notif-perm-bar is-muted"><span>Trình duyệt đang chặn thông báo. Có thể bật lại trong Cài đặt trang web.</span></div>`
-            : ''
-      }
+      ${renderPushStatusBar()}
 
       <div class="notif-pop-list">
         ${
@@ -177,18 +297,20 @@ export function createStudentNotificationBell({ showToast, onNavigate }) {
     });
 
     popover.querySelector('#btnEnableDeviceNotif')?.addEventListener('click', async () => {
-      try {
-        const perm = await Notification.requestPermission();
-        if (perm === 'granted') {
-          showToast?.('Đã bật thông báo trên thiết bị thành công!', 'success');
-        } else if (perm === 'denied') {
-          showToast?.('Bạn đã tắt quyền thông báo trên trình duyệt.', 'info');
-        }
-        renderPopover();
-      } catch {
-        // ignore
+      if (pushBusy) return;
+      pushBusy = true;
+      renderPopover();
+      const ok = await syncWebPushSubscription({ promptUser: true });
+      pushBusy = false;
+      if (ok) {
+        showToast?.('Đã bật thông báo đẩy thành công!', 'success');
+      } else if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+        showToast?.('Đã bật thông báo trên trình duyệt.', 'success');
       }
+      renderPopover();
     });
+
+    popover.querySelector('#btnDisableDeviceNotif')?.addEventListener('click', unsubscribeWebPush);
 
     popover.querySelectorAll('[data-ntf-open]').forEach((btn) => {
       btn.addEventListener('click', async () => {
@@ -235,10 +357,10 @@ export function createStudentNotificationBell({ showToast, onNavigate }) {
       if (newlyArrived.length > 0) {
         const top = newlyArrived[0];
         showToast?.(`${top.title}`, 'info');
-        fireDeviceNotification(top);
+        fireForegroundNotification(top);
       }
     } catch {
-      // ignore transient network errors during background poll
+      // ignore transient network errors
     }
   }
 
@@ -280,6 +402,7 @@ export function createStudentNotificationBell({ showToast, onNavigate }) {
       closePopover();
       currentUser = user || null;
       hasInitialFetch = false;
+      pushSubscribed = false;
       items = [];
       unreadCount = 0;
       updateBadge();
@@ -287,6 +410,9 @@ export function createStudentNotificationBell({ showToast, onNavigate }) {
       if (currentUser && currentUser.role === 'student') {
         wrap?.classList.remove('hidden');
         fetchNow({ silent: true });
+        syncWebPushSubscription({ promptUser: false }).then(() => {
+          if (isOpen) renderPopover();
+        });
         pollTimer = setInterval(() => fetchNow({ silent: false }), 25000);
       } else {
         wrap?.classList.add('hidden');
