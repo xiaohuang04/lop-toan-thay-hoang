@@ -1,7 +1,11 @@
-import { api, setToken } from './api.js?v=20261201a';
+import { api, setToken } from './api.js?v=20261204j';
 import { createExamRunner } from './exam-runner.js?v=20261204i';
-import { createTeacherController } from './teacher-ui.js?v=20261201d';
-import { createStudentController } from './student-ui.js?v=20261127u';
+import { createTeacherController } from './teacher-ui.js?v=20261204k';
+import { createStudentController } from './student-ui.js?v=20261204j';
+import {
+  registerPwaServiceWorker,
+  createStudentNotificationBell,
+} from './notifications-client.js?v=20261204j';
 import { createHtmlLabController } from './html-lab.js?v=20261127u';
 import { createTeachingLogController } from './teaching-log.js?v=20261125h';
 import { createGradebookController } from './gradebook.js?v=20261127u';
@@ -1603,7 +1607,23 @@ btnSwitchFullLogin?.addEventListener('click', () => {
   loginUsername?.focus();
 });
 
+const notifBell = createStudentNotificationBell({
+  showToast,
+  onNavigate: async (ntf) => {
+    if (!currentUser || currentUser.role !== 'student') return;
+    switchTab('exam', { updateUrl: true });
+    await studentCtrl.openNotificationTarget(ntf);
+  },
+});
+
+registerPwaServiceWorker(async (payload) => {
+  if (!currentUser || currentUser.role !== 'student') return;
+  switchTab('exam', { updateUrl: true });
+  await studentCtrl.openNotificationTarget(payload);
+});
+
 function showAuthScreen() {
+  notifBell.setUser(null);
   examRunner.cleanup();
   labCtrl.reset();
   const examRootEl = document.getElementById('examRoot');
@@ -1667,6 +1687,7 @@ async function enterApp(user) {
   } else {
     activeRoleCtrl = studentCtrl;
   }
+  notifBell.setUser(user);
 
   const initialRoute = parseRouteFromLocation();
   if (initialRoute.tab === 'live-game' && user.role === 'admin') {

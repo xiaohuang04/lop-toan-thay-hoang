@@ -974,6 +974,261 @@ def gen_id(prefix: str) -> str:
     return f"{prefix}-{int(time.time() * 1000):x}-{secrets.token_hex(2)}"
 
 
+# =========================================================
+# NOTIFICATION CENTER HELPERS & AUTO-SCHEDULER
+# =========================================================
+def ensure_notifications(db: dict) -> list[dict]:
+    ntfs = db.get("notifications")
+    if not isinstance(ntfs, list):
+        ntfs = []
+        db["notifications"] = ntfs
+    return ntfs
+
+
+def _student_matches_classes(student: dict, target_all: bool, target_classes: list[str]) -> bool:
+    if target_all or not target_classes:
+        return True
+    stu_cls = str(student.get("className", "")).strip().lower()
+    if not stu_cls:
+        return False
+    return any(str(c).strip().lower() == stu_cls for c in target_classes)
+
+
+def _student_submitted_assignment(student_id: str, asg: dict, db: dict) -> bool:
+    if not asg:
+        return False
+    if asg.get("submissionMode") == "external_link":
+        checks = asg.get("manualChecks") or {}
+        entry = checks.get(student_id)
+        return bool(isinstance(entry, dict) and entry.get("checked"))
+    return any(
+        s.get("studentId") == student_id and s.get("assignmentId") == asg.get("id")
+        for s in db.get("submissions", [])
+    )
+
+
+def _student_assigned_to_assignment(student: dict, asg: dict) -> bool:
+    if not asg:
+        return True
+    if asg.get("assignAll"):
+        return True
+    t_classes = asg.get("targetClasses") or []
+    if t_classes:
+        stu_cls = str(student.get("className", "")).strip().lower()
+        if any(str(c).strip().lower() == stu_cls for c in t_classes):
+            return True
+    return student.get("id") in (asg.get("studentIds") or [])
+
+
+def is_student_targeted_by_notification(ntf: dict, student: dict, db: dict) -> bool:
+    if not isinstance(ntf, dict) or not isinstance(student, dict):
+        return False
+    if student.get("role") != "student":
+        return False
+    linked_asg_id = str(ntf.get("linkedAssignmentId") or "").strip()
+    asg = None
+    if linked_asg_id:
+        asg = next((a for a in db.get("assignments", []) if a.get("id") == linked_asg_id), None)
+        if asg and not _student_assigned_to_assignment(student, asg):
+            return False
+    if not _student_matches_classes(student, bool(ntf.get("targetAll", True)), ntf.get("targetClasses") or []):
+        return False
+    if bool(ntf.get("onlyUnsubmitted")) and asg:
+        if _student_submitted_assignment(student["id"], asg, db):
+            return False
+    return True
+
+
+def process_due_notifications(db: dict) -> bool:
+    """Promote scheduled notifications whose scheduledAt <= now_vn() to 'sent'."""
+    ntfs = ensure_notifications(db)
+    now = now_vn()
+    changed = False
+    for n in ntfs:
+        if not isinstance(n, dict) or n.get("status") != "scheduled":
+            continue
+        sched_dt = parse_vn_datetime(n.get("scheduledAt"))
+        if sched_dt is not None and sched_dt <= now:
+            n["status"] = "sent"
+            n["sentAt"] = now_iso()
+            n["updatedAt"] = now_iso()
+            n["pushCount"] = int(n.get("pushCount") or 0) + 1
+            changed = True
+    if changed:
+        save_db(db, keys=["notifications"])
+    return changed
+
+
+def build_notification_record(
+    body: dict,
+    *,
+    existing: dict | None = None,
+    default_type: str = "manual",
+    default_title: str = "",
+    default_body: str = "",
+    default_target_all: bool = True,
+    default_target_classes: list[str] | None = None,
+    linked_post_id: str = "",
+    linked_asg_id: str = "",
+    asg_due_at: str = "",
+) -> tuple[dict | None, str | None]:
+    ntype = str(body.get("type") or (existing.get("type") if existing else default_type) or "manual").strip()
+    if ntype not in ("post", "deadline", "manual"):
+        ntype = "manual"
+
+    title = str(body.get("title") if "title" in body else (existing.get("title") if existing else default_title)).strip()
+    msg_body = str(body.get("body") if "body" in body else (existing.get("body") if existing else default_body)).strip()
+    if not title:
+        return None, "Vui lòng nhập tiêu đề thông báo."
+
+    target_all = bool(body.get("targetAll", existing.get("targetAll", default_target_all) if existing else default_target_all))
+    raw_classes = body.get("targetClasses") if "targetClasses" in body else (existing.get("targetClasses") if existing else (default_target_classes or []))
+    target_classes = [str(c).strip() for c in (raw_classes or []) if str(c).strip()]
+    if not target_classes:
+        target_all = True
+
+    l_post_id = str(body.get("linkedPostId") if "linkedPostId" in body else (existing.get("linkedPostId") if existing else linked_post_id) or "").strip()
+    l_asg_id = str(body.get("linkedAssignmentId") if "linkedAssignmentId" in body else (existing.get("linkedAssignmentId") if existing else linked_asg_id) or "").strip()
+    only_unsub = bool(body.get("onlyUnsubmitted", existing.get("onlyUnsubmitted", ntype == "deadline") if existing else (ntype == "deadline")))
+
+    send_mode = str(body.get("sendMode") or "").strip().lower()
+    scheduled_at = str(body.get("scheduledAt") if "scheduledAt" in body else (existing.get("scheduledAt") if existing else "") or "").strip()
+    remind_before = body.get("remindBeforeHours")
+
+    # Support automatic offset before assignment dueAt (e.g. 24h / 12h / 3h / 1h before due)
+    if send_mode == "schedule" and not scheduled_at and remind_before is not None and asg_due_at:
+        due_dt = parse_vn_datetime(asg_due_at)
+        try:
+            hrs = float(remind_before)
+        except Exception:
+            hrs = 0.0
+        if due_dt is not None and hrs > 0:
+            sched_dt = due_dt - timedelta(hours=hrs)
+            scheduled_at = sched_dt.replace(microsecond=0).isoformat()
+
+    now_s = now_iso()
+    if existing:
+        status = existing.get("status", "draft")
+        sent_at = existing.get("sentAt", "")
+        push_count = int(existing.get("pushCount") or 0)
+        read_by = list(existing.get("readBy") or [])
+        created_at = existing.get("createdAt") or now_s
+        ntf_id = existing["id"]
+    else:
+        status = "draft"
+        sent_at = ""
+        push_count = 0
+        read_by = []
+        created_at = now_s
+        ntf_id = gen_id("ntf")
+
+    if send_mode == "now":
+        status = "sent"
+        sent_at = now_s
+        scheduled_at = ""
+        push_count += 1
+    elif send_mode == "schedule":
+        sched_dt = parse_vn_datetime(scheduled_at)
+        if sched_dt is None:
+            return None, "Vui lòng chọn thời điểm hẹn giờ hợp lệ."
+        if sched_dt <= now_vn():
+            status = "sent"
+            sent_at = now_s
+            push_count += 1
+        else:
+            status = "scheduled"
+    elif send_mode == "draft":
+        status = "draft"
+        scheduled_at = ""
+
+    record = {
+        "id": ntf_id,
+        "type": ntype,
+        "title": title,
+        "body": msg_body,
+        "targetAll": target_all,
+        "targetClasses": [] if target_all else target_classes,
+        "onlyUnsubmitted": only_unsub,
+        "linkedPostId": l_post_id,
+        "linkedAssignmentId": l_asg_id,
+        "status": status,
+        "scheduledAt": scheduled_at,
+        "sentAt": sent_at,
+        "pushCount": push_count,
+        "readBy": read_by,
+        "createdAt": created_at,
+        "updatedAt": now_s,
+    }
+    return record, None
+
+
+def format_notification_for_admin(ntf: dict, db: dict) -> dict:
+    students = [u for u in db.get("users", []) if u.get("role") == "student"]
+    targeted_ids = {s["id"] for s in students if is_student_targeted_by_notification(ntf, s, db)}
+    read_set = set(ntf.get("readBy") or [])
+    read_count = len(targeted_ids.intersection(read_set))
+    post = next((p for p in db.get("posts", []) if p.get("id") == ntf.get("linkedPostId")), None) if ntf.get("linkedPostId") else None
+    asg = next((a for a in db.get("assignments", []) if a.get("id") == ntf.get("linkedAssignmentId")), None) if ntf.get("linkedAssignmentId") else None
+    return {
+        **ntf,
+        "targetCount": len(targeted_ids),
+        "readCount": read_count,
+        "linkedPostTitle": post.get("title", "") if post else "",
+        "linkedAssignmentTitle": asg.get("title", "") if asg else "",
+        "linkedAssignmentDueAt": asg.get("dueAt", "") if asg else "",
+    }
+
+
+def format_notifications_for_student(user: dict, db: dict) -> dict:
+    ntfs = ensure_notifications(db)
+    uid = user["id"]
+    asgs_by_id = {a["id"]: a for a in db.get("assignments", [])}
+    posts_by_id = {p["id"]: p for p in db.get("posts", [])}
+    items = []
+    unread = 0
+    for n in ntfs:
+        if not isinstance(n, dict) or n.get("status") != "sent":
+            continue
+        if not is_student_targeted_by_notification(n, user, db):
+            continue
+        is_read = uid in (n.get("readBy") or [])
+        if not is_read:
+            unread += 1
+        asg = asgs_by_id.get(n.get("linkedAssignmentId") or "")
+        post = posts_by_id.get(n.get("linkedPostId") or "")
+        items.append({
+            "id": n["id"],
+            "type": n.get("type", "manual"),
+            "title": n.get("title", ""),
+            "body": n.get("body", ""),
+            "linkedPostId": n.get("linkedPostId", ""),
+            "linkedAssignmentId": n.get("linkedAssignmentId", ""),
+            "linkedPostTitle": post.get("title", "") if post else "",
+            "linkedAssignmentTitle": asg.get("title", "") if asg else "",
+            "linkedAssignmentDueAt": asg.get("dueAt", "") if asg else "",
+            "sentAt": n.get("sentAt") or n.get("createdAt") or "",
+            "pushCount": int(n.get("pushCount") or 1),
+            "isRead": is_read,
+        })
+    items.sort(key=lambda x: x.get("sentAt", ""), reverse=True)
+    return {
+        "notifications": items[:60],
+        "unreadCount": unread,
+        "serverNow": now_iso(),
+    }
+
+
+def _notification_scheduler_loop():
+    while True:
+        time.sleep(25)
+        try:
+            with LOCK:
+                db = load_db()
+                process_due_notifications(db)
+        except Exception:
+            pass
+
+
 class EduLabHandler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(BASE_DIR), **kwargs)
@@ -1531,6 +1786,15 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                     }
                     for m in STORE.list_models()
                 ]
+                process_due_notifications(db)
+                notifications = [
+                    format_notification_for_admin(n, db)
+                    for n in sorted(
+                        ensure_notifications(db),
+                        key=lambda x: x.get("updatedAt") or x.get("createdAt") or "",
+                        reverse=True,
+                    )
+                ]
                 return self.send_json(200, {
                     "serverNow": now_iso(),
                     "user": public_user(user),
@@ -1541,10 +1805,29 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                     "assignments": db["assignments"],
                     "submissions": db["submissions"],
                     "posts": posts,
+                    "notifications": notifications,
                     "tuition": ensure_tuition(db),
                     "analytics": ensure_analytics(db),
                     "modelsSummary": models_summary,
                 })
+
+            if path == "/api/admin/notifications":
+                if user["role"] != "admin":
+                    return self.send_json(403, {"error": "Chỉ tài khoản Giáo viên (Admin) mới có quyền truy cập."})
+                process_due_notifications(db)
+                notifications = [
+                    format_notification_for_admin(n, db)
+                    for n in sorted(
+                        ensure_notifications(db),
+                        key=lambda x: x.get("updatedAt") or x.get("createdAt") or "",
+                        reverse=True,
+                    )
+                ]
+                return self.send_json(200, {"notifications": notifications, "serverNow": now_iso()})
+
+            if path == "/api/student/notifications":
+                process_due_notifications(db)
+                return self.send_json(200, format_notifications_for_student(user, db))
 
             if path == "/api/student/dashboard":
                 exams_by_id = {e["id"]: e for e in db["exams"]}
@@ -1923,9 +2206,59 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 users_by_id = {u["id"]: u for u in db["users"]}
                 return self.send_json(200, {"post": format_post_for_user(post, user, users_by_id)})
 
+            # Student marks notification(s) as read
+            if path == "/api/student/notifications/read":
+                ntfs = ensure_notifications(db)
+                uid = user["id"]
+                mark_all = bool(body.get("all"))
+                target_id = str(body.get("id") or "").strip()
+                changed = False
+                for n in ntfs:
+                    if not isinstance(n, dict) or n.get("status") != "sent":
+                        continue
+                    if mark_all or (target_id and n.get("id") == target_id):
+                        if is_student_targeted_by_notification(n, user, db):
+                            rb = n.setdefault("readBy", [])
+                            if uid not in rb:
+                                rb.append(uid)
+                                changed = True
+                if changed:
+                    save_db(db, keys=["notifications"])
+                return self.send_json(200, format_notifications_for_student(user, db))
+
             # Admin-only POST routes
             if user["role"] != "admin":
                 return self.send_json(403, {"error": "Chỉ tài khoản Giáo viên (Admin) mới có quyền thực hiện."})
+
+            # Create Notification (Admin: instant push / scheduled / draft)
+            if path == "/api/admin/notifications":
+                linked_asg_id = str(body.get("linkedAssignmentId") or "").strip()
+                asg_obj = next((a for a in db.get("assignments", []) if a.get("id") == linked_asg_id), None) if linked_asg_id else None
+                ntf, err = build_notification_record(
+                    body,
+                    asg_due_at=asg_obj.get("dueAt", "") if asg_obj else "",
+                )
+                if err:
+                    return self.send_json(400, {"error": err})
+                ensure_notifications(db).insert(0, ntf)
+                save_db(db, keys=["notifications"])
+                return self.send_json(201, {"notification": format_notification_for_admin(ntf, db)})
+
+            # Manually Push Notification now (works on draft, scheduled, or resend on sent)
+            if path.startswith("/api/admin/notifications/") and path.endswith("/push"):
+                ntf_id = path[len("/api/admin/notifications/"):-len("/push")].strip("/")
+                ntf = next((n for n in ensure_notifications(db) if n.get("id") == ntf_id), None)
+                if not ntf:
+                    return self.send_json(404, {"error": "Không tìm thấy thông báo."})
+                ntf["status"] = "sent"
+                ntf["sentAt"] = now_iso()
+                ntf["scheduledAt"] = ""
+                ntf["updatedAt"] = now_iso()
+                ntf["pushCount"] = int(ntf.get("pushCount") or 0) + 1
+                if bool(body.get("resetRead")):
+                    ntf["readBy"] = []
+                save_db(db, keys=["notifications"])
+                return self.send_json(200, {"notification": format_notification_for_admin(ntf, db)})
 
             # Save Gemini AI settings (API key & model) to db['settings'] (synced to Supabase Cloud / local)
             if path == "/api/admin/ai-settings":
@@ -2138,8 +2471,33 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 if err:
                     return self.send_json(400, {"error": err})
                 db["assignments"].insert(0, asg)
-                save_db(db, keys=["assignments"])
-                return self.send_json(201, {"assignment": asg})
+                created_ntf = None
+                ntf_cfg = body.get("notifyConfig")
+                if isinstance(ntf_cfg, dict) and bool(ntf_cfg.get("enabled")):
+                    due_txt = asg.get("dueAt", "")
+                    due_dt = parse_vn_datetime(due_txt)
+                    due_label = due_dt.strftime("%d/%m/%Y %H:%M") if due_dt else ""
+                    default_ntf_title = f"Nhắc hạn nộp: {asg.get('title', 'Bài tập mới')}"
+                    default_ntf_body = (
+                        f"Hạn nộp vào {due_label}. Hãy hoàn thành và nộp bài đúng hạn nhé!"
+                        if due_label
+                        else "Có bài tập mới được giao. Hãy vào hoàn thành nhé!"
+                    )
+                    ntf_rec, ntf_err = build_notification_record(
+                        ntf_cfg,
+                        default_type="deadline",
+                        default_title=default_ntf_title,
+                        default_body=default_ntf_body,
+                        default_target_all=bool(asg.get("assignAll", True)),
+                        default_target_classes=list(asg.get("targetClasses") or []),
+                        linked_asg_id=asg["id"],
+                        asg_due_at=due_txt,
+                    )
+                    if not ntf_err and ntf_rec:
+                        ensure_notifications(db).insert(0, ntf_rec)
+                        created_ntf = format_notification_for_admin(ntf_rec, db)
+                save_db(db, keys=["assignments", "notifications"] if created_ntf else ["assignments"])
+                return self.send_json(201, {"assignment": asg, "notification": created_ntf})
 
             # Teacher manual submission check for External Link / Google Form assignments
             if path.startswith("/api/admin/assignments/") and path.endswith("/manual-check"):
@@ -2280,12 +2638,33 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                     "updatedAt": now_iso(),
                 }
                 db.setdefault("posts", []).insert(0, post)
+                save_keys = ["posts"]
                 if linked_asg:
                     db.setdefault("assignments", []).insert(0, linked_asg)
-                    save_db(db, keys=["posts", "assignments"])
-                else:
-                    save_db(db, keys=["posts"])
-                return self.send_json(201, {"post": post, "assignment": linked_asg})
+                    save_keys.append("assignments")
+                created_ntf = None
+                ntf_cfg = body.get("notifyConfig")
+                if isinstance(ntf_cfg, dict) and bool(ntf_cfg.get("enabled")):
+                    snippet = re.sub(r"\s+", " ", content).strip()[:140]
+                    default_ntf_title = f"Bài viết mới: {post['title']}" if post.get("title") else "Bài viết mới trên bảng tin lớp học"
+                    default_ntf_body = snippet or "Thầy vừa đăng bài viết mới trên bảng tin lớp học."
+                    ntf_rec, ntf_err = build_notification_record(
+                        ntf_cfg,
+                        default_type="post",
+                        default_title=default_ntf_title,
+                        default_body=default_ntf_body,
+                        default_target_all=target_all,
+                        default_target_classes=target_classes,
+                        linked_post_id=post["id"],
+                        linked_asg_id=linked_asg["id"] if linked_asg else "",
+                        asg_due_at=linked_asg.get("dueAt", "") if linked_asg else "",
+                    )
+                    if not ntf_err and ntf_rec:
+                        ensure_notifications(db).insert(0, ntf_rec)
+                        created_ntf = format_notification_for_admin(ntf_rec, db)
+                        save_keys.append("notifications")
+                save_db(db, keys=save_keys)
+                return self.send_json(201, {"post": post, "assignment": linked_asg, "notification": created_ntf})
 
             return self.send_json(404, {"error": "API không tồn tại."})
 
@@ -2558,6 +2937,27 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 save_db(db, keys=["posts", "assignments"] if asg_changed else ["posts"])
                 return self.send_json(200, {"post": post, "assignment": linked_asg})
 
+            # Update Notification (Admin)
+            if path.startswith("/api/admin/notifications/"):
+                ntf_id = path.split("/api/admin/notifications/", 1)[1]
+                ntfs = ensure_notifications(db)
+                idx = next((i for i, n in enumerate(ntfs) if n.get("id") == ntf_id), -1)
+                if idx < 0:
+                    return self.send_json(404, {"error": "Không tìm thấy thông báo."})
+                existing_ntf = ntfs[idx]
+                l_asg_id = str(body.get("linkedAssignmentId") or existing_ntf.get("linkedAssignmentId") or "").strip()
+                asg_obj = next((a for a in db.get("assignments", []) if a.get("id") == l_asg_id), None) if l_asg_id else None
+                updated_ntf, err = build_notification_record(
+                    body,
+                    existing=existing_ntf,
+                    asg_due_at=asg_obj.get("dueAt", "") if asg_obj else "",
+                )
+                if err:
+                    return self.send_json(400, {"error": err})
+                ntfs[idx] = updated_ntf
+                save_db(db, keys=["notifications"])
+                return self.send_json(200, {"notification": format_notification_for_admin(updated_ntf, db)})
+
             # Update HTML Model metadata / visibility / file (Admin)
             if path.startswith("/api/models/"):
                 model_id = path.split("/api/models/", 1)[1]
@@ -2654,6 +3054,12 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                     save_db(db, keys=["posts"])
                 return self.send_json(200, {"ok": True, "stats": STORE.get_storage_stats(db)})
 
+            if path.startswith("/api/admin/notifications/"):
+                ntf_id = path.split("/api/admin/notifications/", 1)[1]
+                db["notifications"] = [n for n in ensure_notifications(db) if n.get("id") != ntf_id]
+                save_db(db, keys=["notifications"])
+                return self.send_json(200, {"ok": True})
+
             if path.startswith("/api/models/"):
                 model_id = path.split("/api/models/", 1)[1]
                 STORE.delete_model(model_id)
@@ -2666,6 +3072,8 @@ def main():
     default_port = int(os.environ.get("PORT", "8085"))
     port = int(sys.argv[1]) if len(sys.argv) > 1 else default_port
     init_db()
+    sched_thread = threading.Thread(target=_notification_scheduler_loop, daemon=True)
+    sched_thread.start()
     server = ThreadingHTTPServer(("0.0.0.0", port), EduLabHandler)
     server.daemon_threads = True
     print(f"Lớp toán thầy Hoàng Server running at http://localhost:{port} (storage: {STORE.mode})")

@@ -4,9 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#1d4ed8" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Toán thầy Hoàng" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <link rel="manifest" href="/manifest.json?v=20261204j" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=20261123a" />
-  <link rel="shortcut icon" type="image/svg+xml" href="/favicon.svg?v=20261123a" />
-  <link rel="apple-touch-icon" href="/favicon.svg?v=20261123a" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/assets/icons/icon-192.png?v=20261204j" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/assets/icons/icon-180.png?v=20261204j" />
   <title>Lớp toán thầy Hoàng — Lớp Học, Thi Online &amp; Mô Hình Tương Tác</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -14,7 +19,7 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
-  <link rel="stylesheet" href="/css/styles.css?v=20261204i" />
+  <link rel="stylesheet" href="/css/styles.css?v=20261204j" />
 </head>
 <body>
   <!-- AUTH SCREEN (Shown when not logged in) -->
@@ -143,6 +148,16 @@
 
         <div class="header-user-bar" id="headerUserBar">
           <button type="button" class="btn btn-primary btn-sm hidden" id="btnGuestGoLogin">Đăng nhập</button>
+          <div class="notif-bell-wrap hidden" id="notifBellWrap">
+            <button type="button" class="notif-bell-btn" id="notifBellTrigger" aria-label="Thông báo" aria-haspopup="dialog" aria-expanded="false">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
+                <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+              </svg>
+              <span class="notif-bell-badge hidden" id="notifBellBadge">0</span>
+            </button>
+            <div class="notif-popover hidden" id="notifPopover" role="dialog" aria-label="Danh sách thông báo"></div>
+          </div>
           <div class="user-menu-wrap u408-menu" id="userMenuWrap">
             <button type="button" class="u408-av" id="userMenuTrigger" aria-label="Mở menu tài khoản" aria-haspopup="menu" aria-expanded="false">
               <img class="u408-av-img hidden" id="userAvatarImg" alt="Ảnh đại diện" />
@@ -257,6 +272,6 @@
 
   <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
-  <script type="module" src="/js/app.js?v=20261204i"></script>
+  <script type="module" src="/js/app.js?v=20261204k"></script>
 </body>
 </html>

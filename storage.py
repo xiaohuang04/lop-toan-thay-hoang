@@ -135,7 +135,7 @@ class StorageBackend:
         # Only fetch core metadata keys on boot — never load heavy `file:<id>` blobs into boot RAM
         rows = self._sb_request(
             "GET",
-            "app_store?key=in.(users,exams,assignments,submissions,posts,files,sessions,teaching_log,settings,tuition,analytics,gradebook,review_curriculum)&select=key,value",
+            "app_store?key=in.(users,exams,assignments,submissions,posts,files,notifications,sessions,teaching_log,settings,tuition,analytics,gradebook,review_curriculum)&select=key,value",
         )
         kv = {r["key"]: r["value"] for r in (rows or []) if isinstance(r, dict)}
 
@@ -147,6 +147,7 @@ class StorageBackend:
                 "submissions": kv.get("submissions", []),
                 "posts": kv.get("posts", []),
                 "files": kv.get("files", []),
+                "notifications": kv.get("notifications", []) if isinstance(kv.get("notifications"), list) else [],
                 "teaching_log": kv.get("teaching_log"),
                 "settings": kv.get("settings") if isinstance(kv.get("settings"), dict) else {},
                 "tuition": kv.get("tuition") if isinstance(kv.get("tuition"), dict) else None,
@@ -165,6 +166,7 @@ class StorageBackend:
                 "submissions": seeded["submissions"],
                 "posts": seeded.get("posts", []),
                 "files": seeded.get("files", []),
+                "notifications": seeded.get("notifications", []),
                 "teaching_log": seeded.get("teaching_log"),
                 "settings": seeded.get("settings", {}),
                 "tuition": seeded.get("tuition"),
@@ -183,6 +185,7 @@ class StorageBackend:
                     {"key": "submissions", "value": db["submissions"]},
                     {"key": "posts", "value": db["posts"]},
                     {"key": "files", "value": db["files"]},
+                    {"key": "notifications", "value": db["notifications"]},
                     {"key": "teaching_log", "value": db["teaching_log"] or {}},
                     {"key": "settings", "value": db["settings"] or {}},
                     {"key": "tuition", "value": db["tuition"] or {}},
@@ -211,6 +214,7 @@ class StorageBackend:
                 db.setdefault("models", [])
                 db.setdefault("posts", [])
                 db.setdefault("files", [])
+                db.setdefault("notifications", [])
                 db.setdefault("teaching_log", None)
                 if not isinstance(db.get("settings"), dict):
                     db["settings"] = {}
@@ -231,6 +235,7 @@ class StorageBackend:
         db = self.seed_factory()
         db.setdefault("posts", [])
         db.setdefault("files", [])
+        db.setdefault("notifications", [])
         db.setdefault("teaching_log", None)
         db.setdefault("settings", {})
         db.setdefault("tuition", None)

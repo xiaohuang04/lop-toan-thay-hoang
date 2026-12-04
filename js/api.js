@@ -101,6 +101,17 @@ export const api = {
     }).catch(() => {});
   },
 
+  // Notifications Manager (Admin + Student)
+  getAdminNotifications: () => request('/api/admin/notifications'),
+  createNotification: (payload) => request('/api/admin/notifications', { method: 'POST', body: payload }),
+  updateNotification: (id, payload) =>
+    request(`/api/admin/notifications/${encodeURIComponent(id)}`, { method: 'PUT', body: payload }),
+  pushNotification: (id, payload = {}) =>
+    request(`/api/admin/notifications/${encodeURIComponent(id)}/push`, { method: 'POST', body: payload }),
+  deleteNotification: (id) => request(`/api/admin/notifications/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  getStudentNotifications: () => request('/api/student/notifications'),
+  markNotificationsRead: (payload) => request('/api/student/notifications/read', { method: 'POST', body: payload }),
+
   // Student
   studentDashboard: () => request('/api/student/dashboard'),
   submitExam: (payload) => request('/api/student/submissions', { method: 'POST', body: payload }),

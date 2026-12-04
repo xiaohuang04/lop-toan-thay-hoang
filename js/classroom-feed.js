@@ -1,4 +1,4 @@
-import { api } from './api.js?v=20261126l';
+import { api } from './api.js?v=20261204j';
 import {
   escapeHtml,
   escapeAttr,
@@ -1310,6 +1310,32 @@ export function openPostComposerModal({
           <span>Ghim lên đầu</span>
         </label>
       </div>
+
+      ${
+        !existing
+          ? `
+            <div class="ntf-hook-box">
+              <div class="ntf-hook-head">
+                <label class="ntf-inline-check">
+                  <input type="checkbox" id="postNotifyEnabled" checked />
+                  <span><strong>Gửi thông báo tới học sinh</strong> khi đăng bài viết này</span>
+                </label>
+              </div>
+              <div class="ntf-hook-body" id="postNotifyBody">
+                <div class="ntf-hook-modes">
+                  <label class="ntf-hook-pill is-selected"><input type="radio" name="postNotifMode" value="now" checked /><span>Push ngay khi đăng</span></label>
+                  <label class="ntf-hook-pill"><input type="radio" name="postNotifMode" value="schedule" /><span>Hẹn giờ gửi</span></label>
+                  <label class="ntf-hook-pill"><input type="radio" name="postNotifMode" value="draft" /><span>Lưu nháp (tự Push sau)</span></label>
+                </div>
+                <div class="vn-datetime-pair hidden" id="postNotifCustomTime" style="margin-top:8px;">
+                  <input id="postNotifDate" type="text" class="input-control" placeholder="dd/mm/yyyy" maxlength="10" value="${escapeAttr(defaultVnDateTime(0, '19:00').date)}" />
+                  <input id="postNotifTime" type="text" class="input-control vn-time-input" placeholder="HH:mm" maxlength="5" value="19:00" />
+                </div>
+              </div>
+            </div>
+          `
+          : ''
+      }
     `,
     footerHtml: `
       <button class="btn btn-secondary" id="mCancelPost">Hủy</button>
@@ -1318,6 +1344,22 @@ export function openPostComposerModal({
     onMount: (m) => {
       const attListEl = m.querySelector('#composerAttList');
       const saveBtn = m.querySelector('#mSavePost');
+
+      const postNtfChk = m.querySelector('#postNotifyEnabled');
+      const postNtfBody = m.querySelector('#postNotifyBody');
+      const postNtfCustom = m.querySelector('#postNotifCustomTime');
+      postNtfChk?.addEventListener('change', () => {
+        postNtfBody?.classList.toggle('hidden', !postNtfChk.checked);
+      });
+      m.querySelectorAll('input[name="postNotifMode"]').forEach((r) => {
+        r.addEventListener('change', () => {
+          const val = m.querySelector('input[name="postNotifMode"]:checked')?.value || 'now';
+          m.querySelectorAll('#postNotifyBody .ntf-hook-pill').forEach((lbl) => {
+            lbl.classList.toggle('is-selected', lbl.querySelector('input')?.value === val);
+          });
+          postNtfCustom?.classList.toggle('hidden', val !== 'schedule');
+        });
+      });
 
       function syncAttDom() {
         attListEl.innerHTML = renderAttachmentsList();
@@ -1618,6 +1660,24 @@ export function openPostComposerModal({
           }
         }
 
+        let notifyConfig = null;
+        if (!existing && postNtfChk?.checked) {
+          const nMode = m.querySelector('input[name="postNotifMode"]:checked')?.value || 'now';
+          if (nMode === 'schedule') {
+            const sIso = parseVnDateTimeToIso(
+              m.querySelector('#postNotifDate')?.value.trim() || '',
+              m.querySelector('#postNotifTime')?.value.trim() || ''
+            );
+            if (!sIso) {
+              showToast('Ngày/giờ hẹn gửi thông báo chưa hợp lệ.', 'error');
+              return;
+            }
+            notifyConfig = { enabled: true, sendMode: 'schedule', scheduledAt: sIso };
+          } else {
+            notifyConfig = { enabled: true, sendMode: nMode };
+          }
+        }
+
         const payload = {
           title: m.querySelector('#postTitle').value.trim(),
           content: m.querySelector('#postContent').value.trim(),
@@ -1626,6 +1686,7 @@ export function openPostComposerModal({
           pinned: m.querySelector('#postPinned').checked,
           attachments,
           assignmentConfig,
+          notifyConfig,
         };
         if (!payload.title && !payload.content && payload.attachments.length === 0 && !assignmentConfig.enabled) {
           showToast('Vui lòng nhập nội dung hoặc đính kèm ít nhất 1 video / tài liệu.', 'error');

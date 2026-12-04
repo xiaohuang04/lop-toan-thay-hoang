@@ -1,4 +1,4 @@
-import { api } from './api.js?v=20261126l';
+import { api } from './api.js?v=20261204j';
 import {
   extractTextFromPdfFile,
   renderPdfBase64ToPngDataUrl,
@@ -66,7 +66,7 @@ import {
   bindFeedEvents,
   openPostComposerModal,
   getTargetStudentsForAssignment,
-} from './classroom-feed.js?v=20261127u';
+} from './classroom-feed.js?v=20261204j';
 import {
   formatDateVNAdmin,
   getCurrentMonthKey,
@@ -79,6 +79,10 @@ import {
   renderAnalyticsAdminSection,
   bindAnalyticsAdminEvents,
 } from './analytics-admin.js?v=20261124a';
+import {
+  renderNotificationsAdminSection,
+  bindNotificationsAdminEvents,
+} from './notifications-admin.js?v=20261204k';
 import { mountAnimatedDropzone } from './ux-dropzone.js?v=20261124z2';
 import { attachJellyTabs, createSaveProgressBar } from './ux-effects.js?v=20261201a';
 import {
@@ -232,9 +236,22 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
       return;
     }
 
-    const { exams, students, assignments, submissions, posts, tuition, analytics, modelsSummary, storageMode, storageError } = state.data;
+    const {
+      exams,
+      students,
+      assignments,
+      submissions,
+      posts,
+      notifications = [],
+      tuition,
+      analytics,
+      modelsSummary,
+      storageMode,
+      storageError,
+    } = state.data;
     const isCloud = storageMode === 'supabase';
     const unpaidCurCount = countMonthUnpaid(students, tuition);
+    const pendingNotifCount = notifications.filter((n) => n.status === 'scheduled' || n.status === 'draft').length;
 
     rootEl.innerHTML = `
       <div class="role-hero teacher-hero">
@@ -336,6 +353,23 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
           </button>
 
           <button
+            class="subtab-btn ${state.subTab === 'notifications' ? 'active' : ''}"
+            data-subtab="notifications"
+            data-tooltip="Thông báo (${notifications.length})"
+            aria-label="Thông báo"
+          >
+            <span class="subtab-ico">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
+                <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+              </svg>
+              ${pendingNotifCount > 0 ? `<span class="subtab-mini-dot" aria-hidden="true">${pendingNotifCount}</span>` : ''}
+            </span>
+            <span class="subtab-lbl">Thông báo</span>
+            <span class="badge ${pendingNotifCount > 0 ? 'badge-p1' : 'badge-neutral'} subtab-count">${pendingNotifCount > 0 ? `${pendingNotifCount} chờ` : notifications.length}</span>
+          </button>
+
+          <button
             class="subtab-btn ${state.subTab === 'students' ? 'active' : ''}"
             data-subtab="students"
             data-tooltip="Tài khoản học sinh (${students.length})"
@@ -359,6 +393,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
         ${state.subTab === 'tuition' ? renderTuitionAdminSection({ students, classes: getKnownClasses(), tuition, state }) : ''}
         ${state.subTab === 'assignments' ? renderMergedHomeworkSection() : ''}
         ${state.subTab === 'analytics' ? renderAnalyticsAdminSection({ students, classes: getKnownClasses(), modelsSummary, analytics, state }) : ''}
+        ${state.subTab === 'notifications' ? renderNotificationsAdminSection({ notifications, posts, assignments, classes: getKnownClasses(), state }) : ''}
         ${state.subTab === 'students' ? renderStudentsSection() : ''}
       </div>
     `;
@@ -2013,6 +2048,38 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
               }
             </div>
           </div>
+
+          ${
+            !existing
+              ? `
+                <div class="ntf-hook-box">
+                  <div class="ntf-hook-head">
+                    <label class="ntf-inline-check">
+                      <input type="checkbox" id="asgNotifyEnabled" />
+                      <span><strong>Tạo thông báo nhắc hạn nộp bài</strong> cho học sinh</span>
+                    </label>
+                  </div>
+                  <div class="ntf-hook-body hidden" id="asgNotifyBody">
+                    <div class="ntf-hook-modes">
+                      <label class="ntf-hook-pill is-selected"><input type="radio" name="asgNotifMode" value="before24" checked /><span>Trước hạn 24h</span></label>
+                      <label class="ntf-hook-pill"><input type="radio" name="asgNotifMode" value="before12" /><span>Trước hạn 12h</span></label>
+                      <label class="ntf-hook-pill"><input type="radio" name="asgNotifMode" value="now" /><span>Push ngay</span></label>
+                      <label class="ntf-hook-pill"><input type="radio" name="asgNotifMode" value="schedule" /><span>Tự chọn giờ</span></label>
+                      <label class="ntf-hook-pill"><input type="radio" name="asgNotifMode" value="draft" /><span>Lưu nháp (tự Push)</span></label>
+                    </div>
+                    <div class="vn-datetime-pair hidden" id="asgNotifCustomTime" style="margin-top:8px;">
+                      <input id="asgNotifDate" type="text" class="input-control" placeholder="dd/mm/yyyy" maxlength="10" value="${escapeAttr(defaultVnDateTime(0, '19:00').date)}" />
+                      <input id="asgNotifTime" type="text" class="input-control vn-time-input" placeholder="HH:mm" maxlength="5" value="19:00" />
+                    </div>
+                    <label class="ntf-inline-check" style="margin-top:8px;">
+                      <input type="checkbox" id="asgNotifOnlyUnsub" checked />
+                      <span>Chỉ gửi cho học sinh chưa nộp bài</span>
+                    </label>
+                  </div>
+                </div>
+              `
+              : ''
+          }
         </div>
       `,
       footerHtml: `
@@ -2093,6 +2160,21 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
         }
 
         const allChk = modalEl.querySelector('#asgAssignAll');
+        const asgNtfEnabled = modalEl.querySelector('#asgNotifyEnabled');
+        const asgNtfBody = modalEl.querySelector('#asgNotifyBody');
+        const asgNtfCustom = modalEl.querySelector('#asgNotifCustomTime');
+        asgNtfEnabled?.addEventListener('change', () => {
+          asgNtfBody?.classList.toggle('hidden', !asgNtfEnabled.checked);
+        });
+        modalEl.querySelectorAll('input[name="asgNotifMode"]').forEach((r) => {
+          r.addEventListener('change', () => {
+            const val = modalEl.querySelector('input[name="asgNotifMode"]:checked')?.value || 'before24';
+            modalEl.querySelectorAll('#asgNotifyBody .ntf-hook-pill').forEach((lbl) => {
+              lbl.classList.toggle('is-selected', lbl.querySelector('input')?.value === val);
+            });
+            asgNtfCustom?.classList.toggle('hidden', val !== 'schedule');
+          });
+        });
         const picker = modalEl.querySelector('#asgStudentPicker');
         allChk.addEventListener('change', () => {
           picker.style.opacity = allChk.checked ? '0.45' : '1';
@@ -2204,6 +2286,40 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
               targetClasses: [],
               studentIds: selectedStudentIds,
             };
+          }
+
+          if (!existing && asgNtfEnabled?.checked) {
+            const nMode = modalEl.querySelector('input[name="asgNotifMode"]:checked')?.value || 'before24';
+            const onlyUnsub = Boolean(modalEl.querySelector('#asgNotifOnlyUnsub')?.checked);
+            if (nMode === 'before24' || nMode === 'before12') {
+              payload.notifyConfig = {
+                enabled: true,
+                sendMode: 'schedule',
+                remindBeforeHours: nMode === 'before24' ? 24 : 12,
+                onlyUnsubmitted: onlyUnsub,
+              };
+            } else if (nMode === 'schedule') {
+              const sIso = parseVnDateTimeToIso(
+                modalEl.querySelector('#asgNotifDate')?.value.trim() || '',
+                modalEl.querySelector('#asgNotifTime')?.value.trim() || ''
+              );
+              if (!sIso) {
+                showToast('Ngày/giờ hẹn gửi thông báo chưa hợp lệ.', 'error');
+                return;
+              }
+              payload.notifyConfig = {
+                enabled: true,
+                sendMode: 'schedule',
+                scheduledAt: sIso,
+                onlyUnsubmitted: onlyUnsub,
+              };
+            } else {
+              payload.notifyConfig = {
+                enabled: true,
+                sendMode: nMode,
+                onlyUnsubmitted: onlyUnsub,
+              };
+            }
           }
 
           try {
@@ -2938,6 +3054,21 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
           }
         },
         onRender: render,
+      });
+    }
+
+    // Notifications Manager tab events
+    if (state.subTab === 'notifications') {
+      bindNotificationsAdminEvents({
+        rootEl,
+        notifications: state.data.notifications || [],
+        posts: state.data.posts || [],
+        assignments: state.data.assignments || [],
+        classes: getKnownClasses(),
+        state,
+        uiHelpers,
+        render,
+        refresh,
       });
     }
 

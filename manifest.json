@@ -1,0 +1,26 @@
+{
+  "name": "Lớp toán thầy Hoàng",
+  "short_name": "Toán thầy Hoàng",
+  "description": "Lớp học, luyện thi Toán THPT 2025, ôn tập kiến thức & mô hình tương tác",
+  "start_url": "/lop-hoc",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f8fafc",
+  "theme_color": "#1d4ed8",
+  "lang": "vi",
+  "icons": [
+    {
+      "src": "/assets/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

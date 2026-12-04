@@ -1,4 +1,4 @@
-import { api } from './api.js?v=20261126l';
+import { api } from './api.js?v=20261204j';
 import {
   escapeHtml,
   escapeAttr,
@@ -8,7 +8,7 @@ import {
   parseVnDateTime,
   getDeadlineStatus,
 } from './exam-engine.js?v=20261127p';
-import { renderFeedList, bindFeedEvents } from './classroom-feed.js?v=20261127u';
+import { renderFeedList, bindFeedEvents } from './classroom-feed.js?v=20261204j';
 
 function formatVnd(amount) {
   const n = Math.max(0, Math.round(Number(amount) || 0));
@@ -826,6 +826,23 @@ export function createStudentController({ rootEl, examRunner, uiHelpers, onUserU
       state.inRunner = false;
       state.subTab = 'feed';
       refresh();
+    },
+    openNotificationTarget: async (ntf) => {
+      clearOpenUnlockTimer();
+      examRunner.cleanup();
+      state.inRunner = false;
+      const goExam = ntf?.type === 'deadline' || (ntf?.linkedAssignmentId && !ntf?.linkedPostId);
+      state.subTab = goExam ? 'exam' : 'feed';
+      state.feedSearch = '';
+      await refresh();
+      if (!goExam && ntf?.linkedPostId) {
+        const postEl = rootEl.querySelector(`[data-post-id="${CSS.escape(ntf.linkedPostId)}"]`);
+        if (postEl) {
+          postEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          postEl.classList.add('post-card-highlight');
+          setTimeout(() => postEl.classList.remove('post-card-highlight'), 1800);
+        }
+      }
     },
   };
 }
