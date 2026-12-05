@@ -108,6 +108,10 @@ export const api = {
     request(`/api/admin/notifications/${encodeURIComponent(id)}`, { method: 'PUT', body: payload }),
   pushNotification: (id, payload = {}) =>
     request(`/api/admin/notifications/${encodeURIComponent(id)}/push`, { method: 'POST', body: payload }),
+  pushTuitionReminderNow: (payload = {}) =>
+    request('/api/admin/notifications/push-tuition-now', { method: 'POST', body: payload }),
+  saveNotificationSettings: (payload) =>
+    request('/api/admin/notification-settings', { method: 'PUT', body: payload }),
   deleteNotification: (id) => request(`/api/admin/notifications/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   getStudentNotifications: () => request('/api/student/notifications'),
   markNotificationsRead: (payload) => request('/api/student/notifications/read', { method: 'POST', body: payload }),

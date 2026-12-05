@@ -1,4 +1,4 @@
-import { api } from './api.js?v=20261204m';
+import { api } from './api.js?v=20261205a';
 import { escapeHtml, escapeAttr, formatDateTimeVN } from './exam-engine.js?v=20261127p';
 
 const SEEN_KEY_PREFIX = 'edulab_seen_ntfs_v1_';
@@ -49,6 +49,7 @@ function syncHomeScreenBadge(count) {
 const TYPE_LABEL = {
   post: 'Bài viết mới',
   deadline: 'Nhắc hạn nộp',
+  tuition: 'Học phí',
   manual: 'Thông báo',
 };
 

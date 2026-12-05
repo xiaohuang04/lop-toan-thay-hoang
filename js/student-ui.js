@@ -831,11 +831,12 @@ export function createStudentController({ rootEl, examRunner, uiHelpers, onUserU
       clearOpenUnlockTimer();
       examRunner.cleanup();
       state.inRunner = false;
-      const goExam = ntf?.type === 'deadline' || (ntf?.linkedAssignmentId && !ntf?.linkedPostId);
-      state.subTab = goExam ? 'exam' : 'feed';
+      const goTuition = ntf?.type === 'tuition';
+      const goExam = !goTuition && (ntf?.type === 'deadline' || (ntf?.linkedAssignmentId && !ntf?.linkedPostId));
+      state.subTab = goTuition ? 'tuition' : goExam ? 'exam' : 'feed';
       state.feedSearch = '';
       await refresh();
-      if (!goExam && ntf?.linkedPostId) {
+      if (!goTuition && !goExam && ntf?.linkedPostId) {
         const postEl = rootEl.querySelector(`[data-post-id="${CSS.escape(ntf.linkedPostId)}"]`);
         if (postEl) {
           postEl.scrollIntoView({ behavior: 'smooth', block: 'center' });

@@ -993,6 +993,85 @@ def ensure_notifications(db: dict) -> list[dict]:
     return ntfs
 
 
+DEFAULT_NOTIFICATION_SETTINGS = {
+    "postTemplate": {
+        "title": "Bài viết mới: {title}",
+        "body": "{excerpt}",
+    },
+    "assignmentTemplate": {
+        "title": "Nhắc hạn nộp: {title}",
+        "body": "Hạn nộp vào {dueAt}. Các em nhớ hoàn thành và nộp bài đúng hạn nhé!",
+    },
+    "tuitionReminder": {
+        "enabled": True,
+        "dayOfMonth": 15,
+        "time": "08:00",
+        "onlyUnpaid": True,
+        "title": "Nhắc đóng học phí tháng {month}",
+        "body": "Đã đến kỳ đóng học phí tháng {month}/{year}. Các em (hoặc phụ huynh) nhớ hoàn thành học phí đúng hạn nhé!",
+        "lastSentMonth": "",
+    },
+}
+
+
+def ensure_notification_settings(db: dict) -> dict:
+    settings = db.get("settings")
+    if not isinstance(settings, dict):
+        settings = {}
+        db["settings"] = settings
+    ns = settings.get("notificationSettings")
+    if not isinstance(ns, dict):
+        ns = {}
+        settings["notificationSettings"] = ns
+
+    pt = ns.get("postTemplate") if isinstance(ns.get("postTemplate"), dict) else {}
+    at = ns.get("assignmentTemplate") if isinstance(ns.get("assignmentTemplate"), dict) else {}
+    tr = ns.get("tuitionReminder") if isinstance(ns.get("tuitionReminder"), dict) else {}
+
+    def_pt = DEFAULT_NOTIFICATION_SETTINGS["postTemplate"]
+    def_at = DEFAULT_NOTIFICATION_SETTINGS["assignmentTemplate"]
+    def_tr = DEFAULT_NOTIFICATION_SETTINGS["tuitionReminder"]
+
+    try:
+        dom = int(tr.get("dayOfMonth", def_tr["dayOfMonth"]))
+    except Exception:
+        dom = def_tr["dayOfMonth"]
+    dom = max(1, min(28, dom))
+
+    t_str = str(tr.get("time") or def_tr["time"]).strip()
+    if not re.match(r"^\d{2}:\d{2}$", t_str):
+        t_str = def_tr["time"]
+
+    normalized = {
+        "postTemplate": {
+            "title": str(pt.get("title") or def_pt["title"]).strip() or def_pt["title"],
+            "body": str(pt.get("body") if "body" in pt else def_pt["body"]).strip(),
+        },
+        "assignmentTemplate": {
+            "title": str(at.get("title") or def_at["title"]).strip() or def_at["title"],
+            "body": str(at.get("body") if "body" in at else def_at["body"]).strip(),
+        },
+        "tuitionReminder": {
+            "enabled": bool(tr.get("enabled", def_tr["enabled"])),
+            "dayOfMonth": dom,
+            "time": t_str,
+            "onlyUnpaid": bool(tr.get("onlyUnpaid", def_tr["onlyUnpaid"])),
+            "title": str(tr.get("title") or def_tr["title"]).strip() or def_tr["title"],
+            "body": str(tr.get("body") if "body" in tr else def_tr["body"]).strip(),
+            "lastSentMonth": str(tr.get("lastSentMonth") or "").strip(),
+        },
+    }
+    settings["notificationSettings"] = normalized
+    return normalized
+
+
+def render_notification_template(tpl: str, ctx: dict[str, str]) -> str:
+    out = str(tpl or "")
+    for k, v in ctx.items():
+        out = out.replace("{" + k + "}", str(v or ""))
+    return out.strip()
+
+
 def _student_matches_classes(student: dict, target_all: bool, target_classes: list[str]) -> bool:
     if target_all or not target_classes:
         return True
@@ -1044,6 +1123,14 @@ def is_student_targeted_by_notification(ntf: dict, student: dict, db: dict) -> b
     if bool(ntf.get("onlyUnsubmitted")) and asg:
         if _student_submitted_assignment(student["id"], asg, db):
             return False
+    if ntf.get("type") == "tuition" and bool(ntf.get("onlyUnpaid")):
+        mk = str(ntf.get("tuitionMonth") or now_vn().strftime("%Y-%m")).strip()
+        try:
+            info = compute_student_month_tuition(student, ensure_tuition(db), mk)
+            if info.get("notEnrolled") or info.get("paid") or int(info.get("amount", 0)) <= 0:
+                return False
+        except Exception:
+            pass
     return True
 
 
@@ -1124,10 +1211,12 @@ def trigger_webpush_for_notification(ntf: dict, db: dict, sync: bool = False) ->
 
 
 def process_due_notifications(db: dict) -> int:
-    """Promote scheduled notifications whose scheduledAt <= now_vn() to 'sent' and dispatch Web Push."""
+    """Promote due scheduled notifications and auto-dispatch monthly tuition reminder on configured day."""
     ntfs = ensure_notifications(db)
     now = now_vn()
     promoted: list[dict] = []
+    settings_changed = False
+
     for n in ntfs:
         if not isinstance(n, dict) or n.get("status") != "scheduled":
             continue
@@ -1138,8 +1227,52 @@ def process_due_notifications(db: dict) -> int:
             n["updatedAt"] = now_iso()
             n["pushCount"] = int(n.get("pushCount") or 0) + 1
             promoted.append(n)
+
+    # Monthly recurring tuition reminder (default: day 15 at 08:00 VN time)
+    ns = ensure_notification_settings(db)
+    tr = ns["tuitionReminder"]
+    if tr.get("enabled"):
+        cur_month = now.strftime("%Y-%m")
+        if tr.get("lastSentMonth") != cur_month:
+            dom = max(1, min(28, int(tr.get("dayOfMonth", 15))))
+            t_parts = str(tr.get("time") or "08:00").split(":")
+            try:
+                th, tm = int(t_parts[0]), int(t_parts[1])
+            except Exception:
+                th, tm = 8, 0
+            is_due_monthly = (now.day > dom) or (now.day == dom and (now.hour, now.minute) >= (th, tm))
+            if is_due_monthly:
+                ctx = {"month": str(now.month), "year": str(now.year)}
+                ntf_title = render_notification_template(tr["title"], ctx) or f"Nhắc đóng học phí tháng {now.month}"
+                ntf_body = render_notification_template(tr["body"], ctx)
+                now_s = now_iso()
+                tuition_ntf = {
+                    "id": gen_id("ntf"),
+                    "type": "tuition",
+                    "title": ntf_title,
+                    "body": ntf_body,
+                    "targetAll": True,
+                    "targetClasses": [],
+                    "onlyUnsubmitted": False,
+                    "onlyUnpaid": bool(tr.get("onlyUnpaid", True)),
+                    "tuitionMonth": cur_month,
+                    "linkedPostId": "",
+                    "linkedAssignmentId": "",
+                    "status": "sent",
+                    "scheduledAt": "",
+                    "sentAt": now_s,
+                    "pushCount": 1,
+                    "readBy": [],
+                    "createdAt": now_s,
+                    "updatedAt": now_s,
+                }
+                ntfs.insert(0, tuition_ntf)
+                tr["lastSentMonth"] = cur_month
+                promoted.append(tuition_ntf)
+                settings_changed = True
+
     if promoted:
-        save_db(db, keys=["notifications"])
+        save_db(db, keys=["notifications", "settings"] if settings_changed else ["notifications"])
         for n in promoted:
             trigger_webpush_for_notification(n, db)
     return len(promoted)
@@ -1159,7 +1292,7 @@ def build_notification_record(
     asg_due_at: str = "",
 ) -> tuple[dict | None, str | None]:
     ntype = str(body.get("type") or (existing.get("type") if existing else default_type) or "manual").strip()
-    if ntype not in ("post", "deadline", "manual"):
+    if ntype not in ("post", "deadline", "manual", "tuition"):
         ntype = "manual"
 
     title = str(body.get("title") if "title" in body else (existing.get("title") if existing else default_title)).strip()
@@ -1176,6 +1309,13 @@ def build_notification_record(
     l_post_id = str(body.get("linkedPostId") if "linkedPostId" in body else (existing.get("linkedPostId") if existing else linked_post_id) or "").strip()
     l_asg_id = str(body.get("linkedAssignmentId") if "linkedAssignmentId" in body else (existing.get("linkedAssignmentId") if existing else linked_asg_id) or "").strip()
     only_unsub = bool(body.get("onlyUnsubmitted", existing.get("onlyUnsubmitted", ntype == "deadline") if existing else (ntype == "deadline")))
+    only_unpaid = bool(body.get("onlyUnpaid", existing.get("onlyUnpaid", ntype == "tuition") if existing else (ntype == "tuition")))
+    tuition_month = str(
+        body.get("tuitionMonth")
+        if "tuitionMonth" in body
+        else (existing.get("tuitionMonth") if existing else (now_vn().strftime("%Y-%m") if ntype == "tuition" else ""))
+        or ""
+    ).strip()
 
     send_mode = str(body.get("sendMode") or "").strip().lower()
     scheduled_at = str(body.get("scheduledAt") if "scheduledAt" in body else (existing.get("scheduledAt") if existing else "") or "").strip()
@@ -1235,6 +1375,8 @@ def build_notification_record(
         "targetAll": target_all,
         "targetClasses": [] if target_all else target_classes,
         "onlyUnsubmitted": only_unsub,
+        "onlyUnpaid": only_unpaid if ntype == "tuition" else False,
+        "tuitionMonth": tuition_month if ntype == "tuition" else "",
         "linkedPostId": l_post_id,
         "linkedAssignmentId": l_asg_id,
         "status": status,
@@ -1910,6 +2052,7 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                     "submissions": db["submissions"],
                     "posts": posts,
                     "notifications": notifications,
+                    "notificationSettings": ensure_notification_settings(db),
                     "pushStats": get_push_stats(db),
                     "tuition": ensure_tuition(db),
                     "analytics": ensure_analytics(db),
@@ -1930,6 +2073,7 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 ]
                 return self.send_json(200, {
                     "notifications": notifications,
+                    "notificationSettings": ensure_notification_settings(db),
                     "pushStats": get_push_stats(db),
                     "serverNow": now_iso(),
                 })
@@ -2391,6 +2535,45 @@ class EduLabHandler(SimpleHTTPRequestHandler):
             if user["role"] != "admin":
                 return self.send_json(403, {"error": "Chỉ tài khoản Giáo viên (Admin) mới có quyền thực hiện."})
 
+            # Immediately push monthly tuition reminder using saved/custom template
+            if path == "/api/admin/notifications/push-tuition-now":
+                ns = ensure_notification_settings(db)
+                tr = ns["tuitionReminder"]
+                now = now_vn()
+                cur_month = now.strftime("%Y-%m")
+                ctx = {"month": str(now.month), "year": str(now.year)}
+                raw_title = str(body.get("title") or tr["title"]).strip()
+                raw_body = str(body.get("body") if "body" in body else tr["body"]).strip()
+                only_unpaid = bool(body.get("onlyUnpaid", tr.get("onlyUnpaid", True)))
+                now_s = now_iso()
+                tuition_ntf = {
+                    "id": gen_id("ntf"),
+                    "type": "tuition",
+                    "title": render_notification_template(raw_title, ctx) or f"Nhắc đóng học phí tháng {now.month}",
+                    "body": render_notification_template(raw_body, ctx),
+                    "targetAll": True,
+                    "targetClasses": [],
+                    "onlyUnsubmitted": False,
+                    "onlyUnpaid": only_unpaid,
+                    "tuitionMonth": cur_month,
+                    "linkedPostId": "",
+                    "linkedAssignmentId": "",
+                    "status": "sent",
+                    "scheduledAt": "",
+                    "sentAt": now_s,
+                    "pushCount": 1,
+                    "readBy": [],
+                    "createdAt": now_s,
+                    "updatedAt": now_s,
+                }
+                ensure_notifications(db).insert(0, tuition_ntf)
+                save_db(db, keys=["notifications"])
+                push_report = trigger_webpush_for_notification(tuition_ntf, db, sync=True)
+                return self.send_json(201, {
+                    "notification": format_notification_for_admin(tuition_ntf, db),
+                    "pushReport": push_report,
+                })
+
             # Create Notification (Admin: instant push / scheduled / draft)
             if path == "/api/admin/notifications":
                 linked_asg_id = str(body.get("linkedAssignmentId") or "").strip()
@@ -2643,15 +2826,14 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 created_ntf = None
                 ntf_cfg = body.get("notifyConfig")
                 if isinstance(ntf_cfg, dict) and bool(ntf_cfg.get("enabled")):
+                    ns = ensure_notification_settings(db)
+                    atpl = ns["assignmentTemplate"]
                     due_txt = asg.get("dueAt", "")
                     due_dt = parse_vn_datetime(due_txt)
-                    due_label = due_dt.strftime("%d/%m/%Y %H:%M") if due_dt else ""
-                    default_ntf_title = f"Nhắc hạn nộp: {asg.get('title', 'Bài tập mới')}"
-                    default_ntf_body = (
-                        f"Hạn nộp vào {due_label}. Hãy hoàn thành và nộp bài đúng hạn nhé!"
-                        if due_label
-                        else "Có bài tập mới được giao. Hãy vào hoàn thành nhé!"
-                    )
+                    due_label = due_dt.strftime("%d/%m/%Y %H:%M") if due_dt else "sớm nhất"
+                    ctx = {"title": asg.get("title", "Bài tập mới"), "dueAt": due_label}
+                    default_ntf_title = render_notification_template(atpl["title"], ctx) or f"Nhắc hạn nộp: {ctx['title']}"
+                    default_ntf_body = render_notification_template(atpl["body"], ctx)
                     ntf_rec, ntf_err = build_notification_record(
                         ntf_cfg,
                         default_type="deadline",
@@ -2816,9 +2998,13 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 created_ntf = None
                 ntf_cfg = body.get("notifyConfig")
                 if isinstance(ntf_cfg, dict) and bool(ntf_cfg.get("enabled")):
-                    snippet = re.sub(r"\s+", " ", content).strip()[:140]
-                    default_ntf_title = f"Bài viết mới: {post['title']}" if post.get("title") else "Bài viết mới trên bảng tin lớp học"
-                    default_ntf_body = snippet or "Thầy vừa đăng bài viết mới trên bảng tin lớp học."
+                    ns = ensure_notification_settings(db)
+                    ptpl = ns["postTemplate"]
+                    snippet = re.sub(r"\s+", " ", content).strip()[:140] or "Thầy vừa đăng bài viết mới trên bảng tin lớp học."
+                    p_title = post.get("title") or "Bài viết mới trên bảng tin lớp học"
+                    ctx = {"title": p_title, "excerpt": snippet}
+                    default_ntf_title = render_notification_template(ptpl["title"], ctx) or f"Bài viết mới: {p_title}"
+                    default_ntf_body = render_notification_template(ptpl["body"], ctx)
                     ntf_rec, ntf_err = build_notification_record(
                         ntf_cfg,
                         default_type="post",
@@ -3109,6 +3295,42 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 post["updatedAt"] = now_iso()
                 save_db(db, keys=["posts", "assignments"] if asg_changed else ["posts"])
                 return self.send_json(200, {"post": post, "assignment": linked_asg})
+
+            # Update Notification Templates & Monthly Tuition Reminder Settings (Admin)
+            if path == "/api/admin/notification-settings":
+                cur = ensure_notification_settings(db)
+                if isinstance(body.get("postTemplate"), dict):
+                    cur["postTemplate"] = {
+                        "title": str(body["postTemplate"].get("title") or cur["postTemplate"]["title"]).strip(),
+                        "body": str(body["postTemplate"].get("body") if "body" in body["postTemplate"] else cur["postTemplate"]["body"]).strip(),
+                    }
+                if isinstance(body.get("assignmentTemplate"), dict):
+                    cur["assignmentTemplate"] = {
+                        "title": str(body["assignmentTemplate"].get("title") or cur["assignmentTemplate"]["title"]).strip(),
+                        "body": str(body["assignmentTemplate"].get("body") if "body" in body["assignmentTemplate"] else cur["assignmentTemplate"]["body"]).strip(),
+                    }
+                if isinstance(body.get("tuitionReminder"), dict):
+                    tr_in = body["tuitionReminder"]
+                    prev_tr = cur["tuitionReminder"]
+                    try:
+                        dom = max(1, min(28, int(tr_in.get("dayOfMonth", prev_tr["dayOfMonth"]))))
+                    except Exception:
+                        dom = prev_tr["dayOfMonth"]
+                    t_val = str(tr_in.get("time") or prev_tr["time"]).strip()
+                    if not re.match(r"^\d{2}:\d{2}$", t_val):
+                        t_val = prev_tr["time"]
+                    cur["tuitionReminder"] = {
+                        "enabled": bool(tr_in.get("enabled", prev_tr["enabled"])),
+                        "dayOfMonth": dom,
+                        "time": t_val,
+                        "onlyUnpaid": bool(tr_in.get("onlyUnpaid", prev_tr["onlyUnpaid"])),
+                        "title": str(tr_in.get("title") or prev_tr["title"]).strip(),
+                        "body": str(tr_in.get("body") if "body" in tr_in else prev_tr["body"]).strip(),
+                        "lastSentMonth": prev_tr.get("lastSentMonth", ""),
+                    }
+                db.setdefault("settings", {})["notificationSettings"] = cur
+                save_db(db, keys=["settings"])
+                return self.send_json(200, {"notificationSettings": ensure_notification_settings(db)})
 
             # Update Notification (Admin)
             if path.startswith("/api/admin/notifications/"):
