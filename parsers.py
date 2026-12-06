@@ -169,9 +169,20 @@ def convert_tabular_to_html(body: str) -> str:
     return f'<table class="q-table"><tbody>{"".join(html_rows)}</tbody></table>'
 
 
+def _protect_tkztab_commas(code: str) -> str:
+    """In tkz-tab macros, unbraced commas inside $...$ (e.g. $20,000$) split the item parser; convert digits,digits -> {,}."""
+    if "\\tkzTab" not in code:
+        return code
+    def _fix_line(line: str) -> str:
+        if "\\tkzTab" not in line:
+            return line
+        return re.sub(r"\$([^$]+)\$", lambda m: "$" + re.sub(r"(?<=\d),(?=\d)", "{,}", m.group(1)) + "$", line)
+    return "\n".join(_fix_line(ln) for ln in code.splitlines())
+
+
 def _build_tikz_standalone_doc(tikz_codes: str | list[str]) -> str:
     code_list = [tikz_codes] if isinstance(tikz_codes, str) else list(tikz_codes)
-    cleaned_list = [re.sub(r"\\usetkzobj\{[^}]*\}", "", c) for c in code_list]
+    cleaned_list = [_protect_tkztab_commas(re.sub(r"\\usetkzobj\{[^}]*\}", "", c)) for c in code_list]
     combined = "\n".join(cleaned_list)
 
     extra_pkgs = []
@@ -785,7 +796,9 @@ def clean_latex_fragment(
     s = replace_command_1arg(s, "textit", lambda inner: f"<em>{inner}</em>")
     s = replace_command_1arg(s, "underline", lambda inner: f"<u>{inner}</u>")
     s = replace_command_1arg(s, "emph", lambda inner: f"<em>{inner}</em>")
+    s = _convert_brace_font_macros_outside_math(s)
 
+    s = _normalize_standalone_math_envs(s)
     s = _convert_text_newlines(s)
 
     # Re-inject list blocks, missing-image placeholders, and compiled TikZ SVG/PNG HTML
@@ -809,6 +822,186 @@ def clean_latex_fragment(
     s = re.sub(r"(?:<br/>\s*)+$", "", s)
 
     return s.strip()
+
+
+def _convert_brace_font_macros_outside_math(s: str) -> str:
+    """Convert LaTeX2e/plainTeX braced font switches like {\\bf Đúng.}, {\\it ...} outside math mode into HTML tags."""
+    out: list[str] = []
+    i = 0
+    n = len(s)
+    in_dollar = False
+    in_ddollar = False
+    in_paren = False
+    in_bracket = False
+    cmd_re = re.compile(r"\{\s*\\(bfseries|bf|itshape|it|em)\b\s*")
+
+    while i < n:
+        if s[i] == "\\" and i + 1 < n and s[i + 1] == "$":
+            out.append("\\$")
+            i += 2
+            continue
+        if not in_dollar and not in_ddollar:
+            if s.startswith("\\(", i) and not in_paren and not in_bracket:
+                in_paren = True
+                out.append("\\(")
+                i += 2
+                continue
+            if s.startswith("\\)", i) and in_paren:
+                in_paren = False
+                out.append("\\)")
+                i += 2
+                continue
+            if s.startswith("\\[", i) and not in_paren and not in_bracket:
+                in_bracket = True
+                out.append("\\[")
+                i += 2
+                continue
+            if s.startswith("\\]", i) and in_bracket:
+                in_bracket = False
+                out.append("\\]")
+                i += 2
+                continue
+        if s.startswith("$$", i) and not in_dollar and not in_paren and not in_bracket:
+            in_ddollar = not in_ddollar
+            out.append("$$")
+            i += 2
+            continue
+        if s[i] == "$" and not in_ddollar and not in_paren and not in_bracket:
+            in_dollar = not in_dollar
+            out.append("$")
+            i += 1
+            continue
+
+        if not (in_dollar or in_ddollar or in_paren or in_bracket) and s[i] == "{":
+            m = cmd_re.match(s, i)
+            if m:
+                inner, end_pos = read_balanced(s, i, "{", "}")
+                if inner is not None:
+                    cmd = m.group(1)
+                    # Strip leading \cmd from inner
+                    body = re.sub(r"^\s*\\" + cmd + r"\b\s*", "", inner).strip()
+                    body = _convert_brace_font_macros_outside_math(body)
+                    tag = "strong" if cmd in ("bf", "bfseries") else "em"
+                    out.append(f"<{tag}>{body}</{tag}>")
+                    i = end_pos
+                    continue
+        out.append(s[i])
+        i += 1
+    return "".join(out)
+
+
+def _find_matching_end_env(s: str, start_idx: int, env_name: str) -> tuple[int, int] | None:
+    """Find matching \\end{env_name} handling nested \\begin{env_name}...\\end{env_name}."""
+    begin_tok = f"\\begin{{{env_name}}}"
+    end_tok = f"\\end{{{env_name}}}"
+    depth = 1
+    i = start_idx
+    n = len(s)
+    while i < n:
+        nb = s.find(begin_tok, i)
+        ne = s.find(end_tok, i)
+        if ne == -1:
+            return None
+        if nb != -1 and nb < ne:
+            depth += 1
+            i = nb + len(begin_tok)
+        else:
+            depth -= 1
+            if depth == 0:
+                return ne, ne + len(end_tok)
+            i = ne + len(end_tok)
+    return None
+
+
+def _normalize_standalone_math_envs(s: str) -> str:
+    """Wrap top-level LaTeX display math environments (\\begin{align*}...\\end{align*}, equation, gather, eqnarray, etc.)
+    into KaTeX-safe $$...$$ blocks when they appear outside $...$, $$...$$, \\(...\\), or \\[...\\]."""
+    # Normalize KaTeX-unsupported envs everywhere (even inside existing $$...$$)
+    s = re.sub(r"\\begin\{(?:eqnarray|flalign)\*?\}", r"\\begin{aligned}", s)
+    s = re.sub(r"\\end\{(?:eqnarray|flalign)\*?\}", r"\\end{aligned}", s)
+    s = re.sub(r"\\begin\{multline\*?\}", r"\\begin{gathered}", s)
+    s = re.sub(r"\\end\{multline\*?\}", r"\\end{gathered}", s)
+    s = re.sub(r"\\(?:nonumber|notag)\b", "", s)
+
+    top_env_re = re.compile(
+        r"\\begin\{(align\*?|alignat\*?|gather\*?|equation\*?|displaymath|aligned|gathered|cases|dcases|rcases|split|pmatrix|bmatrix|vmatrix|matrix)\}"
+    )
+
+    out: list[str] = []
+    i = 0
+    n = len(s)
+    in_dollar = False
+    in_ddollar = False
+    in_paren = False
+    in_bracket = False
+
+    while i < n:
+        if s[i] == "\\" and i + 1 < n and s[i + 1] == "$":
+            out.append("\\$")
+            i += 2
+            continue
+
+        if not in_dollar and not in_ddollar:
+            if s.startswith("\\(", i) and not in_paren and not in_bracket:
+                in_paren = True
+                out.append("\\(")
+                i += 2
+                continue
+            if s.startswith("\\)", i) and in_paren:
+                in_paren = False
+                out.append("\\)")
+                i += 2
+                continue
+            if s.startswith("\\[", i) and not in_paren and not in_bracket:
+                in_bracket = True
+                out.append("\\[")
+                i += 2
+                continue
+            if s.startswith("\\]", i) and in_bracket:
+                in_bracket = False
+                out.append("\\]")
+                i += 2
+                continue
+
+        if s.startswith("$$", i) and not in_dollar and not in_paren and not in_bracket:
+            in_ddollar = not in_ddollar
+            out.append("$$")
+            i += 2
+            continue
+
+        if s[i] == "$" and not in_ddollar and not in_paren and not in_bracket:
+            in_dollar = not in_dollar
+            out.append("$")
+            i += 1
+            continue
+
+        in_math = in_dollar or in_ddollar or in_paren or in_bracket
+        if not in_math and s.startswith("\\begin{", i):
+            m = top_env_re.match(s, i)
+            if m:
+                env_name = m.group(1)
+                body_start = m.end()
+                matched = _find_matching_end_env(s, body_start, env_name)
+                if matched:
+                    body_end, full_end = matched
+                    inner = s[body_start:body_end].strip()
+                    if env_name in ("equation", "equation*", "displaymath"):
+                        out.append(f"$${inner}$$")
+                    elif env_name in ("align", "align*"):
+                        out.append(f"$$\\begin{{aligned}}{inner}\\end{{aligned}}$$")
+                    elif env_name in ("alignat", "alignat*"):
+                        out.append(f"$$\\begin{{alignedat}}{inner}\\end{{alignedat}}$$")
+                    elif env_name in ("gather", "gather*"):
+                        out.append(f"$$\\begin{{gathered}}{inner}\\end{{gathered}}$$")
+                    else:
+                        out.append(f"$$\\begin{{{env_name}}}{inner}\\end{{{env_name}}}$$")
+                    i = full_end
+                    continue
+
+        out.append(s[i])
+        i += 1
+
+    return "".join(out)
 
 
 def _convert_text_newlines(s: str) -> str:

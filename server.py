@@ -22,7 +22,7 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, quote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from curriculum_data import build_builtin_curriculum_plans
 from gemini_pdf import (
@@ -58,6 +58,7 @@ from webpush_service import (
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data"
 SEED_EXAMS_FILE = DATA_DIR / "seed_exams.json"
+SEED_STUDY_GAMES_FILE = DATA_DIR / "seed_study_games.json"
 
 LOCK = threading.Lock()
 LIVE_GAME = LiveGameEngine(
@@ -225,6 +226,10 @@ def build_seed_db() -> dict:
             "createdAt": now_iso(),
         })
 
+    seed_study_games = read_json(SEED_STUDY_GAMES_FILE, [])
+    if not isinstance(seed_study_games, list):
+        seed_study_games = []
+
     return {
         "users": users,
         "exams": seed_exams,
@@ -232,6 +237,8 @@ def build_seed_db() -> dict:
         "submissions": [],
         "models": [],
         "teaching_log": build_default_teaching_log(),
+        "study_games": seed_study_games,
+        "study_game_progress": {},
     }
 
 
@@ -367,6 +374,55 @@ def extract_student_grade(user: dict | None) -> str | None:
     cls_name = str(user.get("className", "")).strip()
     m = re.search(r"(10|11|12)", cls_name)
     return m.group(1) if m else None
+
+
+def collect_known_classes(db: dict) -> list[str]:
+    cls_set = set()
+    for u in db.get("users", []) if isinstance(db.get("users"), list) else []:
+        if isinstance(u, dict) and u.get("role") == "student":
+            cn = str(u.get("className") or "").strip()
+            if cn:
+                cls_set.add(cn)
+    gb = db.get("gradebook")
+    if isinstance(gb, dict) and isinstance(gb.get("classes"), dict):
+        for cn in gb["classes"].keys():
+            c = str(cn or "").strip()
+            if c:
+                cls_set.add(c)
+    return sorted(cls_set)
+
+
+def normalize_game_visibility(game: dict, raw_vis: dict | None = None) -> dict:
+    """Normalize per-grade / per-class visibility matrix with legacy fallback."""
+    vis = raw_vis if isinstance(raw_vis, dict) else game.get("visibility")
+    if isinstance(vis, dict):
+        grades = sorted({str(x).strip() for x in (vis.get("grades") or []) if str(x).strip() in ("10", "11", "12")})
+        classes = sorted({str(x).strip() for x in (vis.get("classes") or []) if str(x).strip()})
+        excluded = sorted({str(x).strip() for x in (vis.get("excludedClasses") or []) if str(x).strip()})
+        return {"grades": grades, "classes": classes, "excludedClasses": excluded}
+    # Legacy migration from visible + targetGrade + targetClass
+    if not game.get("visible", True):
+        return {"grades": [], "classes": [], "excludedClasses": []}
+    tg = str(game.get("targetGrade") or "all").strip()
+    tc = str(game.get("targetClass") or "all").strip()
+    if tc != "all" and tc:
+        return {"grades": [], "classes": [tc], "excludedClasses": []}
+    if tg in ("10", "11", "12"):
+        return {"grades": [tg], "classes": [], "excludedClasses": []}
+    return {"grades": ["10", "11", "12"], "classes": [], "excludedClasses": []}
+
+
+def is_game_visible_to_student(game: dict, stu_grade: str | None, stu_class: str) -> bool:
+    vis = normalize_game_visibility(game)
+    if not vis["grades"] and not vis["classes"]:
+        return False
+    if stu_class and stu_class in vis["excludedClasses"]:
+        return False
+    if stu_class and stu_class in vis["classes"]:
+        return True
+    if stu_grade and stu_grade in vis["grades"]:
+        return True
+    return False
 
 
 def build_default_gradebook() -> dict:
@@ -1745,6 +1801,8 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 or path.startswith("/on-tap/")
                 or path == "/game-tuong-tac"
                 or path.startswith("/game-tuong-tac/")
+                or path == "/kho-game"
+                or path.startswith("/kho-game/")
             ):
                 idx_bytes = (BASE_DIR / "index.html").read_bytes()
                 self.send_response(200)
@@ -1867,6 +1925,137 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                         if not stu_grade or str(model.get("grade")) != stu_grade:
                             return self.send_json(403, {"error": "Bạn chỉ có thể xem mô hình thuộc khối lớp của mình."})
                 return self.send_json(200, {"model": model})
+
+            # Study Game Hub — List & Detail
+            if path == "/api/study-games":
+                if not user:
+                    return self.send_json(401, {"error": "Vui lòng đăng nhập."})
+                is_admin_user = user.get("role") == "admin"
+                stu_grade = extract_student_grade(user) if not is_admin_user else None
+                stu_class = str(user.get("className") or "").strip() if not is_admin_user else ""
+                raw_games = db.get("study_games") if isinstance(db.get("study_games"), list) else []
+                prog_store = db.get("study_game_progress") if isinstance(db.get("study_game_progress"), dict) else {}
+                uid = str(user.get("id") or "")
+                out = []
+                for g in raw_games:
+                    if not isinstance(g, dict):
+                        continue
+                    vis = normalize_game_visibility(g)
+                    if not is_admin_user:
+                        if not is_game_visible_to_student(g, stu_grade, stu_class):
+                            continue
+                        open_dt = parse_vn_datetime(g.get("openAt"))
+                        if open_dt and now_vn() < open_dt:
+                            continue
+                    qs_list = g.get("questions") if isinstance(g.get("questions"), list) else []
+                    c_mcq = sum(1 for q in qs_list if q.get("type") == "mcq")
+                    c_tf = sum(1 for q in qs_list if q.get("type") == "true_false")
+                    c_sa = sum(1 for q in qs_list if q.get("type") == "short_answer")
+                    max_pts = round(
+                        sum(
+                            float(q.get("points") or (0.25 if q.get("type") == "mcq" else 1.0 if q.get("type") == "true_false" else 0.5))
+                            for q in qs_list
+                        ),
+                        2,
+                    )
+                    rec = prog_store.get(f"{uid}::{g.get('id')}") if isinstance(prog_store.get(f"{uid}::{g.get('id')}"), dict) else {}
+                    valid_ids = {str(q.get("id") or "") for q in qs_list}
+                    solved_ids = [qid for qid in (rec.get("solvedIds") or []) if str(qid) in valid_ids]
+                    unlocked_ids = list(dict.fromkeys(
+                        [qid for qid in (rec.get("unlockedIds") or []) if str(qid) in valid_ids] + solved_ids
+                    ))
+                    total_q = len(qs_list)
+                    unlocked_cnt = min(total_q, max(len(unlocked_ids), int(rec.get("maxUnlockedCount") or 0)))
+                    solved_cnt = min(total_q, len(solved_ids))
+                    summary = {k: v for k, v in g.items() if k != "questions"}
+                    summary["visibility"] = vis
+                    summary["visible"] = bool(vis["grades"] or vis["classes"])
+                    summary["counts"] = {"mcq": c_mcq, "true_false": c_tf, "short_answer": c_sa, "total": total_q}
+                    summary["maxPoints"] = max_pts
+                    summary["studentProgress"] = {
+                        "solvedIds": solved_ids,
+                        "solvedCount": solved_cnt,
+                        "unlockedIds": unlocked_ids,
+                        "unlockedCount": unlocked_cnt,
+                        "totalCount": total_q,
+                        "completed": bool(total_q > 0 and solved_cnt >= total_q),
+                    }
+                    out.append(summary)
+                classes = collect_known_classes(db)
+                return self.send_json(200, {
+                    "games": out,
+                    "userId": uid,
+                    "studentGrade": stu_grade,
+                    "studentClass": stu_class,
+                    "classes": classes,
+                })
+
+            if path.startswith("/api/study-games/"):
+                if not user:
+                    return self.send_json(401, {"error": "Vui lòng đăng nhập."})
+                game_id = unquote(path.split("/api/study-games/", 1)[1].strip("/"))
+                raw_games = db.get("study_games") if isinstance(db.get("study_games"), list) else []
+                game = next((g for g in raw_games if isinstance(g, dict) and g.get("id") == game_id), None)
+                if not game:
+                    return self.send_json(404, {"error": "Không tìm thấy bài tập game."})
+                vis = normalize_game_visibility(game)
+                is_admin_user = user.get("role") == "admin"
+                qs_query = parse_qs(parsed.query)
+                is_review_req = qs_query.get("review", ["0"])[0] == "1"
+                if not is_admin_user:
+                    stu_grade = extract_student_grade(user)
+                    stu_class = str(user.get("className") or "").strip()
+                    if not is_game_visible_to_student(game, stu_grade, stu_class):
+                        return self.send_json(403, {"error": "Bài tập game này hiện chưa mở cho lớp học của bạn."})
+                    open_dt = parse_vn_datetime(game.get("openAt"))
+                    if open_dt and now_vn() < open_dt:
+                        return self.send_json(403, {"error": "Bài tập game này chưa tới thời gian mở."})
+                    due_dt = parse_vn_datetime(game.get("dueAt"))
+                    if due_dt and now_vn() > due_dt and not is_review_req:
+                        return self.send_json(403, {"error": "Bài tập game này đã hết hạn mở."})
+                uid = str(user.get("id") or "")
+                prog_store = db.get("study_game_progress") if isinstance(db.get("study_game_progress"), dict) else {}
+                rec = prog_store.get(f"{uid}::{game_id}") if isinstance(prog_store.get(f"{uid}::{game_id}"), dict) else {}
+                qs_list = game.get("questions") if isinstance(game.get("questions"), list) else []
+                valid_ids = {str(q.get("id") or "") for q in qs_list}
+                solved_ids = [qid for qid in (rec.get("solvedIds") or []) if str(qid) in valid_ids]
+                unlocked_ids = list(dict.fromkeys(
+                    [qid for qid in (rec.get("unlockedIds") or []) if str(qid) in valid_ids] + solved_ids
+                ))
+                total_q = len(qs_list)
+                unlocked_cnt = min(total_q, max(len(unlocked_ids), int(rec.get("maxUnlockedCount") or 0)))
+                stu_prog_out = {
+                    "solvedIds": solved_ids,
+                    "solvedCount": min(total_q, len(solved_ids)),
+                    "unlockedIds": unlocked_ids,
+                    "unlockedCount": unlocked_cnt,
+                    "totalCount": total_q,
+                    "completed": bool(total_q > 0 and len(solved_ids) >= total_q),
+                    "currentIndex": int(rec.get("currentIndex") or 0),
+                    "elapsedSec": int(rec.get("elapsedSec") or 0),
+                    "progressMap": rec.get("progressMap") if isinstance(rec.get("progressMap"), dict) else {},
+                }
+                game_out = {**game, "visibility": vis, "visible": bool(vis["grades"] or vis["classes"])}
+                if is_review_req and not is_admin_user:
+                    # Strictly expose only unlocked questions (by preserved unlockedIds or unlockedCount)
+                    ordered_qs = (
+                        [q for q in qs_list if q.get("type") == "mcq"]
+                        + [q for q in qs_list if q.get("type") == "true_false"]
+                        + [q for q in qs_list if q.get("type") == "short_answer"]
+                    )
+                    unlocked_set = set(unlocked_ids)
+                    masked_qs = []
+                    for idx_q, q in enumerate(ordered_qs):
+                        qid = str(q.get("id") or "")
+                        if qid in unlocked_set or idx_q < unlocked_cnt:
+                            masked_qs.append({**q, "locked": False})
+                        else:
+                            masked_qs.append({"id": qid, "type": q.get("type", "mcq"), "locked": True})
+                    game_out["questions"] = masked_qs
+                payload = {"game": game_out, "userId": uid, "studentProgress": stu_prog_out}
+                if is_admin_user:
+                    payload["classes"] = collect_known_classes(db)
+                return self.send_json(200, payload)
 
             # Public Zero-Friction Math Review Curriculum (students & guests can read without login)
             if path == "/api/review-curriculum":
@@ -2386,6 +2575,68 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 user["passwordHash"] = hash_password(new_pw)
                 save_db(db)
                 return self.send_json(200, {"ok": True, "message": "Đổi mật khẩu thành công!"})
+
+            # Sync Study Game Progress & Preserved Review Unlocks (never shrinks unlocks on reset)
+            if path.startswith("/api/study-games/") and path.endswith("/progress"):
+                sub = path.split("/api/study-games/", 1)[1]
+                game_id = unquote(sub[:-len("/progress")].strip("/"))
+                raw_games = db.get("study_games") if isinstance(db.get("study_games"), list) else []
+                game = next((g for g in raw_games if isinstance(g, dict) and g.get("id") == game_id), None)
+                if not game:
+                    return self.send_json(404, {"error": "Không tìm thấy bài tập game."})
+                qs_list = game.get("questions") if isinstance(game.get("questions"), list) else []
+                valid_ids = {str(q.get("id") or "") for q in qs_list}
+                uid = str(user.get("id") or "")
+                prog_store = db.setdefault("study_game_progress", {})
+                if not isinstance(prog_store, dict):
+                    prog_store = {}
+                    db["study_game_progress"] = prog_store
+                pkey = f"{uid}::{game_id}"
+                prev = prog_store.get(pkey) if isinstance(prog_store.get(pkey), dict) else {}
+                prev_unlocked = [x for x in (prev.get("unlockedIds") or []) if str(x) in valid_ids]
+                prev_solved = [x for x in (prev.get("solvedIds") or []) if str(x) in valid_ids]
+
+                is_reset = bool(body.get("reset"))
+                raw_solved = body.get("solvedIds") if isinstance(body.get("solvedIds"), list) else []
+                new_solved = [] if is_reset else [str(x) for x in raw_solved if str(x) in valid_ids]
+                raw_unlocked = body.get("unlockedIds") if isinstance(body.get("unlockedIds"), list) else []
+                new_unlocked_extra = [str(x) for x in raw_unlocked if str(x) in valid_ids]
+
+                # Union preserves every question ever solved — even across resets!
+                merged_unlocked = list(dict.fromkeys(prev_unlocked + prev_solved + new_solved + new_unlocked_extra))
+                total_q = len(qs_list)
+                max_unlocked = min(total_q, max(int(prev.get("maxUnlockedCount") or 0), len(merged_unlocked)))
+
+                new_map = {} if is_reset else (body.get("progressMap") if isinstance(body.get("progressMap"), dict) else prev.get("progressMap") or {})
+                cur_idx = 0 if is_reset else max(0, int(body.get("currentIndex") or 0))
+                cur_sec = 0 if is_reset else max(0, int(body.get("elapsedSec") or 0))
+
+                rec = {
+                    "userId": uid,
+                    "gameId": game_id,
+                    "packId": str(game.get("packId") or ""),
+                    "solvedIds": new_solved,
+                    "unlockedIds": merged_unlocked,
+                    "maxUnlockedCount": max_unlocked,
+                    "totalCount": total_q,
+                    "currentIndex": cur_idx,
+                    "elapsedSec": cur_sec,
+                    "progressMap": new_map,
+                    "updatedAt": now_iso(),
+                }
+                prog_store[pkey] = rec
+                save_db(db, keys=["study_game_progress"])
+                return self.send_json(200, {
+                    "ok": True,
+                    "studentProgress": {
+                        "solvedIds": new_solved,
+                        "solvedCount": len(new_solved),
+                        "unlockedIds": merged_unlocked,
+                        "unlockedCount": max_unlocked,
+                        "totalCount": total_q,
+                        "completed": bool(total_q > 0 and len(new_solved) >= total_q),
+                    },
+                })
 
             # Student submits exam
             if path == "/api/student/submissions":
@@ -3025,6 +3276,49 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                     trigger_webpush_for_notification(created_ntf, db)
                 return self.send_json(201, {"post": post, "assignment": linked_asg, "notification": created_ntf})
 
+            # Create Study Game Assignment (Admin)
+            if path == "/api/admin/study-games":
+                shell_id = str(body.get("shellId", "temple")).strip()
+                if shell_id not in ("temple", "fortress", "train", "submarine", "alchemy", "potion", "apollo"):
+                    return self.send_json(400, {"error": "Vỏ game không hợp lệ."})
+                qs_list = body.get("questions")
+                if not isinstance(qs_list, list) or len(qs_list) == 0:
+                    return self.send_json(400, {"error": "Vui lòng nạp ít nhất 1 câu hỏi cho bài tập game."})
+                try:
+                    pass_rate = int(round(float(body.get("passRate", 70))))
+                except (TypeError, ValueError):
+                    pass_rate = 70
+                pass_rate = max(0, min(100, pass_rate))
+                temp_g = {
+                    "visible": bool(body.get("visible", True)),
+                    "targetGrade": str(body.get("targetGrade", "all")).strip() or "all",
+                    "targetClass": str(body.get("targetClass", "all")).strip() or "all",
+                }
+                vis = normalize_game_visibility(temp_g, body.get("visibility"))
+                game_rec = {
+                    "id": gen_id("sg"),
+                    "packId": gen_id("sgp"),
+                    "shellId": shell_id,
+                    "grade": str(body.get("grade", "")).strip(),
+                    "chapter": str(body.get("chapter", "")).strip(),
+                    "title": str(body.get("title", "")).strip(),
+                    "subtitle": str(body.get("subtitle", "")).strip(),
+                    "targetGrade": temp_g["targetGrade"],
+                    "targetClass": temp_g["targetClass"],
+                    "visible": bool(vis["grades"] or vis["classes"]),
+                    "visibility": vis,
+                    "openAt": str(body.get("openAt", "")).strip(),
+                    "dueAt": str(body.get("dueAt", "")).strip(),
+                    "passRate": pass_rate,
+                    "sourceLabel": str(body.get("sourceLabel", "")).strip(),
+                    "questions": qs_list,
+                    "createdAt": now_iso(),
+                    "updatedAt": now_iso(),
+                }
+                db.setdefault("study_games", []).insert(0, game_rec)
+                save_db(db, keys=["study_games"])
+                return self.send_json(201, {"game": game_rec})
+
             return self.send_json(404, {"error": "API không tồn tại."})
 
     def do_PUT(self):
@@ -3361,6 +3655,77 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                     "pushReport": push_report,
                 })
 
+            # Update Study Game Assignment (Admin)
+            # Fast per-grade / per-class visibility update (Admin)
+            if path.startswith("/api/admin/study-games/") and path.endswith("/visibility"):
+                sub = path.split("/api/admin/study-games/", 1)[1]
+                game_id = unquote(sub[:-len("/visibility")].strip("/"))
+                games = db.setdefault("study_games", [])
+                idx = next((i for i, g in enumerate(games) if isinstance(g, dict) and g.get("id") == game_id), -1)
+                if idx < 0:
+                    return self.send_json(404, {"error": "Không tìm thấy bài tập game."})
+                cur = games[idx]
+                vis = normalize_game_visibility(cur, body.get("visibility") if isinstance(body.get("visibility"), dict) else body)
+                open_at = str(body.get("openAt", cur.get("openAt", ""))).strip()
+                due_at = str(body.get("dueAt", cur.get("dueAt", ""))).strip()
+                updated_game = {
+                    **cur,
+                    "visibility": vis,
+                    "visible": bool(vis["grades"] or vis["classes"]),
+                    "openAt": open_at,
+                    "dueAt": due_at,
+                    "updatedAt": now_iso(),
+                }
+                games[idx] = updated_game
+                save_db(db, keys=["study_games"])
+                return self.send_json(200, {"game": {k: v for k, v in updated_game.items() if k != "questions"}})
+
+            if path.startswith("/api/admin/study-games/"):
+                game_id = unquote(path.split("/api/admin/study-games/", 1)[1].strip("/"))
+                games = db.setdefault("study_games", [])
+                idx = next((i for i, g in enumerate(games) if isinstance(g, dict) and g.get("id") == game_id), -1)
+                if idx < 0:
+                    return self.send_json(404, {"error": "Không tìm thấy bài tập game."})
+                cur = games[idx]
+                shell_id = str(body.get("shellId", cur.get("shellId", "temple"))).strip()
+                if shell_id not in ("temple", "fortress", "train", "submarine", "alchemy", "potion", "apollo"):
+                    return self.send_json(400, {"error": "Vỏ game không hợp lệ."})
+                qs_list = body.get("questions", cur.get("questions", []))
+                if not isinstance(qs_list, list) or len(qs_list) == 0:
+                    return self.send_json(400, {"error": "Bài tập game cần có ít nhất 1 câu hỏi."})
+                try:
+                    pass_rate = int(round(float(body.get("passRate", cur.get("passRate", 70)))))
+                except (TypeError, ValueError):
+                    pass_rate = int(cur.get("passRate", 70) or 70)
+                pass_rate = max(0, min(100, pass_rate))
+                temp_g = {
+                    "visible": bool(body.get("visible", cur.get("visible", True))),
+                    "targetGrade": str(body.get("targetGrade", cur.get("targetGrade", "all"))).strip() or "all",
+                    "targetClass": str(body.get("targetClass", cur.get("targetClass", "all"))).strip() or "all",
+                }
+                vis = normalize_game_visibility(temp_g, body.get("visibility") if isinstance(body.get("visibility"), dict) else cur.get("visibility"))
+                updated_game = {
+                    **cur,
+                    "shellId": shell_id,
+                    "grade": str(body.get("grade", cur.get("grade", ""))).strip(),
+                    "chapter": str(body.get("chapter", cur.get("chapter", ""))).strip(),
+                    "title": str(body.get("title", cur.get("title", ""))).strip(),
+                    "subtitle": str(body.get("subtitle", cur.get("subtitle", ""))).strip(),
+                    "targetGrade": temp_g["targetGrade"],
+                    "targetClass": temp_g["targetClass"],
+                    "visible": bool(vis["grades"] or vis["classes"]),
+                    "visibility": vis,
+                    "openAt": str(body.get("openAt", cur.get("openAt", ""))).strip(),
+                    "dueAt": str(body.get("dueAt", cur.get("dueAt", ""))).strip(),
+                    "passRate": pass_rate,
+                    "sourceLabel": str(body.get("sourceLabel", cur.get("sourceLabel", ""))).strip(),
+                    "questions": qs_list,
+                    "updatedAt": now_iso(),
+                }
+                games[idx] = updated_game
+                save_db(db, keys=["study_games"])
+                return self.send_json(200, {"game": updated_game})
+
             # Update HTML Model metadata / visibility / file (Admin)
             if path.startswith("/api/models/"):
                 model_id = path.split("/api/models/", 1)[1]
@@ -3461,6 +3826,12 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 ntf_id = path.split("/api/admin/notifications/", 1)[1]
                 db["notifications"] = [n for n in ensure_notifications(db) if n.get("id") != ntf_id]
                 save_db(db, keys=["notifications"])
+                return self.send_json(200, {"ok": True})
+
+            if path.startswith("/api/admin/study-games/"):
+                game_id = unquote(path.split("/api/admin/study-games/", 1)[1].strip("/"))
+                db["study_games"] = [g for g in db.get("study_games", []) if isinstance(g, dict) and g.get("id") != game_id]
+                save_db(db, keys=["study_games"])
                 return self.send_json(200, {"ok": True})
 
             if path.startswith("/api/models/"):

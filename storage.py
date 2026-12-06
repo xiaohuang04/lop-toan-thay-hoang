@@ -135,7 +135,7 @@ class StorageBackend:
         # Only fetch core metadata keys on boot — never load heavy `file:<id>` blobs into boot RAM
         rows = self._sb_request(
             "GET",
-            "app_store?key=in.(users,exams,assignments,submissions,posts,files,notifications,push_subscriptions,sessions,teaching_log,settings,tuition,analytics,gradebook,review_curriculum)&select=key,value",
+            "app_store?key=in.(users,exams,assignments,submissions,posts,files,notifications,push_subscriptions,sessions,teaching_log,settings,tuition,analytics,gradebook,review_curriculum,study_games,study_game_progress)&select=key,value",
         )
         kv = {r["key"]: r["value"] for r in (rows or []) if isinstance(r, dict)}
 
@@ -155,7 +155,22 @@ class StorageBackend:
                 "analytics": kv.get("analytics") if isinstance(kv.get("analytics"), dict) else None,
                 "gradebook": kv.get("gradebook") if isinstance(kv.get("gradebook"), dict) else None,
                 "review_curriculum": kv.get("review_curriculum") if isinstance(kv.get("review_curriculum"), dict) else None,
+                "study_games": kv.get("study_games", []) if isinstance(kv.get("study_games"), list) else [],
+                "study_game_progress": kv.get("study_game_progress", {}) if isinstance(kv.get("study_game_progress"), dict) else {},
             }
+            # One-time non-destructive cloud seed when study_games is not yet populated in Supabase
+            if not db["study_games"]:
+                seed_games_file = self.data_dir / "seed_study_games.json"
+                seeded_games = self._read_json(seed_games_file, [])
+                if isinstance(seeded_games, list) and seeded_games:
+                    db["study_games"] = seeded_games
+                    try:
+                        self._sb_set_kv("study_games", seeded_games)
+                        print(f"[EduLab] Seeded {len(seeded_games)} study games into Supabase Cloud!")
+                        sys.stdout.flush()
+                    except Exception as se:
+                        sys.stderr.write(f"[EduLab] Study games cloud seed warning: {se}\n")
+                        sys.stderr.flush()
             self._sessions_cache = kv.get("sessions", {}) if isinstance(kv.get("sessions"), dict) else {}
         else:
             # First-time cloud bootstrap: seed default admin, demo students, exams & assignments
@@ -175,6 +190,8 @@ class StorageBackend:
                 "analytics": seeded.get("analytics"),
                 "gradebook": seeded.get("gradebook"),
                 "review_curriculum": seeded.get("review_curriculum"),
+                "study_games": seeded.get("study_games", []),
+                "study_game_progress": seeded.get("study_game_progress", {}),
             }
             self._sessions_cache = {}
             self._sb_request(
@@ -195,6 +212,8 @@ class StorageBackend:
                     {"key": "analytics", "value": db["analytics"] or {}},
                     {"key": "gradebook", "value": db["gradebook"] or {}},
                     {"key": "review_curriculum", "value": db["review_curriculum"] or {}},
+                    {"key": "study_games", "value": db["study_games"]},
+                    {"key": "study_game_progress", "value": db["study_game_progress"]},
                     {"key": "sessions", "value": {}},
                 ],
                 extra_headers={"Prefer": "resolution=merge-duplicates,return=minimal"},
@@ -220,6 +239,8 @@ class StorageBackend:
                 db.setdefault("notifications", [])
                 db.setdefault("push_subscriptions", [])
                 db.setdefault("teaching_log", None)
+                db.setdefault("study_games", [])
+                db.setdefault("study_game_progress", {})
                 if not isinstance(db.get("settings"), dict):
                     db["settings"] = {}
                 if not isinstance(db.get("tuition"), dict):
@@ -247,6 +268,8 @@ class StorageBackend:
         db.setdefault("analytics", None)
         db.setdefault("gradebook", None)
         db.setdefault("review_curriculum", None)
+        db.setdefault("study_games", [])
+        db.setdefault("study_game_progress", {})
         self._atomic_write_json(self.db_file, db)
         self._db_cache = db
         try:
@@ -274,7 +297,7 @@ class StorageBackend:
             payload = [
                 {
                     "key": k,
-                    "value": db.get(k) if db.get(k) is not None else ({} if k in ("teaching_log", "settings", "tuition", "analytics", "gradebook", "review_curriculum") else []),
+                    "value": db.get(k) if db.get(k) is not None else ({} if k in ("teaching_log", "settings", "tuition", "analytics", "gradebook", "review_curriculum", "study_game_progress") else []),
                 }
                 for k in target_keys
             ]

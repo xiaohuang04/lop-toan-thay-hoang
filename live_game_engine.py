@@ -61,7 +61,16 @@ VIET_BOT_NAMES = [
 
 AVATARS = ["blue", "indigo", "purple", "teal", "emerald", "amber", "rose", "sky"]
 
-VALID_GAME_MODES = ("classic", "bomb_defusal", "math_impostor", "glass_bridge")
+VALID_GAME_MODES = ("classic", "bomb_defusal", "math_impostor", "glass_bridge", "treasure_chest")
+
+TREASURE_CARD_CATALOG = {
+    "bonus_gold": {"id": "bonus_gold", "title": "Thẻ Thưởng Cổ Ngữ"},
+    "double_pts": {"id": "double_pts", "title": "Thẻ Phép Nhân Đôi"},
+    "shield": {"id": "shield", "title": "Thẻ Khiên Huyền Bí"},
+    "steal_top1": {"id": "steal_top1", "title": "Thẻ Đạo Chích Bóng Đêm"},
+    "swap_top": {"id": "swap_top", "title": "Thẻ Hoán Đổi Định Mệnh"},
+    "cursed_mine": {"id": "cursed_mine", "title": "Thẻ Mìn Nguyền Rủa"},
+}
 
 SQUAD_NAMES = [
     "Đội Alpha", "Đội Beta", "Đội Gamma", "Đội Delta",
@@ -459,6 +468,20 @@ class LiveRoom:
 
         # ---- Mode 3: Glass Bridge State ----
         self.bridge_switch_counts: dict[int, dict[str, int]] = {}  # q_idx -> {pid -> jumps}
+        self.bridge_fallen_ids: set[str] = set()
+        self.bridge_step_alive: dict[int, set[str]] = {}
+        self.bridge_push_used: set[str] = set()
+        self.bridge_push_events: dict[int, list[dict]] = {}
+        self.bridge_last_fallen: list[dict] = []
+        self.bridge_rescue_seq: int = 0
+        self.bridge_last_rescue: dict | None = None
+        self.bridge_test_orders: dict[int, list[int]] = {}
+
+        # ---- Mode 4: Treasure Chest (Rương Kho Báu Lật Kèo) State ----
+        self.chest_pools: dict[int, dict[str, list[dict]]] = {}
+        self.chest_openings: dict[int, list[dict]] = {}
+        self.chest_shields: dict[str, int] = {}
+        self.chest_highlights: dict[int, list[dict]] = {}
 
         # Real-time notification primitives
         self.version = 1
@@ -689,6 +712,18 @@ class LiveRoom:
             self.bomb_cuts = {}
             self.bomb_signals = {}
             self.bridge_switch_counts = {}
+            self.bridge_fallen_ids = set()
+            self.bridge_step_alive = {}
+            self.bridge_push_used = set()
+            self.bridge_push_events = {}
+            self.bridge_last_fallen = []
+            self.bridge_rescue_seq = 0
+            self.bridge_last_rescue = None
+            self.bridge_test_orders = {}
+            self.chest_pools = {}
+            self.chest_openings = {}
+            self.chest_shields = {}
+            self.chest_highlights = {}
             if self.game_mode == "bomb_defusal":
                 self.sync_squads(force_rebalance=False)
                 for sq in self.squads.values():
@@ -723,6 +758,76 @@ class LiveRoom:
             self.bomb_signals.setdefault(idx, {})
         elif self.game_mode == "glass_bridge":
             self.bridge_switch_counts.setdefault(idx, {})
+            self.bridge_push_events.setdefault(idx, [])
+            self.bridge_step_alive[idx] = {pid for pid in self.players if pid not in self.bridge_fallen_ids}
+            fc = self.four_choices[idx]
+            wrongs = [i for i in range(4) if i != fc["correctIndex"]]
+            rng_w = random.Random(f"{self.code}-gb-test-{idx}-{self.question_started_at}")
+            rng_w.shuffle(wrongs)
+            self.bridge_test_orders[idx] = wrongs
+        elif self.game_mode == "treasure_chest":
+            self.chest_pools.setdefault(idx, {})
+            self.chest_openings.setdefault(idx, [])
+            self.chest_highlights.setdefault(idx, [])
+
+    def _build_player_chest_pool(self, q_idx: int, pid: str) -> list[dict]:
+        """Generate 3 unique shuffled mystical cards for a correct student (Phương án A: NO swap_top on final question!)."""
+        is_last = q_idx >= (len(self.questions) - 1)
+        rng = random.Random(f"{self.code}-chest-{q_idx}-{pid}-{self.created_at}")
+
+        def make_gold() -> dict:
+            tier_choice = rng.choices(
+                [("bronze", 5.0), ("silver", 10.0), ("gold", 15.0)],
+                weights=[45, 38, 17],
+                k=1,
+            )[0]
+            return {"cardId": "bonus_gold", "tier": tier_choice[0], "bonus": tier_choice[1]}
+
+        # Slot 0: Always a solid positive reward
+        s0_kind = rng.choices(["bonus_gold", "double_pts", "shield"], weights=[48, 32, 20], k=1)[0]
+        slot0 = make_gold() if s0_kind == "bonus_gold" else {"cardId": s0_kind, "tier": "", "bonus": 0.0}
+
+        # Slot 1: Exciting twist / strong reward (Phương án A: disable swap_top on last question!)
+        if is_last:
+            s1_kind = rng.choices(["double_pts", "steal_top1", "shield", "bonus_gold"], weights=[35, 30, 15, 20], k=1)[0]
+        else:
+            s1_kind = rng.choices(
+                ["double_pts", "steal_top1", "shield", "swap_top", "bonus_gold"],
+                weights=[28, 26, 18, 14, 14],
+                k=1,
+            )[0]
+        slot1 = make_gold() if s1_kind == "bonus_gold" else {"cardId": s1_kind, "tier": "", "bonus": 0.0}
+
+        # Slot 2: Wildcard (guaranteed >= 2 beneficial cards among the 3 chests!)
+        s2_kind = rng.choices(["cursed_mine", "bonus_gold", "shield", "steal_top1"], weights=[36, 34, 15, 15], k=1)[0]
+        slot2 = make_gold() if s2_kind == "bonus_gold" else {"cardId": s2_kind, "tier": "", "bonus": 0.0}
+
+        pool = [slot0, slot1, slot2]
+        rng.shuffle(pool)
+        return pool
+
+    def start_chest_pick(self) -> bool:
+        """Transition Treasure Chest from answering -> chest_pick (10s). Returns False if no one answered right."""
+        if self.game_mode != "treasure_chest" or self.question_index < 0:
+            return False
+        q_idx = self.question_index
+        self.recompute_scores()
+        subs = self.submissions.get(q_idx, {})
+        eligible = [pid for pid, s in subs.items() if pid in self.players and s["isCorrect"]]
+        if not eligible:
+            self.finalize_current_question(auto_triggered=True)
+            return False
+
+        pools = self.chest_pools.setdefault(q_idx, {})
+        for pid in eligible:
+            if pid not in pools:
+                pools[pid] = self._build_player_chest_pool(q_idx, pid)
+
+        self.phase = "chest_pick"
+        self.reveal_answer = False
+        self.question_started_at = time.time()
+        self.question_deadline = self.question_started_at + 10.0
+        return True
 
     def start_bridge_debate(self) -> None:
         """Transition Glass Bridge from Pha 1 (secret step) -> Pha 2 (15s open debate & live jumping!)."""
@@ -787,7 +892,11 @@ class LiveRoom:
                             p["streak"] = 0
             return
 
-        # Standard / Impostor / Glass Bridge individual scoring
+        # Standard / Impostor / Glass Bridge / Treasure Chest individual scoring
+        tc_shields: dict[str, int] = {pid: 0 for pid in self.players} if self.game_mode == "treasure_chest" else {}
+        if self.game_mode == "treasure_chest":
+            self.chest_highlights = {}
+
         for qi in sorted(self.submissions.keys()):
             subs = self.submissions[qi]
             correct_subs = [
@@ -805,6 +914,7 @@ class LiveRoom:
                 else:
                     speed_points[sub["playerId"]] = round(20.0 - 10.0 * (r / (k - 1)), 1)
 
+            base_q_pts: dict[str, float] = {}
             for pid, sub in subs.items():
                 if pid not in self.players:
                     continue
@@ -820,6 +930,7 @@ class LiveRoom:
                 else:
                     pts = 0.0
                 sub["pointsEarned"] = pts
+                base_q_pts[pid] = pts
 
                 p = self.players[pid]
                 p["score"] = round(p["score"] + pts, 1)
@@ -830,6 +941,130 @@ class LiveRoom:
                     p["streak"] += 1
                 else:
                     p["streak"] = 0
+
+            # Replay Treasure Chest card pulls in exact chronological order!
+            if self.game_mode == "treasure_chest" and scoring_on:
+                openings = sorted(self.chest_openings.get(qi, []), key=lambda o: o.get("openedAt", 0.0))
+                is_last_q = qi >= (len(self.questions) - 1)
+                round_highlights: list[dict] = []
+                for op in openings:
+                    pid = op["playerId"]
+                    if pid not in self.players:
+                        continue
+                    p = self.players[pid]
+                    card_id = op["cardId"]
+                    base_p = base_q_pts.get(pid, 0.0)
+                    op["blockedByShield"] = False
+                    op["stolenAmount"] = 0.0
+                    op["targetName"] = ""
+                    op["deltaPoints"] = 0.0
+                    op["severity"] = 1
+
+                    if card_id == "bonus_gold":
+                        bonus = float(op.get("bonus", 5.0))
+                        p["score"] = round(p["score"] + bonus, 1)
+                        op["deltaPoints"] = bonus
+                        op["resultText"] = f"Cộng thẳng +{bonus:.1f} điểm Cổ Ngữ!"
+                        op["severity"] = 3 if bonus >= 15.0 else (2 if bonus >= 10.0 else 1)
+
+                    elif card_id == "double_pts":
+                        p["score"] = round(p["score"] + base_p, 1)
+                        op["deltaPoints"] = base_p
+                        op["resultText"] = f"Nhân đôi câu này (+{base_p:.1f}đ thưởng, tổng +{base_p * 2:.1f}đ)!"
+                        op["severity"] = 5
+
+                    elif card_id == "shield":
+                        tc_shields[pid] = tc_shields.get(pid, 0) + 1
+                        op["resultText"] = f"Nhận 1 Khiên Huyền Bí (Đang có {tc_shields[pid]} Khiên bảo vệ)!"
+                        op["severity"] = 4
+
+                    elif card_id == "cursed_mine":
+                        if tc_shields.get(pid, 0) > 0:
+                            tc_shields[pid] -= 1
+                            p["score"] = round(p["score"] + 5.0, 1)
+                            op["blockedByShield"] = True
+                            op["deltaPoints"] = 5.0
+                            op["resultText"] = "Khiên Huyền Bí đã chặn Thẻ Mìn và hóa giải thành +5.0 điểm!"
+                            op["severity"] = 7
+                        else:
+                            p["score"] = max(0.0, round(p["score"] - base_p, 1))
+                            op["deltaPoints"] = -base_p
+                            op["resultText"] = f"Nổ Mìn! Mất {base_p:.1f}đ câu này (điểm tích lũy cũ vẫn giữ nguyên)."
+                            op["severity"] = 6
+
+                    elif card_id == "steal_top1":
+                        ranked_now = sorted(
+                            self.players.values(),
+                            key=lambda x: (-x["score"], -x["correctCount"], x["totalResponseMs"], x["joinedAt"]),
+                        )
+                        top1 = ranked_now[0] if ranked_now else None
+                        if not top1 or top1["id"] == pid or top1["score"] <= 0:
+                            p["score"] = round(p["score"] + 15.0, 1)
+                            op["deltaPoints"] = 15.0
+                            op["resultText"] = "Độc tôn hạng Nhất — nhận thưởng +15.0 điểm!"
+                            op["severity"] = 6
+                        else:
+                            tid = top1["id"]
+                            op["targetName"] = top1["name"]
+                            if tc_shields.get(tid, 0) > 0:
+                                tc_shields[tid] -= 1
+                                op["blockedByShield"] = True
+                                op["resultText"] = f"Cướp Top 1 ({top1['name']}) thất bại — bị Khiên Huyền Bí chặn đứng!"
+                                op["severity"] = 8
+                            else:
+                                rate = 0.15 if is_last_q else 0.20
+                                pct_lbl = "15%" if is_last_q else "20%"
+                                stolen = round(min(top1["score"], max(2.0, top1["score"] * rate)), 1)
+                                top1["score"] = max(0.0, round(top1["score"] - stolen, 1))
+                                p["score"] = round(p["score"] + stolen, 1)
+                                op["stolenAmount"] = stolen
+                                op["deltaPoints"] = stolen
+                                op["resultText"] = f"Cướp thành công {pct_lbl} ({stolen:.1f}đ) từ Top 1 {top1['name']}!"
+                                op["severity"] = 9
+
+                    elif card_id == "swap_top":
+                        tid = op.get("targetId")
+                        if is_last_q or not tid or tid not in self.players or tid == pid:
+                            p["score"] = round(p["score"] + 15.0, 1)
+                            op["deltaPoints"] = 15.0
+                            op["resultText"] = "Nhận thưởng +15.0 điểm Cổ Ngữ Vàng!"
+                            op["severity"] = 5
+                        else:
+                            target_p = self.players[tid]
+                            op["targetName"] = target_p["name"]
+                            if tc_shields.get(tid, 0) > 0:
+                                tc_shields[tid] -= 1
+                                op["blockedByShield"] = True
+                                op["resultText"] = f"Hoán đổi với {target_p['name']} thất bại — bị Khiên Huyền Bí đẩy lùi!"
+                                op["severity"] = 9
+                            else:
+                                old_my, old_tg = p["score"], target_p["score"]
+                                p["score"], target_p["score"] = old_tg, old_my
+                                op["deltaPoints"] = round(old_tg - old_my, 1)
+                                op["resultText"] = f"HOÁN ĐỔI ĐỊNH MỆNH với {target_p['name']} ({old_my:.1f}đ ↔ {old_tg:.1f}đ)!"
+                                op["severity"] = 10
+
+                    round_highlights.append(
+                        {
+                            "playerId": pid,
+                            "playerName": p["name"],
+                            "avatar": p.get("avatar", "blue"),
+                            "cardId": card_id,
+                            "title": TREASURE_CARD_CATALOG.get(card_id, {}).get("title", card_id),
+                            "tier": op.get("tier", ""),
+                            "bonus": op.get("bonus", 0.0),
+                            "targetName": op["targetName"],
+                            "blockedByShield": op["blockedByShield"],
+                            "deltaPoints": op["deltaPoints"],
+                            "resultText": op["resultText"],
+                            "severity": op["severity"],
+                        }
+                    )
+                round_highlights.sort(key=lambda h: (-h["severity"], -abs(h["deltaPoints"])))
+                self.chest_highlights[qi] = round_highlights[:6]
+
+        if self.game_mode == "treasure_chest":
+            self.chest_shields = tc_shields
 
         if self.game_mode == "math_impostor" and scoring_on:
             for pid, bonus in self.impostor_bonus.items():
@@ -906,6 +1141,23 @@ class LiveRoom:
 
         if self.game_mode == "math_impostor":
             self._evaluate_impostor_round(self.question_index)
+        elif self.game_mode == "glass_bridge":
+            q_i = self.question_index
+            q_s = self.submissions.get(q_i, {})
+            step_alive = self.bridge_step_alive.setdefault(q_i, set())
+            for pid in self.players:
+                if pid not in self.bridge_fallen_ids:
+                    step_alive.add(pid)
+            newly_fallen: list[dict] = []
+            for pid in list(step_alive):
+                if pid not in self.players or pid in self.bridge_fallen_ids:
+                    continue
+                sub = q_s.get(pid)
+                if not sub or not sub["isCorrect"]:
+                    self.bridge_fallen_ids.add(pid)
+                    p = self.players[pid]
+                    newly_fallen.append({"id": pid, "name": p["name"], "avatar": p.get("avatar", "blue")})
+            self.bridge_last_fallen = newly_fallen
 
         self.recompute_scores()
 
@@ -946,7 +1198,7 @@ class LiveRoom:
         self.rank_change_seq += 1
 
     def _remaining_seconds(self) -> float | None:
-        if self.phase not in ("answering", "bridge_debate", "impostor_vote"):
+        if self.phase not in ("answering", "bridge_debate", "impostor_vote", "chest_pick"):
             return 0.0
         if self.question_deadline <= 0:
             return None
@@ -1121,7 +1373,9 @@ class LiveRoom:
             subs = self.submissions.get(idx, {})
             total = len(subs)
             correct_full = sum(1 for s in subs.values() if s["isCorrect"])
+            step_alive = self.bridge_step_alive.get(idx) if self.game_mode == "glass_bridge" else None
             counts = [0] * len(options)
+            standing_counts = [0] * len(options)
             players_by_opt: list[list[dict]] = [[] for _ in options]
             for pid, sub in subs.items():
                 ch = sub["payload"].get("choice")
@@ -1130,10 +1384,17 @@ class LiveRoom:
                     counts[ci] += 1
                     p = self.players.get(pid)
                     if p:
-                        players_by_opt[ci].append({"id": pid, "name": p["name"], "avatar": p.get("avatar", "blue")})
+                        on_bridge = (step_alive is None) or (pid in step_alive)
+                        if on_bridge:
+                            standing_counts[ci] += 1
+                            players_by_opt[ci].append({"id": pid, "name": p["name"], "avatar": p.get("avatar", "blue")})
+            total_standing = sum(standing_counts) if self.game_mode == "glass_bridge" else total
+            standing_correct = standing_counts[fc["correctIndex"]] if (self.game_mode == "glass_bridge" and 0 <= fc["correctIndex"] < len(options)) else correct_full
             return {
                 "totalSubmitted": total,
                 "totalPlayers": len(self.players),
+                "totalStanding": total_standing,
+                "standingCorrectCount": standing_correct,
                 "fullCorrectCount": correct_full,
                 "fullCorrectPct": round((correct_full / total) * 100, 1) if total else 0.0,
                 "avgAccuracyPct": round((correct_full / total) * 100, 1) if total else 0.0,
@@ -1143,11 +1404,12 @@ class LiveRoom:
                         "index": i,
                         "label": chr(65 + i),
                         "text": opt,
-                        "count": counts[i],
-                        "pct": round((counts[i] / total) * 100, 1) if total else 0.0,
+                        "count": standing_counts[i] if self.game_mode == "glass_bridge" else counts[i],
+                        "allCount": counts[i],
+                        "pct": round(((standing_counts[i] / total_standing) * 100), 1) if (self.game_mode == "glass_bridge" and total_standing) else (round((counts[i] / total) * 100, 1) if total else 0.0),
                         "isCorrect": i == fc["correctIndex"],
-                        "players": [x["name"] for x in players_by_opt[i][:50]],
-                        "playerBadges": players_by_opt[i][:50],
+                        "players": [x["name"] for x in players_by_opt[i][:60]],
+                        "playerBadges": players_by_opt[i][:60],
                     }
                     for i, opt in enumerate(options)
                 ],
@@ -1368,8 +1630,13 @@ class LiveRoom:
         return base
 
     def get_leaderboard(self, limit: int = 50) -> list[dict]:
+        eligible_players = (
+            [p for p in self.players.values() if p["id"] not in self.bridge_fallen_ids]
+            if self.game_mode == "glass_bridge"
+            else list(self.players.values())
+        )
         ranked = sorted(
-            self.players.values(),
+            eligible_players,
             key=lambda p: (-p["score"], -p["correctCount"], p["totalResponseMs"], p["joinedAt"]),
         )
         out = []
@@ -1386,6 +1653,8 @@ class LiveRoom:
                     "answeredCount": p["answeredCount"],
                     "streak": p["streak"],
                     "isBot": p.get("isBot", False),
+                    "isFallen": False,
+                    "shields": self.chest_shields.get(p["id"], 0) if self.game_mode == "treasure_chest" else 0,
                     "squadName": self.squads.get(self.player_squad.get(p["id"], ""), {}).get("name", "") if self.game_mode == "bomb_defusal" else "",
                 }
             )
@@ -1472,10 +1741,65 @@ class LiveRoom:
 
         if self.game_mode == "glass_bridge":
             total_switches = sum(self.bridge_switch_counts.get(q_idx, {}).values()) if q_idx >= 0 else 0
+            pushes = self.bridge_push_events.get(q_idx, []) if q_idx >= 0 else []
+            fallen_list = [
+                {
+                    "id": pid,
+                    "name": self.players[pid]["name"],
+                    "avatar": self.players[pid].get("avatar", "blue"),
+                    "score": self.players[pid]["score"],
+                    "correctCount": self.players[pid]["correctCount"],
+                }
+                for pid in sorted(self.bridge_fallen_ids, key=lambda x: self.players[x]["name"] if x in self.players else "")
+                if pid in self.players
+            ]
+            alive_count = len([pid for pid in self.players if pid not in self.bridge_fallen_ids])
+            midpoint_step = max(1, len(self.questions) // 2)
             return {
                 "stepNumber": q_idx + 1,
                 "totalSteps": len(self.questions),
                 "totalSwitches": total_switches,
+                "aliveCount": alive_count,
+                "fallenCount": len(fallen_list),
+                "fallenPlayers": fallen_list,
+                "lastFallen": self.bridge_last_fallen,
+                "pushCount": len(pushes),
+                "recentPushes": [
+                    {
+                        "id": ev["id"],
+                        "fromId": ev["fromId"],
+                        "fromName": ev["fromName"],
+                        "toId": ev["toId"],
+                        "toName": ev["toName"],
+                        "fromChoice": ev.get("fromChoice"),
+                        "toChoice": ev.get("toChoice"),
+                        "at": ev["at"],
+                    }
+                    for ev in pushes[-8:]
+                ],
+                "isMidpoint": q_idx >= 0 and (q_idx + 1) == midpoint_step and len(fallen_list) > 0,
+                "rescueSeq": self.bridge_rescue_seq,
+                "lastRescue": self.bridge_last_rescue,
+                "wrongTestOrder": self.bridge_test_orders.get(q_idx, []) if self.phase in ("bridge_inspecting", "review") else [],
+            }
+
+        if self.game_mode == "treasure_chest":
+            is_last = q_idx >= (len(self.questions) - 1) if q_idx >= 0 else False
+            subs = self.submissions.get(q_idx, {}) if q_idx >= 0 else {}
+            eligible_ids = [pid for pid, s in subs.items() if pid in self.players and s["isCorrect"]]
+            openings = self.chest_openings.get(q_idx, []) if q_idx >= 0 else []
+            opened_ids = {op["playerId"] for op in openings if op["playerId"] in self.players}
+            shield_holders = [
+                {"id": pid, "name": self.players[pid]["name"], "shields": cnt}
+                for pid, cnt in self.chest_shields.items()
+                if cnt > 0 and pid in self.players
+            ]
+            return {
+                "isFinalQuestion": is_last,
+                "eligibleCount": len(eligible_ids),
+                "openedCount": len(opened_ids),
+                "highlights": self.chest_highlights.get(q_idx, []) if q_idx >= 0 else [],
+                "shieldHolders": shield_holders[:12],
             }
 
         return {}
@@ -1644,16 +1968,60 @@ class LiveRoom:
                 "winner": self.impostor_winner,
             }
 
-        elif self.game_mode == "glass_bridge" and q_idx >= 0:
-            subs = self.submissions.get(q_idx, {})
-            panel_counts = [0, 0, 0, 0]
-            for s in subs.values():
-                ch = s["payload"].get("choice")
-                if ch is not None and 0 <= int(ch) < 4:
-                    panel_counts[int(ch)] += 1
+        elif self.game_mode == "glass_bridge":
+            is_fallen = bool(player_id and player_id in self.bridge_fallen_ids)
+            pushes_left = 0 if (not player_id or is_fallen or player_id in self.bridge_push_used) else 1
+            alive_count = len([pid for pid in self.players if pid not in self.bridge_fallen_ids])
+            fallen_count = len([pid for pid in self.bridge_fallen_ids if pid in self.players])
+            pushes = self.bridge_push_events.get(q_idx, []) if q_idx >= 0 else []
+            pushed_notice = None
+            pushed_by_me = None
+            if player_id:
+                for ev in reversed(pushes):
+                    if pushed_notice is None and ev["toId"] == player_id:
+                        pushed_notice = {"fromName": ev["fromName"], "toChoice": ev["toChoice"], "at": ev["at"]}
+                    if pushed_by_me is None and ev["fromId"] == player_id:
+                        pushed_by_me = {"toName": ev["toName"], "toChoice": ev["toChoice"], "at": ev["at"]}
+            alive_targets = (
+                [
+                    {"id": p["id"], "name": p["name"], "avatar": p.get("avatar", "blue")}
+                    for p in sorted(self.players.values(), key=lambda x: x["name"])
+                    if p["id"] != player_id and p["id"] not in self.bridge_fallen_ids
+                ]
+                if (self.phase == "bridge_debate" and pushes_left > 0)
+                else []
+            )
             mode_player_data = {
-                "panelCounts": panel_counts if self.phase in ("bridge_debate", "review") else None,
+                # Strictly hide class panel counts in Pha 1 & Pha 2!
+                "panelCounts": None,
                 "canJump": self.phase == "bridge_debate",
+                "isFallen": is_fallen,
+                "pushesLeft": pushes_left,
+                "aliveTargets": alive_targets,
+                "pushedNotice": pushed_notice,
+                "pushedByMe": pushed_by_me,
+                "aliveCount": alive_count,
+                "fallenCount": fallen_count,
+                "lastRescue": self.bridge_last_rescue if self.phase == "bridge_rescue" else None,
+            }
+
+        elif self.game_mode == "treasure_chest":
+            is_last = q_idx >= (len(self.questions) - 1) if q_idx >= 0 else False
+            sub_raw = self.submissions.get(q_idx, {}).get(player_id) if (player_id and q_idx >= 0) else None
+            eligible = bool(sub_raw and sub_raw["isCorrect"])
+            my_op = None
+            if player_id and q_idx >= 0:
+                for op in self.chest_openings.get(q_idx, []):
+                    if op["playerId"] == player_id:
+                        my_op = op
+                        break
+            mode_player_data = {
+                "isFinalQuestion": is_last,
+                "myShields": self.chest_shields.get(player_id, 0) if player_id else 0,
+                "eligibleForChest": eligible,
+                "canOpenChest": bool(self.phase == "chest_pick" and eligible and my_op is None),
+                "myOpening": my_op,
+                "highlights": self.chest_highlights.get(q_idx, [])[:4] if (q_idx >= 0 and self.phase == "review") else [],
             }
 
         my_rank = None
@@ -1937,10 +2305,140 @@ class LiveGameEngine:
             # If Glass Bridge auto-transitioned to bridge_debate, let a few bots jump panels live!
             with room.cond:
                 in_debate = room.game_mode == "glass_bridge" and room.phase == "bridge_debate" and room.question_index == target_q_idx
+                in_chest = room.game_mode == "treasure_chest" and room.phase == "chest_pick" and room.question_index == target_q_idx
             if in_debate:
                 self._trigger_bots_bridge_jumps(room, target_q_idx)
+            elif in_chest:
+                self._trigger_bots_open_chests(room, target_q_idx)
 
         threading.Thread(target=_worker, daemon=True).start()
+
+    def _perform_chest_open_locked(self, room: LiveRoom, player_id: str, chest_index: int, q_idx: int) -> dict:
+        """Must be called while holding room.cond."""
+        openings = room.chest_openings.setdefault(q_idx, {})
+        if isinstance(openings, dict):
+            openings = []
+            room.chest_openings[q_idx] = openings
+        existing = next((op for op in openings if op["playerId"] == player_id), None)
+        if existing:
+            return existing
+
+        pools = room.chest_pools.setdefault(q_idx, {})
+        if player_id not in pools:
+            pools[player_id] = room._build_player_chest_pool(q_idx, player_id)
+        pool = pools[player_id]
+        ci = max(0, min(2, int(chest_index)))
+        card = pool[ci]
+
+        # Lock swap target deterministically at opening time (Top 5 excluding self, NEVER on final question!)
+        target_id = None
+        if card["cardId"] == "swap_top" and q_idx < (len(room.questions) - 1):
+            lb = room.get_leaderboard(10)
+            top_candidates = [row["id"] for row in lb[:5] if row["id"] != player_id and row["score"] > 0]
+            if top_candidates:
+                target_id = random.choice(top_candidates)
+
+        rec = {
+            "playerId": player_id,
+            "playerName": room.players[player_id]["name"],
+            "avatar": room.players[player_id].get("avatar", "blue"),
+            "chestIndex": ci,
+            "cardId": card["cardId"],
+            "title": TREASURE_CARD_CATALOG.get(card["cardId"], {}).get("title", card["cardId"]),
+            "tier": card.get("tier", ""),
+            "bonus": float(card.get("bonus", 0.0)),
+            "targetId": target_id,
+            "targetName": "",
+            "blockedByShield": False,
+            "stolenAmount": 0.0,
+            "deltaPoints": 0.0,
+            "resultText": "",
+            "severity": 1,
+            "openedAt": time.time(),
+        }
+        openings.append(rec)
+        room.recompute_scores()
+
+        # Auto-finalize into review when ALL eligible players have opened their chest!
+        subs = room.submissions.get(q_idx, {})
+        eligible_ids = [pid for pid, s in subs.items() if pid in room.players and s["isCorrect"]]
+        opened_ids = {op["playerId"] for op in openings if op["playerId"] in room.players}
+        if room.phase == "chest_pick" and eligible_ids and len(opened_ids) >= len(eligible_ids):
+            room.finalize_current_question(auto_triggered=True)
+
+        room.bump()
+        return rec
+
+    def _trigger_bots_open_chests(self, room: LiveRoom, target_q_idx: int) -> None:
+        if not room.bot_ids:
+            return
+
+        def _opener():
+            rng = random.Random()
+            with room.cond:
+                subs = room.submissions.get(target_q_idx, {})
+                eligible_bots = [
+                    b for b in room.bot_ids
+                    if b in room.players and subs.get(b, {}).get("isCorrect")
+                ]
+            rng.shuffle(eligible_bots)
+            for pid in eligible_bots:
+                time.sleep(rng.uniform(0.08, 0.22))
+                with room.cond:
+                    if room.phase != "chest_pick" or room.question_index != target_q_idx:
+                        return
+                    if pid not in room.players:
+                        continue
+                    self._perform_chest_open_locked(room, pid, rng.randint(0, 2), target_q_idx)
+
+        threading.Thread(target=_opener, daemon=True).start()
+
+    def _perform_bridge_push_locked(
+        self,
+        room: LiveRoom,
+        pusher_id: str,
+        target_id: str,
+        to_choice: int | None,
+        q_idx: int,
+        direction: str | None = None,
+    ) -> dict:
+        """Must be called while holding room.cond."""
+        cur_sub = room.submissions.get(q_idx, {}).get(target_id)
+        from_ch = int(cur_sub["payload"]["choice"]) if (cur_sub and cur_sub["payload"].get("choice") is not None) else 1
+        if direction == "left":
+            to_ch = (from_ch - 1) if from_ch > 0 else 1
+        elif direction == "right":
+            to_ch = (from_ch + 1) if from_ch < 3 else 2
+        elif to_choice is not None:
+            to_ch = max(0, min(3, int(to_choice)))
+        else:
+            to_ch = (from_ch + 1) if from_ch < 3 else (from_ch - 1)
+
+        room.bridge_push_used.add(pusher_id)
+        self._record_submission_locked(room, target_id, q_idx, {"choice": to_ch})
+        ev = {
+            "id": f"push-{uuid.uuid4().hex[:8]}",
+            "fromId": pusher_id,
+            "fromName": room.players[pusher_id]["name"],
+            "toId": target_id,
+            "toName": room.players[target_id]["name"],
+            "fromChoice": from_ch,
+            "toChoice": to_ch,
+            "at": round(time.time(), 3),
+        }
+        room.bridge_push_events.setdefault(q_idx, []).append(ev)
+        room.bump()
+        return ev
+
+    def _schedule_auto_complete_shatter(self, room: LiveRoom, target_q_idx: int) -> None:
+        def _finisher():
+            time.sleep(7.2)
+            with room.cond:
+                if room.phase == "bridge_inspecting" and room.question_index == target_q_idx:
+                    room.finalize_current_question(auto_triggered=True)
+                    room.bump()
+
+        threading.Thread(target=_finisher, daemon=True).start()
 
     def _trigger_bots_bridge_jumps(self, room: LiveRoom, target_q_idx: int) -> None:
         if not room.bot_ids:
@@ -1948,14 +2446,27 @@ class LiveGameEngine:
 
         def _jumper():
             rng = random.Random()
-            jumpers = rng.sample(room.bot_ids, min(max(2, len(room.bot_ids) // 3), len(room.bot_ids)))
+            alive_bots = [b for b in room.bot_ids if b in room.players and b not in room.bridge_fallen_ids]
+            if not alive_bots:
+                return
+            jumpers = rng.sample(alive_bots, min(max(2, len(alive_bots) // 3), len(alive_bots)))
+            pushes_done = 0
             for pid in jumpers:
                 time.sleep(rng.uniform(0.35, 0.85))
                 with room.cond:
                     if room.phase != "bridge_debate" or room.question_index != target_q_idx:
                         return
-                    if pid not in room.players:
+                    if pid not in room.players or pid in room.bridge_fallen_ids:
                         continue
+                    # 2-3 alive bots use their 1-time Push sideways into an adjacent pane!
+                    if pushes_done < 3 and pid not in room.bridge_push_used and rng.random() < 0.38:
+                        alive_others = [x for x in room.players if x != pid and x not in room.bridge_fallen_ids]
+                        if alive_others:
+                            target = rng.choice(alive_others)
+                            side_dir = rng.choice(["left", "right"])
+                            self._perform_bridge_push_locked(room, pid, target, None, target_q_idx, direction=side_dir)
+                            pushes_done += 1
+                            continue
                     fc = room.four_choices[target_q_idx]
                     new_ch = fc["correctIndex"] if rng.random() < 0.65 else rng.randint(0, 3)
                     self._record_submission_locked(room, pid, target_q_idx, {"choice": new_ch})
@@ -2069,6 +2580,8 @@ class LiveGameEngine:
         if room.phase == "answering" and len(room.players) > 0 and len(subs) >= len(room.players):
             if room.game_mode == "glass_bridge":
                 room.start_bridge_debate()
+            elif room.game_mode == "treasure_chest":
+                room.start_chest_pick()
             else:
                 room.finalize_current_question(auto_triggered=True)
 
@@ -2558,6 +3071,8 @@ class LiveGameEngine:
                                 if active_submitted >= len(room.players):
                                     if room.game_mode == "glass_bridge":
                                         room.start_bridge_debate()
+                                    elif room.game_mode == "treasure_chest":
+                                        room.start_chest_pick()
                                     else:
                                         room.finalize_current_question(auto_triggered=True)
                         room.bump()
@@ -2601,12 +3116,75 @@ class LiveGameEngine:
 
                     prev_phase = room.phase
                     rec = self._record_submission_locked(room, pid, q_idx, payload)
+                    trigger_chests_for: int | None = None
                     if prev_phase == "answering" and room.phase == "bridge_debate" and room.bot_sim_active:
                         trigger_jumps_for = q_idx
+                    elif prev_phase == "answering" and room.phase == "chest_pick" and room.bot_sim_active:
+                        trigger_chests_for = q_idx
                     p_state = room.build_player_state(pid)
                 if trigger_jumps_for is not None:
                     self._trigger_bots_bridge_jumps(room, trigger_jumps_for)
+                elif trigger_chests_for is not None:
+                    self._trigger_bots_open_chests(room, trigger_chests_for)
                 self._send_json(handler, 200, {"ok": True, "submitted": True, "responseMs": rec["responseMs"], "state": p_state})
+                return True
+
+            if method == "POST" and sub == "open_chest":
+                body = self._read_json_body(handler)
+                pid = str(body.get("playerId", "")).strip()
+                chest_idx = int(body.get("chestIndex", 0))
+                with room.cond:
+                    if room.game_mode != "treasure_chest" or room.phase != "chest_pick":
+                        self._send_json(handler, 409, {"error": "Thời gian mở Rương Kho Báu đã đóng."})
+                        return True
+                    if pid not in room.players:
+                        self._send_json(handler, 404, {"error": "Không tìm thấy học sinh."})
+                        return True
+                    q_idx = room.question_index
+                    sub_rec = room.submissions.get(q_idx, {}).get(pid)
+                    if not sub_rec or not sub_rec["isCorrect"]:
+                        self._send_json(handler, 403, {"error": "Chỉ học sinh trả lời đúng câu này mới được mở Rương!"})
+                        return True
+                    op_rec = self._perform_chest_open_locked(room, pid, chest_idx, q_idx)
+                    p_state = room.build_player_state(pid)
+                self._send_json(handler, 200, {"ok": True, "opening": op_rec, "state": p_state})
+                return True
+
+            if method == "POST" and sub == "push":
+                body = self._read_json_body(handler)
+                pid = str(body.get("playerId", "")).strip()
+                target_id = str(body.get("targetId", "")).strip()
+                to_choice = body.get("toChoice")
+                direction = str(body.get("direction", "")).strip().lower() or None
+                with room.cond:
+                    if room.game_mode != "glass_bridge" or room.phase != "bridge_debate":
+                        self._send_json(handler, 409, {"error": "Đã hết thời gian đẩy bạn hoặc cầu đã khóa vị trí."})
+                        return True
+                    if pid not in room.players:
+                        self._send_json(handler, 404, {"error": "Không tìm thấy học sinh."})
+                        return True
+                    if pid in room.bridge_fallen_ids:
+                        self._send_json(handler, 403, {"error": "Em đã rơi khỏi cầu nên không thể đẩy bạn trên cầu."})
+                        return True
+                    if pid in room.bridge_push_used:
+                        self._send_json(handler, 403, {"error": "Em đã dùng hết 1 lượt đẩy duy nhất trong trận này rồi!"})
+                        return True
+                    if target_id not in room.players or target_id == pid or target_id in room.bridge_fallen_ids:
+                        self._send_json(handler, 400, {"error": "Bạn được chọn không còn đứng trên cầu."})
+                        return True
+                    if direction not in ("left", "right", "adjacent") and (to_choice is None or int(to_choice) not in (0, 1, 2, 3)):
+                        self._send_json(handler, 400, {"error": "Vui lòng chọn hướng đẩy sang bên cạnh."})
+                        return True
+                    ev = self._perform_bridge_push_locked(
+                        room,
+                        pid,
+                        target_id,
+                        int(to_choice) if to_choice is not None else None,
+                        room.question_index,
+                        direction=direction,
+                    )
+                    p_state = room.build_player_state(pid)
+                self._send_json(handler, 200, {"ok": True, "event": ev, "state": p_state})
                 return True
 
             if method == "POST" and sub == "vote":
@@ -2643,6 +3221,7 @@ class LiveGameEngine:
                 trigger_bots_for: int | None = None
                 trigger_vote_bots = False
                 trigger_bridge_bots: int | None = None
+                trigger_chest_bots: int | None = None
 
                 with room.cond:
                     if act == "set_mode":
@@ -2711,19 +3290,93 @@ class LiveGameEngine:
                                 trigger_bridge_bots = room.question_index
                             room.bump()
 
+                    elif act == "lock_bridge":
+                        if room.game_mode == "glass_bridge" and room.phase in ("answering", "bridge_debate"):
+                            room.phase = "bridge_locked"
+                            room.question_deadline = 0.0
+                            room.bump()
+
+                    elif act == "start_chest_pick":
+                        if room.game_mode == "treasure_chest" and room.phase == "answering":
+                            if room.start_chest_pick() and room.bot_sim_active:
+                                trigger_chest_bots = room.question_index
+                            room.bump()
+
+                    elif act == "finish_chest_pick":
+                        if room.game_mode == "treasure_chest" and room.phase in ("answering", "chest_pick"):
+                            room.finalize_current_question(auto_triggered=False)
+                            room.bump()
+
                     elif act == "lock":
-                        if room.phase in ("answering", "bridge_debate"):
-                            if room.game_mode == "glass_bridge" and room.phase == "answering":
-                                room.start_bridge_debate()
-                                if room.bot_sim_active:
-                                    trigger_bridge_bots = room.question_index
+                        if room.phase in ("answering", "bridge_debate", "chest_pick"):
+                            if room.game_mode == "glass_bridge":
+                                if room.phase == "answering":
+                                    room.start_bridge_debate()
+                                    if room.bot_sim_active:
+                                        trigger_bridge_bots = room.question_index
+                                else:
+                                    room.phase = "bridge_locked"
+                                    room.question_deadline = 0.0
+                            elif room.game_mode == "treasure_chest" and room.phase == "answering":
+                                if room.start_chest_pick() and room.bot_sim_active:
+                                    trigger_chest_bots = room.question_index
                             else:
                                 room.finalize_current_question(auto_triggered=False)
                             room.bump()
 
                     elif act == "shatter_glass":
-                        if room.phase in ("answering", "bridge_debate"):
+                        if room.phase in ("answering", "bridge_debate", "bridge_locked"):
+                            if bool(body.get("instant", False)):
+                                room.finalize_current_question(auto_triggered=False)
+                            else:
+                                room.phase = "bridge_inspecting"
+                                room.question_deadline = 0.0
+                                room.reveal_answer = False
+                                self._schedule_auto_complete_shatter(room, room.question_index)
+                            room.bump()
+
+                    elif act == "complete_shatter":
+                        if room.game_mode == "glass_bridge" and room.phase in ("bridge_inspecting", "bridge_locked", "bridge_debate", "answering"):
                             room.finalize_current_question(auto_triggered=False)
+                            room.bump()
+
+                    elif act == "open_rescue":
+                        if room.game_mode == "glass_bridge" and room.phase in ("review", "leaderboard", "bridge_rescue"):
+                            room.phase = "bridge_rescue"
+                            room.bridge_last_rescue = None
+                            room.bump()
+
+                    elif act == "spin_rescue":
+                        if room.game_mode == "glass_bridge" and room.phase == "bridge_rescue":
+                            req_cnt = max(1, min(5, int(body.get("count", 1) or 1)))
+                            fallen_ids = [pid for pid in sorted(room.bridge_fallen_ids) if pid in room.players]
+                            if not fallen_ids:
+                                self._send_json(handler, 400, {"error": "Hiện không có học sinh nào dưới vực để hồi sinh."})
+                                return True
+                            candidates = [
+                                {"id": pid, "name": room.players[pid]["name"], "avatar": room.players[pid].get("avatar", "blue")}
+                                for pid in fallen_ids
+                            ]
+                            chosen_ids = random.sample(fallen_ids, min(req_cnt, len(fallen_ids)))
+                            winners = []
+                            for w_pid in chosen_ids:
+                                room.bridge_fallen_ids.discard(w_pid)
+                                winners.append(
+                                    {"id": w_pid, "name": room.players[w_pid]["name"], "avatar": room.players[w_pid].get("avatar", "blue")}
+                                )
+                            room.bridge_rescue_seq += 1
+                            room.bridge_last_rescue = {
+                                "seq": room.bridge_rescue_seq,
+                                "candidates": candidates,
+                                "winners": winners,
+                                "revivedCount": len(winners),
+                            }
+                            room.recompute_scores()
+                            room.bump()
+
+                    elif act == "close_rescue":
+                        if room.game_mode == "glass_bridge" and room.phase == "bridge_rescue":
+                            room.phase = "review"
                             room.bump()
 
                     elif act == "start_meeting":
@@ -2759,7 +3412,7 @@ class LiveGameEngine:
                         room.bump()
 
                     elif act == "toggle_explanation":
-                        if room.phase in ("answering", "bridge_debate", "leaderboard", "impostor_vote_result"):
+                        if room.phase in ("answering", "bridge_debate", "leaderboard", "impostor_vote_result", "bridge_rescue"):
                             room.phase = "review"
                             room.show_explanation = True if body.get("value") is None else bool(body["value"])
                         else:
@@ -2787,7 +3440,7 @@ class LiveGameEngine:
 
                     elif act == "extend_time":
                         add_sec = int(body.get("seconds", 15))
-                        if room.phase in ("answering", "bridge_debate", "impostor_vote"):
+                        if room.phase in ("answering", "bridge_debate", "impostor_vote", "chest_pick"):
                             if room.question_deadline <= 0:
                                 room.question_deadline = time.time() + add_sec
                             else:
@@ -2829,6 +3482,8 @@ class LiveGameEngine:
                     self._trigger_bots_answer(room, trigger_bots_for)
                 elif trigger_bridge_bots is not None:
                     self._trigger_bots_bridge_jumps(room, trigger_bridge_bots)
+                elif trigger_chest_bots is not None:
+                    self._trigger_bots_open_chests(room, trigger_chest_bots)
                 elif trigger_vote_bots:
                     self._trigger_bots_vote(room)
 

@@ -19,7 +19,7 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
-  <link rel="stylesheet" href="/css/styles.css?v=20261205a" />
+  <link rel="stylesheet" href="/css/styles.css?v=20261206ac" />
 </head>
 <body>
   <!-- AUTH SCREEN (Shown when not logged in) -->
@@ -102,6 +102,17 @@
               <polyline points="2 12 12 17 22 12"/>
             </svg>
             <span class="nav-tab-lbl">Mô hình tương tác</span>
+          </button>
+          <button class="main-tab" role="tab" aria-selected="false" data-tab="game-hub" data-tooltip="Kho game" id="tabBtnGameHub">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="18" height="18" rx="3"/>
+              <circle cx="8.5" cy="8.5" r="1.2" fill="currentColor" stroke="none"/>
+              <circle cx="15.5" cy="8.5" r="1.2" fill="currentColor" stroke="none"/>
+              <circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"/>
+              <circle cx="8.5" cy="15.5" r="1.2" fill="currentColor" stroke="none"/>
+              <circle cx="15.5" cy="15.5" r="1.2" fill="currentColor" stroke="none"/>
+            </svg>
+            <span class="nav-tab-lbl">Kho game</span>
           </button>
           <button class="main-tab" role="tab" aria-selected="false" data-tab="review" data-tooltip="Ôn tập" id="tabBtnReview">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -232,6 +243,10 @@
         <div id="labRoot"></div>
       </section>
 
+      <section id="panel-game-hub" class="tab-panel" role="tabpanel" aria-labelledby="tabBtnGameHub">
+        <div id="gameHubRoot"></div>
+      </section>
+
       <section id="panel-review" class="tab-panel" role="tabpanel" aria-labelledby="tabBtnReview">
         <div id="reviewRoot"></div>
       </section>
@@ -272,6 +287,6 @@
 
   <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
-  <script type="module" src="/js/app.js?v=20261205a"></script>
+  <script type="module" src="/js/app.js?v=20261206ac"></script>
 </body>
 </html>

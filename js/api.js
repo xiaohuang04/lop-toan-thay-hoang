@@ -141,4 +141,17 @@ export const api = {
     request('/api/admin/review-curriculum/import-xlsx', { method: 'POST', body: payload }),
   compileReviewTikz: (payload) =>
     request('/api/admin/review-curriculum/compile-tikz', { method: 'POST', body: payload }),
+
+  // Study Game Hub (Kho Game tự ôn tập)
+  getStudyGames: () => request('/api/study-games'),
+  getStudyGame: (id) => request(`/api/study-games/${encodeURIComponent(id)}`),
+  getStudyGameReview: (id) => request(`/api/study-games/${encodeURIComponent(id)}?review=1`),
+  syncStudyGameProgress: (id, payload) =>
+    request(`/api/study-games/${encodeURIComponent(id)}/progress`, { method: 'POST', body: payload }),
+  createStudyGame: (payload) => request('/api/admin/study-games', { method: 'POST', body: payload }),
+  updateStudyGame: (id, payload) =>
+    request(`/api/admin/study-games/${encodeURIComponent(id)}`, { method: 'PUT', body: payload }),
+  updateStudyGameVisibility: (id, payload) =>
+    request(`/api/admin/study-games/${encodeURIComponent(id)}/visibility`, { method: 'PUT', body: payload }),
+  deleteStudyGame: (id) => request(`/api/admin/study-games/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 };

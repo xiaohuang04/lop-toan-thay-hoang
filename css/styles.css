@@ -612,10 +612,11 @@ button, input, select, textarea {
 
 .input-control {
   width: 100%;
-  padding: 10px 12px;
+  padding: 8px 12px;
   border: 1px solid var(--border-strong);
   border-radius: 10px;
   font-size: 0.9rem;
+  line-height: 1.65;
   color: var(--text);
   background: var(--surface);
   transition: border-color 0.15s, box-shadow 0.15s;
@@ -20157,5 +20158,1718 @@ body:has(#panel-review.active) {
   .ntf-seg-group,
   .ntf-mode-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+
+/* ============================================================================
+   KHO GAME TỰ ÔN TẬP (STUDY GAME HUB)
+   ============================================================================ */
+.gh-page {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 6px 0 36px;
+}
+
+.gh-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: nowrap;
+  margin-bottom: 18px;
+}
+
+.gh-title {
+  margin: 0 0 4px;
+  font-size: 1.45rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--text, #0f172a);
+}
+
+.gh-desc {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--text-muted, #64748b);
+}
+
+.gh-header-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.gh-seg {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 10px;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  gap: 2px;
+}
+
+.gh-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: #475569;
+  font-family: inherit;
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.gh-seg-btn:hover {
+  color: #0f172a;
+}
+
+.gh-seg-btn.is-on {
+  background: #ffffff;
+  color: #1d4ed8;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+.gh-cnt {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 99px;
+  background: #e2e8f0;
+  color: #334155;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.gh-seg-btn.is-on .gh-cnt {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.gh-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.gh-filters {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  width: 100%;
+}
+
+.gh-select-sm {
+  width: auto !important;
+  min-width: 150px;
+  height: 38px;
+  padding: 0 12px !important;
+  font-size: 0.86rem !important;
+}
+
+.gh-search-sm {
+  flex: 1 1 220px;
+  max-width: 340px;
+  height: 38px;
+  padding: 0 12px !important;
+  font-size: 0.86rem !important;
+}
+
+/* Grids */
+.gh-cards-grid,
+.gh-shells-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
+
+@media (max-width: 1020px) {
+  .gh-cards-grid,
+  .gh-shells-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 660px) {
+  .gh-cards-grid,
+  .gh-shells-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Cards */
+.gh-card,
+.gh-shell-card {
+  display: flex;
+  flex-direction: column;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  overflow: hidden;
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.gh-card:hover,
+.gh-shell-card:hover {
+  border-color: #cbd5e1;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.06);
+}
+
+.gh-card-banner,
+.gh-shell-hero {
+  position: relative;
+  aspect-ratio: 16 / 6;
+  overflow: hidden;
+  background: #0f172a;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.gh-thumb-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.gh-shell-badge,
+.gh-shell-code {
+  position: absolute;
+  left: 10px;
+  top: 10px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.78);
+  color: #f8fafc;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.gh-status-pill {
+  position: absolute;
+  right: 10px;
+  top: 10px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.92);
+  color: #334155;
+  font-size: 0.72rem;
+  font-weight: 700;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+.gh-status-pill.is-open,
+.gh-status-pill.is-done {
+  background: #ecfdf5;
+  color: #047857;
+  border-color: #a7f3d0;
+}
+
+.gh-status-pill.is-progress {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border-color: #bfdbfe;
+}
+
+.gh-status-pill.is-hidden {
+  background: #f1f5f9;
+  color: #64748b;
+  border-color: #cbd5e1;
+}
+
+.gh-card-body,
+.gh-shell-body {
+  padding: 14px 16px 12px;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.gh-card-label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: #1d4ed8;
+}
+
+.gh-card-title,
+.gh-shell-name {
+  margin: 0;
+  font-size: 1.02rem;
+  font-weight: 800;
+  color: #0f172a;
+  line-height: 1.35;
+}
+
+.gh-card-sub,
+.gh-shell-tag {
+  margin: 0;
+  font-size: 0.84rem;
+  color: #64748b;
+  line-height: 1.45;
+}
+
+.gh-card-meta {
+  margin-top: auto;
+  padding-top: 8px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 0.79rem;
+  font-weight: 600;
+  color: #475569;
+}
+
+.gh-dot {
+  color: #cbd5e1;
+}
+
+.gh-shell-cap {
+  margin-top: auto;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.78rem;
+  color: #64748b;
+}
+
+.gh-shell-cap strong {
+  color: #0f172a;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.76rem;
+}
+
+.gh-card-foot,
+.gh-shell-foot {
+  padding: 11px 16px 14px;
+  border-top: 1px solid #f1f5f9;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.gh-shell-foot {
+  justify-content: space-between;
+}
+
+.gh-btn-danger {
+  color: #dc2626 !important;
+  margin-left: auto;
+}
+
+/* Empty State */
+.gh-empty {
+  padding: 46px 24px;
+  text-align: center;
+  background: #ffffff;
+  border: 1px dashed #cbd5e1;
+  border-radius: 14px;
+}
+
+.gh-empty h3 {
+  margin: 0 0 6px;
+  font-size: 1.05rem;
+  color: #0f172a;
+}
+
+.gh-empty p {
+  margin: 0 auto 16px;
+  max-width: 520px;
+  font-size: 0.88rem;
+  color: #64748b;
+}
+
+.gh-empty-acts {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* Modal Create / Edit Form */
+.gh-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  gap: 14px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+  align-items: start;
+}
+
+.gh-form-col {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.gh-form-col-right {
+  min-height: 0;
+}
+
+.gh-sec-full {
+  display: flex;
+  flex-direction: column;
+}
+
+@media (max-width: 1020px) {
+  .gh-form {
+    grid-template-columns: 1fr;
+  }
+}
+
+.gh-form-sec {
+  padding: 14px 16px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #fcfdff;
+}
+
+.gh-sec-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  font-size: 0.94rem;
+  color: #0f172a;
+}
+
+.gh-step-num {
+  width: 22px;
+  height: 22px;
+  border-radius: 99px;
+  background: #1d4ed8;
+  color: #ffffff;
+  font-size: 0.75rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.gh-shell-picker {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 720px) {
+  .gh-shell-picker {
+    grid-template-columns: 1fr;
+  }
+}
+
+.gh-sp-item {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  border: 2px solid #e2e8f0;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #ffffff;
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+  transition: border-color 140ms ease;
+}
+
+.gh-sp-item:hover {
+  border-color: #94a3b8;
+}
+
+.gh-sp-item.is-sel {
+  border-color: #1d4ed8;
+  box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.12);
+}
+
+.gh-sp-thumb {
+  width: 100%;
+  aspect-ratio: 16 / 5;
+  overflow: hidden;
+  background: #0f172a;
+}
+
+.gh-sp-info {
+  padding: 8px 10px;
+}
+
+.gh-sp-name {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.gh-sp-lim {
+  font-size: 0.72rem;
+  color: #64748b;
+  margin-top: 2px;
+  font-family: 'JetBrains Mono', monospace;
+}
+
+.gh-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.gh-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+
+@media (max-width: 720px) {
+  .gh-grid-2,
+  .gh-grid-3 {
+    grid-template-columns: 1fr;
+  }
+}
+
+.gh-opt-tag {
+  font-weight: 500;
+  color: #94a3b8;
+  font-size: 0.8em;
+}
+
+.gh-check-wrap {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+}
+
+.gh-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.86rem;
+  color: #1e293b;
+  margin: 0 !important;
+}
+
+.gh-import-tabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.gh-imp-tab {
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #475569;
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.gh-imp-tab.is-on {
+  border-color: #1d4ed8;
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.gh-imp-pane {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  margin-bottom: 12px;
+}
+
+.gh-imp-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.gh-imp-row .input-control {
+  flex: 1 1 240px;
+}
+
+.gh-muted {
+  margin: 0;
+  font-size: 0.83rem;
+  color: #64748b;
+}
+
+.gh-q-empty {
+  padding: 14px;
+  text-align: center;
+  font-size: 0.84rem;
+  color: #64748b;
+  border: 1px dashed #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.gh-q-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.gh-q-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.gh-pill {
+  padding: 4px 9px;
+  border-radius: 6px;
+  background: #f1f5f9;
+  color: #334155;
+  font-size: 0.78rem;
+}
+
+.gh-pill.is-accent {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.gh-warn-box {
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
+  font-size: 0.82rem;
+  margin-bottom: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.gh-q-list {
+  max-height: 360px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.gh-q-item {
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.gh-q-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  font-size: 0.82rem;
+}
+
+.gh-q-idx {
+  width: 24px;
+  font-family: 'JetBrains Mono', monospace;
+  font-weight: 700;
+  color: #64748b;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.gh-q-type {
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.gh-q-type.is-mcq {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.gh-q-type.is-true_false {
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.gh-q-type.is-short_answer {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.gh-q-text {
+  flex: 1;
+  min-width: 0;
+  color: #1e293b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gh-q-tags {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.gh-tag-ok {
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+.gh-del-q {
+  color: #dc2626 !important;
+}
+
+.gh-q-editor {
+  padding: 10px 12px 12px;
+  border-top: 1px solid #e2e8f0;
+  background: #f8fafc;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.gh-code-area {
+  font-family: 'JetBrains Mono', monospace !important;
+  font-size: 0.78rem !important;
+}
+
+/* Fullscreen Game Player Overlay */
+.gh-player-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9500;
+  display: flex;
+  flex-direction: column;
+  background: #0f172a;
+}
+
+.gh-player-bar {
+  height: 48px;
+  padding: 0 14px;
+  background: #0f172a;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.gh-player-back,
+.gh-player-ext {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: #f8fafc;
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 140ms ease;
+}
+
+.gh-player-back:hover,
+.gh-player-ext:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.gh-player-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.gh-player-meta strong {
+  color: #f8fafc;
+  font-size: 0.88rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gh-player-meta span {
+  color: #94a3b8;
+  font-size: 0.78rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gh-player-frame {
+  flex: 1;
+  width: 100%;
+  border: none;
+  display: block;
+  background: #0f172a;
+}
+
+/* Publish Mode Controls & Schedule Strip */
+.gh-pub-box {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid #e2e8f0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.gh-pub-lbl {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #334155;
+}
+
+.gh-pub-modes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .gh-pub-modes {
+    grid-template-columns: 1fr;
+  }
+}
+
+.gh-pub-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 9px 11px;
+  border-radius: 9px;
+  border: 1.5px solid #e2e8f0;
+  background: #ffffff;
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.gh-pub-btn:hover {
+  border-color: #94a3b8;
+}
+
+.gh-pub-btn.is-on {
+  border-color: #1d4ed8;
+  background: #eff6ff;
+}
+
+.gh-pub-btn strong {
+  font-size: 0.82rem;
+  color: #0f172a;
+}
+
+.gh-pub-btn.is-on strong {
+  color: #1d4ed8;
+}
+
+.gh-pub-btn span {
+  font-size: 0.72rem;
+  color: #64748b;
+  line-height: 1.3;
+}
+
+.gh-pub-schedule {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+}
+
+.gh-pub-note {
+  margin: 0;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  font-size: 0.8rem;
+  color: #475569;
+  line-height: 1.45;
+}
+
+.gh-card-sched {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: #1e40af;
+  background: #eff6ff;
+  border: 1px solid #dbeafe;
+  padding: 4px 8px;
+  border-radius: 6px;
+  align-self: flex-start;
+  margin-top: 2px;
+}
+
+.gh-status-pill.is-warn {
+  background: #fffbeb;
+  color: #b45309;
+  border-color: #fde68a;
+}
+
+/* Kho game — Pass Rate threshold picker */
+.gh-pass-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.gh-pass-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.gh-pass-pill {
+  padding: 6px 11px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.14s;
+}
+.gh-pass-pill:hover { border-color: #2563eb; color: #1d4ed8; }
+.gh-pass-pill.is-on {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #ffffff;
+}
+.gh-pass-custom {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #334155;
+}
+.gh-pass-custom .input-control {
+  width: 74px;
+  padding: 6px 8px;
+  text-align: center;
+  font-weight: 700;
+}
+
+/* Kho game — Full Question Editor & Class/Grade Visibility Matrix */
+.gh-add-q-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+.gh-qe-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.gh-qe-block > label {
+  font-size: 12px;
+  font-weight: 700;
+  color: #334155;
+}
+.gh-qe-mcq-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+.gh-qe-mcq-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 7px;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+}
+.gh-qe-mcq-row.is-right {
+  border-color: #34d399;
+  background: #ecfdf5;
+}
+.gh-qe-radio {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+  font-size: 12.5px;
+  color: #0f172a;
+}
+.gh-qe-tf-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.gh-qe-tf-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.gh-qe-tf-lbl {
+  width: 22px;
+  font-weight: 700;
+  color: #334155;
+  flex-shrink: 0;
+}
+.gh-qe-tf-sel {
+  width: 96px;
+  flex-shrink: 0;
+}
+
+/* Visibility Chips & Matrix Modal */
+.gh-vis-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.gh-vis-game-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 13px;
+  border-radius: 10px;
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+}
+.gh-vis-game-banner strong { color: #0f172a; font-size: 14px; }
+.gh-vis-game-banner span { color: #475569; font-size: 12.5px; }
+.gh-vis-summary-tag {
+  margin-left: auto;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #dbeafe;
+  color: #1d4ed8 !important;
+  font-weight: 700;
+  font-size: 12px !important;
+}
+.gh-vis-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.gh-vis-sec-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  color: #0f172a;
+}
+.gh-vis-quick {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.gh-vis-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.gh-vis-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 13px;
+  border-radius: 999px;
+  border: 1.5px solid #cbd5e1;
+  background: #ffffff;
+  color: #475569;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.14s;
+}
+.gh-vis-chip:hover { border-color: #2563eb; color: #1d4ed8; }
+.gh-vis-chip .gh-vis-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #cbd5e1;
+}
+.gh-vis-chip.is-on {
+  background: #eff6ff;
+  border-color: #2563eb;
+  color: #1d4ed8;
+}
+.gh-vis-chip.is-on .gh-vis-dot {
+  background: #10b981;
+}
+.gh-vis-cls-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 4px;
+}
+.gh-vis-cls-head {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.gh-mx-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+}
+.gh-mx-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+}
+.gh-mx-lbl {
+  font-size: 11.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #64748b;
+  margin-bottom: 6px;
+}
+.gh-mx-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.gh-mx-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 12px;
+  border-radius: 9px;
+  border: 1.5px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  font-size: 13px;
+  cursor: pointer;
+  transition: all 0.14s;
+}
+.gh-mx-tab span {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #64748b;
+  font-size: 11px;
+  font-weight: 700;
+}
+.gh-mx-tab.is-on {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #ffffff;
+}
+.gh-mx-tab.is-on span {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+.gh-mx-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 13.5px;
+  color: #334155;
+}
+.gh-mx-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.gh-mx-row {
+  width: 100%;
+  text-align: left;
+  font-family: inherit;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 14px;
+  border-radius: 11px;
+  border: 1.5px solid #e2e8f0;
+  background: #ffffff;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, opacity 0.16s ease;
+}
+.gh-mx-row:hover:not(:disabled) {
+  border-color: #94a3b8;
+  background: #f8fafc;
+}
+.gh-mx-row.is-enabled {
+  border-color: #93c5fd;
+  background: #f8fbff;
+}
+.gh-mx-row.is-enabled:hover:not(:disabled) {
+  border-color: #3b82f6;
+  background: #eff6ff;
+}
+.gh-mx-row.is-busy {
+  opacity: 0.65;
+  cursor: wait;
+}
+.gh-mx-dot-badge {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+.gh-mx-dot-badge.is-on {
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+}
+.gh-mx-dot-badge.is-on .gh-online-dot {
+  background: #22c55e;
+  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.25);
+}
+.gh-mx-dot-badge.is-off .gh-online-dot {
+  background: #94a3b8;
+}
+.gh-mx-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.gh-mx-shell {
+  padding: 4px 9px;
+  border-radius: 7px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.gh-mx-titles {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.gh-mx-titles strong { font-size: 13.5px; color: #0f172a; }
+.gh-mx-titles span { font-size: 12px; color: #64748b; }
+.gh-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px 5px 7px;
+  border-radius: 999px;
+  border: 1.5px solid #cbd5e1;
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: all 0.14s;
+}
+.gh-switch-knob {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #94a3b8;
+}
+.gh-switch.is-on {
+  background: #ecfdf5;
+  border-color: #10b981;
+  color: #065f46;
+}
+.gh-switch.is-on .gh-switch-knob {
+  background: #10b981;
+}
+@media (max-width: 720px) {
+  .gh-qe-mcq-grid { grid-template-columns: 1fr; }
+}
+
+/* Kho game — Modern 3-icon card footer & Full-screen Game Editor */
+.gh-card-foot.is-icon-bar {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.gh-icon-act {
+  height: 38px;
+  border-radius: 10px;
+  border: 1.5px solid #e2e8f0;
+  background: #ffffff;
+  color: #334155;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.14s, border-color 0.14s, color 0.14s;
+}
+.gh-icon-act.is-play {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #ffffff;
+}
+.gh-icon-act.is-play:hover {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+}
+.gh-icon-act.is-edit:hover {
+  background: #fffbeb;
+  border-color: #f59e0b;
+  color: #b45309;
+}
+.gh-icon-act.is-vis:hover {
+  background: #eff6ff;
+  border-color: #2563eb;
+  color: #1d4ed8;
+}
+.gh-header-vis-btn {
+  width: 42px;
+  height: 42px;
+  border-radius: 11px;
+  flex-shrink: 0;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+}
+
+/* Admin online/offline status dot on card banner */
+.gh-online-badge {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.62);
+  backdrop-filter: blur(6px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+.gh-online-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  display: block;
+}
+.gh-online-badge.is-on .gh-online-dot {
+  background: #22c55e;
+  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.28);
+}
+.gh-online-badge.is-off .gh-online-dot {
+  background: #94a3b8;
+}
+
+/* Student top-left completion percentage badge & progress strip */
+.gh-pct-badge {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(71, 85, 105, 0.88);
+  backdrop-filter: blur(6px);
+  color: #f8fafc;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+.gh-pct-badge.is-zero {
+  background: rgba(71, 85, 105, 0.88);
+  color: #f8fafc;
+}
+.gh-pct-badge.is-progress {
+  background: rgba(234, 88, 12, 0.94);
+  border-color: rgba(254, 215, 170, 0.45);
+  color: #ffffff;
+}
+.gh-pct-badge.is-done {
+  background: rgba(22, 163, 74, 0.94);
+  border-color: rgba(187, 247, 208, 0.45);
+  color: #ffffff;
+}
+.gh-stu-prog-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 4px;
+  background: rgba(148, 163, 184, 0.38);
+}
+.gh-stu-prog-fill {
+  height: 100%;
+  transition: width 0.3s ease, background 0.25s ease;
+}
+.gh-stu-prog-fill.is-zero {
+  background: #94a3b8;
+}
+.gh-stu-prog-fill.is-progress {
+  background: #f97316;
+}
+.gh-stu-prog-fill.is-done {
+  background: #22c55e;
+}
+
+/* Student action button state colors */
+.gh-stu-btn {
+  border: none;
+  color: #ffffff;
+  font-weight: 700;
+  transition: background 0.16s ease, transform 0.12s ease;
+}
+.gh-stu-btn.is-start {
+  background: #2563eb;
+}
+.gh-stu-btn.is-start:hover:not(:disabled) {
+  background: #1d4ed8;
+}
+.gh-stu-btn.is-resume {
+  background: #ea580c;
+}
+.gh-stu-btn.is-resume:hover:not(:disabled) {
+  background: #c2410c;
+}
+.gh-stu-btn.is-replay {
+  background: #16a34a;
+}
+.gh-stu-btn.is-replay:hover:not(:disabled) {
+  background: #15803d;
+}
+.gh-stu-btn.is-disabled,
+.gh-stu-btn:disabled {
+  background: #94a3b8;
+  cursor: not-allowed;
+}
+
+.gh-editor-page {
+  max-width: 1120px;
+  margin: 0 auto;
+}
+.gh-ed-shell-pill {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  margin-left: 8px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1d4ed8;
+  font-size: 12px;
+  font-weight: 700;
+}
+.gh-src-note {
+  font-size: 12.5px;
+  color: #475569;
+  font-weight: 500;
+}
+.gh-src-note strong {
+  color: #1e293b;
+  font-weight: 700;
+}
+.gh-ed-pass-sec {
+  margin-top: 10px;
+  padding-top: 12px;
+  border-top: 1px solid #e2e8f0;
+}
+.gh-ed-import-card {
+  background: #f8fbff;
+  border-color: #dbeafe;
+}
+.gh-ed-imp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-size: 13.5px;
+  color: #0f172a;
+}
+.gh-ed-imp-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.gh-ed-media-box {
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #f8fafc;
+  border: 1px dashed #cbd5e1;
+}
+.gh-repl-hint {
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: #f0f9ff;
+  border: 1px solid #bae6fd;
+  font-size: 13px;
+  line-height: 1.52;
+  color: #0c4a6e;
+}
+
+
+/* Student Card Footer: Play + Xem lại */
+.gh-card-foot.is-stu-bar {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+.gh-card-foot.is-stu-bar .gh-stu-btn {
+  flex: 1;
+  min-width: 0;
+}
+.gh-stu-rev-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 13px;
+  min-height: 40px;
+  border-radius: 10px;
+  border: 1.5px solid #cbd5e1;
+  background: #ffffff;
+  color: #1e293b;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.gh-stu-rev-btn.is-ready:hover {
+  background: #eff6ff;
+  border-color: #2563eb;
+  color: #1d4ed8;
+}
+.gh-stu-rev-btn.is-locked {
+  background: #f8fafc;
+  border-color: #e2e8f0;
+  color: #94a3b8;
+}
+.gh-stu-rev-btn.is-locked:hover {
+  background: #f1f5f9;
+  color: #64748b;
+}
+
+/* Full-screen Self-Study Question Review (Exam Answer-Key style, no student grading) */
+.gh-review-page {
+  max-width: 1180px;
+  margin: 0 auto;
+}
+.gh-rev-top-acts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.gh-rev-tabs {
+  margin-bottom: 14px;
+}
+.gh-rev-opt {
+  cursor: default !important;
+  pointer-events: none;
+  text-align: left;
+}
+.gh-rev-opt-txt {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.gh-rev-tf-row {
+  background: #ffffff;
+}
+.gh-rev-tf-key {
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+.gh-rev-tf-key.is-true {
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+  color: #047857;
+}
+.gh-rev-tf-key.is-false {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #475569;
+}
+.gh-rev-sa-ans {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  border-radius: 10px;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #065f46;
+  font-size: 0.94rem;
+}
+.gh-rev-sa-ans strong {
+  font-size: 1.05rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+.gh-rev-fig-img {
+  max-width: 100%;
+  max-height: 320px;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  object-fit: contain;
+}
+.gh-rev-fig-svg svg {
+  max-width: 100%;
+  height: auto;
+}
+.gh-rev-sol-txt {
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.gh-rev-locked-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 18px 20px;
+  background: #f8fafc;
+  border: 1.5px dashed #cbd5e1;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+.gh-rev-lock-ico {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: #e2e8f0;
+  color: #475569;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.gh-rev-lock-txt {
+  flex: 1;
+  min-width: 200px;
+}
+.gh-rev-lock-txt strong {
+  display: block;
+  color: #0f172a;
+  font-size: 0.96rem;
+  margin-bottom: 3px;
+}
+.gh-rev-lock-txt p {
+  margin: 0;
+  font-size: 0.85rem;
+  color: #64748b;
+  line-height: 1.5;
+}
+.gh-rev-omr-open {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1d4ed8;
+  font-weight: 700;
+}
+.gh-rev-omr-open:hover {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #ffffff;
+}
+.gh-rev-omr-locked {
+  background: #f1f5f9;
+  border-color: #e2e8f0;
+  color: #94a3b8;
+  cursor: not-allowed;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.gh-review-page .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  max-width: 100%;
+  padding: 4px 0;
+  -webkit-overflow-scrolling: touch;
+}
+.gh-review-page .q-figure img {
+  max-width: 100%;
+  height: auto;
+}
+@media (max-width: 640px) {
+  .gh-card-foot.is-stu-bar {
+    flex-wrap: wrap;
+  }
+  .gh-stu-rev-btn {
+    padding: 0 11px;
+    font-size: 12.5px;
+  }
+  .gh-rev-locked-card {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .gh-rev-locked-card .btn {
+    width: 100%;
+  }
+  .gh-rev-top-acts {
+    width: 100%;
+  }
+  .gh-rev-top-acts .btn {
+    flex: 1;
   }
 }

@@ -891,7 +891,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
           ${renderEditorQuestionOrderControls(idx, list.length, startNum)}
         </div>
         <div class="form-group">
-          <label>Đề bài (Mã LaTeX — hỗ trợ $...$, \\begin{enumerate}, \\heva...)</label>
+          <label>Đề bài</label>
           <textarea class="input-control ed-latex-ta" rows="3" data-field="stemTex">${escapeHtml(q.stemTex)}</textarea>
           ${renderEditorQuestionMediaBar(q, idx)}
         </div>
@@ -914,7 +914,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
             .join('')}
         </div>
         <div class="form-group" style="margin-bottom:0;">
-          <label>Lời giải / Hướng dẫn chấm (Mã LaTeX — tùy chọn)</label>
+          <label>Lời giải / Hướng dẫn chấm</label>
           <textarea class="input-control ed-latex-ta" rows="2" data-field="explanationTex">${escapeHtml(q.explanationTex || '')}</textarea>
         </div>
       </div>
@@ -938,7 +938,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
           ${renderEditorQuestionOrderControls(idx, list.length, startNum)}
         </div>
         <div class="form-group">
-          <label>Đề dẫn (Mã LaTeX — hỗ trợ $...$, \\begin{enumerate}, \\heva...)</label>
+          <label>Đề dẫn</label>
           <textarea class="input-control ed-latex-ta" rows="3" data-field="stemTex">${escapeHtml(q.stemTex)}</textarea>
           ${renderEditorQuestionMediaBar(q, idx)}
         </div>
@@ -959,7 +959,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
             .join('')}
         </div>
         <div class="form-group" style="margin-bottom:0;">
-          <label>Lời giải / Hướng dẫn chấm (Mã LaTeX — tùy chọn)</label>
+          <label>Lời giải / Hướng dẫn chấm</label>
           <textarea class="input-control ed-latex-ta" rows="2" data-field="explanationTex">${escapeHtml(q.explanationTex || '')}</textarea>
         </div>
       </div>
@@ -983,7 +983,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
           ${renderEditorQuestionOrderControls(idx, list.length, startNum)}
         </div>
         <div class="form-group">
-          <label>Đề bài (Mã LaTeX — hỗ trợ $...$, \\begin{enumerate}, \\heva...)</label>
+          <label>Đề bài</label>
           <textarea class="input-control ed-latex-ta" rows="3" data-field="stemTex">${escapeHtml(q.stemTex)}</textarea>
           ${renderEditorQuestionMediaBar(q, idx)}
         </div>
@@ -992,7 +992,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
           <input class="input-control" style="max-width:260px;" maxlength="4" data-field="answer" value="${escapeAttr(q.answer)}" />
         </div>
         <div class="form-group" style="margin-bottom:0;">
-          <label>Lời giải / Hướng dẫn chấm (Mã LaTeX — tùy chọn)</label>
+          <label>Lời giải / Hướng dẫn chấm</label>
           <textarea class="input-control ed-latex-ta" rows="2" data-field="explanationTex">${escapeHtml(q.explanationTex || '')}</textarea>
         </div>
       </div>
@@ -1016,7 +1016,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
           ${renderEditorQuestionOrderControls(idx, list.length, startNum)}
         </div>
         <div class="form-group">
-          <label>Đề bài (Mã LaTeX — giữ nguyên \\begin{enumerate}, \\heva, $...$)</label>
+          <label>Đề bài</label>
           <textarea class="input-control ed-latex-ta" rows="4" data-field="stemTex">${escapeHtml(q.stemTex)}</textarea>
           ${renderEditorQuestionMediaBar(q, idx)}
         </div>
@@ -1025,7 +1025,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
           <input class="input-control ed-latex-inp" data-field="answer" value="${escapeAttr(q.answer || '')}" placeholder="VD: $M(1;2;6)$ hoặc $x = 2$" />
         </div>
         <div class="form-group" style="margin-bottom:0;">
-          <label>Lời giải / Hướng dẫn chấm (Mã LaTeX — tùy chọn)</label>
+          <label>Lời giải / Hướng dẫn chấm</label>
           <textarea class="input-control ed-latex-ta" rows="3" data-field="explanationTex">${escapeHtml(q.explanationTex || '')}</textarea>
         </div>
       </div>
@@ -3120,9 +3120,10 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
     });
   }
 
-  function openSmartImportModal(initialMode = 'latex') {
+  function openSmartImportModal(initialMode = 'latex', options = null) {
     let mode = initialMode; // 'latex' | 'word' | 'pdf'
     let parsedResult = null; // { exam, warnings, sourceFormat }
+    const onApplyExam = typeof options?.onApplyExam === 'function' ? options.onApplyExam : null;
 
     const renderBody = () => `
       <div class="import-mode-tabs">
@@ -3177,10 +3178,15 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
     `;
 
     openModal({
-      title: 'Nạp đề thi vào ngân hàng (LaTeX ex_test / Word / PDF)',
+      title: options?.title || 'Nạp đề thi vào ngân hàng (LaTeX ex_test / Word / PDF)',
       wide: true,
       bodyHtml: renderBody(),
-      footerHtml: `
+      footerHtml: onApplyExam
+        ? `
+        <button class="btn btn-secondary" id="mCloseImp">Đóng</button>
+        <button class="btn btn-primary hidden" id="mSaveParsedExam">${escapeHtml(options?.applyLabel || 'Nạp đè vào game này')}</button>
+      `
+        : `
         <button class="btn btn-secondary" id="mCloseImp">Đóng</button>
         <button class="btn btn-secondary hidden" id="mOpenParsedEditor">Mở trình tinh chỉnh để rà soát</button>
         <button class="btn btn-primary hidden" id="mSaveParsedExam">Lưu ngay vào ngân hàng</button>
@@ -3290,8 +3296,8 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
             </div>
           `;
           previewEl.classList.remove('hidden');
-          btnEditParsed.classList.remove('hidden');
-          btnSaveParsed.classList.remove('hidden');
+          if (btnEditParsed) btnEditParsed.classList.remove('hidden');
+          if (btnSaveParsed) btnSaveParsed.classList.remove('hidden');
           previewEl.querySelector('#impPresentationOnly')?.addEventListener('change', (ev) => {
             const titleEl = previewEl.querySelector('#impExamTitleEdit');
             if (titleEl && titleEl.value.trim()) res.exam.title = titleEl.value.trim();
@@ -3544,7 +3550,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
             : 1;
         };
 
-        btnEditParsed.addEventListener('click', () => {
+        btnEditParsed?.addEventListener('click', () => {
           if (!parsedResult?.exam) return;
           syncImportMeta();
           state.editingExam = { ...parsedResult.exam, part4: parsedResult.exam.part4 || [], id: null };
@@ -3563,10 +3569,56 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
           window.scrollTo({ top: 0, behavior: 'smooth' });
         });
 
-        btnSaveParsed.addEventListener('click', async () => {
+        btnSaveParsed?.addEventListener('click', async () => {
           if (!parsedResult?.exam || btnSaveParsed.disabled) return;
           syncImportMeta();
           const ex = parsedResult.exam;
+          if (onApplyExam) {
+            const totalQ =
+              (ex.part1?.length || 0) +
+              (ex.part2?.length || 0) +
+              (ex.part3?.length || 0);
+            let progWrap = m.querySelector('#impSaveProgressWrap');
+            if (!progWrap) {
+              progWrap = document.createElement('div');
+              progWrap.id = 'impSaveProgressWrap';
+              progWrap.style.marginTop = '12px';
+              previewEl.insertAdjacentElement('afterend', progWrap);
+            }
+            const prog = createSaveProgressBar(progWrap);
+            const closeBtn = m.querySelector('#mCloseImp');
+            const origLabel = btnSaveParsed.textContent;
+            btnSaveParsed.disabled = true;
+            btnSaveParsed.textContent = 'Đang nạp...';
+            if (closeBtn) closeBtn.disabled = true;
+
+            prog.start([
+              { at: 0, text: `Đang chuyển đổi ${totalQ} câu hỏi (Phần I, II, III)...` },
+              { at: 55, text: 'Đang nạp bộ câu hỏi & hình vẽ vào game...' },
+            ]);
+            progWrap.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
+            try {
+              const ok = await onApplyExam(ex, { setStatus, closeModal, prog });
+              if (ok === false) {
+                prog.fail('Không thể nạp đề này vào game.');
+                btnSaveParsed.disabled = false;
+                btnSaveParsed.textContent = origLabel;
+                if (closeBtn) closeBtn.disabled = false;
+                return;
+              }
+              await prog.finish(`✓ Đã nạp thành công ${totalQ} câu hỏi vào game!`);
+              closeModal();
+            } catch (err) {
+              const errMsg = err?.message || 'Nạp đề vào game thất bại. Vui lòng thử lại.';
+              prog.fail(errMsg);
+              setStatus(escapeHtml(errMsg), 'error');
+              btnSaveParsed.disabled = false;
+              btnSaveParsed.textContent = origLabel;
+              if (closeBtn) closeBtn.disabled = false;
+            }
+            return;
+          }
           const totalQ =
             (ex.part1?.length || 0) +
             (ex.part2?.length || 0) +
@@ -3629,6 +3681,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
   return {
     init: refresh,
     getExams: () => state.data.exams || [],
+    openSmartImportModal,
     goHome: () => {
       examRunner.cleanup();
       state.editingExam = null;

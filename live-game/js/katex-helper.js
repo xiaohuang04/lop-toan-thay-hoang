@@ -11,11 +11,17 @@ window.LiveMath = (function () {
       .replace(/'/g, "&#39;");
   }
 
+  const TRUSTED_HTML_RE = /<(?:br\s*\/?|div\s+class=["'](?:q-figure|tex-list|tikz-placeholder)|strong>|em>|u>|table\b|span\s+class=["']tex-list)/i;
+
   function formatRichText(raw) {
     if (raw == null) return "";
+    const str = String(raw);
+    if (TRUSTED_HTML_RE.test(str)) {
+      return str.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    }
     // Preserve math blocks while formatting bold/italic/newlines
     const placeholders = [];
-    let text = String(raw);
+    let text = str;
     text = text.replace(/\$\$[\s\S]+?\$\$|\$(?:\\.|[^$\\])+\$/g, (m) => {
       const idx = placeholders.length;
       placeholders.push(m);
@@ -40,6 +46,15 @@ window.LiveMath = (function () {
           { left: "$", right: "$", display: false },
           { left: "\\(", right: "\\)", display: false },
           { left: "\\[", right: "\\]", display: true },
+          { left: "\\begin{equation}", right: "\\end{equation}", display: true },
+          { left: "\\begin{equation*}", right: "\\end{equation*}", display: true },
+          { left: "\\begin{align}", right: "\\end{align}", display: true },
+          { left: "\\begin{align*}", right: "\\end{align*}", display: true },
+          { left: "\\begin{alignat}", right: "\\end{alignat}", display: true },
+          { left: "\\begin{alignat*}", right: "\\end{alignat*}", display: true },
+          { left: "\\begin{gather}", right: "\\end{gather}", display: true },
+          { left: "\\begin{gather*}", right: "\\end{gather*}", display: true },
+          { left: "\\begin{CD}", right: "\\end{CD}", display: true },
         ],
         throwOnError: false,
         strict: "ignore",

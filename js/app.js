@@ -1,16 +1,17 @@
-import { api, setToken } from './api.js?v=20261205a';
+import { api, setToken } from './api.js?v=20261206ac';
 import { createExamRunner } from './exam-runner.js?v=20261204i';
-import { createTeacherController } from './teacher-ui.js?v=20261205a';
+import { createTeacherController } from './teacher-ui.js?v=20261206ac';
 import { createStudentController } from './student-ui.js?v=20261205a';
 import {
   registerPwaServiceWorker,
   createStudentNotificationBell,
 } from './notifications-client.js?v=20261205a';
 import { createHtmlLabController } from './html-lab.js?v=20261127u';
+import { createGameHubController } from './game-hub.js?v=20261206ac';
 import { createTeachingLogController } from './teaching-log.js?v=20261125h';
 import { createGradebookController } from './gradebook.js?v=20261127u';
 import { createLectureSlidesController } from './lecture-slides.js?v=20261201b';
-import { createMathReviewController } from './math-review.js?v=20261201b';
+import { createMathReviewController } from './math-review.js?v=20261206ac';
 import { escapeHtml, escapeAttr, formatDateOnlyVN, parseVnDateOnlyToIso } from './exam-engine.js?v=20261127p';
 import { mountAnimatedDropzone } from './ux-dropzone.js?v=20261124z2';
 import { mountAvatarCropper } from './avatar-cropper.js?v=20261124z2';
@@ -201,6 +202,15 @@ function renderMath(container, onDone) {
           { left: '$', right: '$', display: false },
           { left: '\\(', right: '\\)', display: false },
           { left: '\\[', right: '\\]', display: true },
+          { left: '\\begin{equation}', right: '\\end{equation}', display: true },
+          { left: '\\begin{equation*}', right: '\\end{equation*}', display: true },
+          { left: '\\begin{align}', right: '\\end{align}', display: true },
+          { left: '\\begin{align*}', right: '\\end{align*}', display: true },
+          { left: '\\begin{alignat}', right: '\\end{alignat}', display: true },
+          { left: '\\begin{alignat*}', right: '\\end{alignat*}', display: true },
+          { left: '\\begin{gather}', right: '\\end{gather}', display: true },
+          { left: '\\begin{gather*}', right: '\\end{gather*}', display: true },
+          { left: '\\begin{CD}', right: '\\end{CD}', display: true },
         ],
         throwOnError: false,
       });
@@ -314,6 +324,9 @@ function parseRouteFromLocation() {
   if (raw === '/game-tuong-tac' || raw.startsWith('/game-tuong-tac/')) {
     return { tab: 'live-game', grade: null, manage: false };
   }
+  if (raw === '/kho-game' || raw.startsWith('/kho-game/')) {
+    return { tab: 'game-hub', grade: null, manage: false };
+  }
   if (raw === '/mo-hinh' || raw.startsWith('/mo-hinh/')) {
     const rest = raw.slice('/mo-hinh'.length).replace(/^\/+/, '');
     const gradeMatch = rest.match(/^toan-(10|11|12)$/);
@@ -386,10 +399,25 @@ const mathReviewCtrl = createMathReviewController({
   },
 });
 
+const gameHubCtrl = createGameHubController({
+  rootEl: document.getElementById('gameHubRoot'),
+  uiHelpers,
+  api,
+  getUser: () => currentUser,
+  getTeacherExams: () => teacherCtrl.getExams?.() || [],
+  openImportExamModal: (opts) => teacherCtrl.openSmartImportModal?.('latex', opts),
+  onRouteChange: (subPath, opts) => {
+    if (panels['game-hub']?.classList.contains('active')) {
+      syncBrowserUrl(subPath, opts);
+    }
+  },
+});
+
 // Top-level Navigation + Clean History API URL Routing
 const tabButtons = document.querySelectorAll('.main-tab');
 const tabBtnExam = document.getElementById('tabBtnExam');
 const tabBtnLab = document.getElementById('tabBtnLab');
+const tabBtnGameHub = document.getElementById('tabBtnGameHub');
 const tabBtnReview = document.getElementById('tabBtnReview');
 const tabBtnSlides = document.getElementById('tabBtnSlides');
 const tabBtnTeachingLog = document.getElementById('tabBtnTeachingLog');
@@ -401,6 +429,7 @@ const btnGuestOpenReview = document.getElementById('btnGuestOpenReview');
 const panels = {
   exam: document.getElementById('panel-exam'),
   lab: document.getElementById('panel-lab'),
+  'game-hub': document.getElementById('panel-game-hub'),
   review: document.getElementById('panel-review'),
   slides: document.getElementById('panel-slides'),
   'teaching-log': document.getElementById('panel-teaching-log'),
@@ -442,6 +471,8 @@ function updateDocumentTitle(tabName) {
     document.title = 'Sổ điểm — Lớp toán thầy Hoàng';
   } else if (tabName === 'teaching-log') {
     document.title = 'Sổ báo giảng — Lớp toán thầy Hoàng';
+  } else if (tabName === 'game-hub') {
+    document.title = 'Kho game ôn tập — Lớp toán thầy Hoàng';
   } else if (tabName === 'review') {
     document.title = 'Ôn tập kiến thức Toán THPT — Lớp toán thầy Hoàng';
   } else if (tabName === 'lab') {
@@ -521,6 +552,11 @@ function switchTab(tabName, { updateUrl = true, replaceUrl = false, routeOpts = 
       syncBrowserUrl(targetUrl, { replace: replaceUrl });
     }
     teachingLogCtrl.init(routeOpts);
+  } else if (tabName === 'game-hub') {
+    if (updateUrl) {
+      syncBrowserUrl('/kho-game', { replace: replaceUrl });
+    }
+    gameHubCtrl.init(routeOpts);
   } else if (tabName === 'review') {
     if (updateUrl) {
       const targetUrl = routeOpts?.subRoute ? `/on-tap/${routeOpts.subRoute}` : '/on-tap';
@@ -748,6 +784,7 @@ function updateUserHeader() {
   btnGuestGoLogin?.classList.add('hidden');
   tabBtnExam?.classList.remove('hidden');
   tabBtnReview?.classList.remove('hidden');
+  tabBtnGameHub?.classList.remove('hidden');
   if (tabBtnLab) {
     tabBtnLab.classList.toggle('hidden', !isAdmin && modelsVisibilityMode === 'admin_only');
   }
@@ -762,6 +799,16 @@ function updateUserHeader() {
   }
   if (tabBtnLiveGame) {
     tabBtnLiveGame.classList.toggle('hidden', !isAdmin);
+  }
+  // Role-based positioning for Kho game tab:
+  // - Admin: right after "Mô hình tương tác" (before "Ôn tập")
+  // - Student: at the very end of the top navigation bar
+  if (mainTabsNav && tabBtnGameHub) {
+    if (isAdmin && tabBtnReview) {
+      mainTabsNav.insertBefore(tabBtnGameHub, tabBtnReview);
+    } else {
+      mainTabsNav.appendChild(tabBtnGameHub);
+    }
   }
   const mainTabsEl = document.querySelector('.main-tabs');
   if (mainTabsEl) {
@@ -1655,6 +1702,7 @@ function enterGuestReviewMode(routeOpts = null, { updateUrl = true } = {}) {
   btnGuestGoLogin?.classList.remove('hidden');
   tabBtnExam?.classList.add('hidden');
   tabBtnLab?.classList.add('hidden');
+  tabBtnGameHub?.classList.add('hidden');
   tabBtnSlides?.classList.add('hidden');
   tabBtnTeachingLog?.classList.add('hidden');
   tabBtnGradebook?.classList.add('hidden');
@@ -1701,6 +1749,9 @@ async function enterApp(user) {
     activeRoleCtrl.init();
   } else if (initialRoute.tab === 'slides' && user.role === 'admin') {
     switchTab('slides', { updateUrl: true, replaceUrl: true, routeOpts: initialRoute });
+    activeRoleCtrl.init();
+  } else if (initialRoute.tab === 'game-hub') {
+    switchTab('game-hub', { updateUrl: true, replaceUrl: true, routeOpts: initialRoute });
     activeRoleCtrl.init();
   } else if (initialRoute.tab === 'review') {
     switchTab('review', { updateUrl: true, replaceUrl: true, routeOpts: initialRoute });

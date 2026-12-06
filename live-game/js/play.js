@@ -9,7 +9,17 @@
   "use strict";
 
   const { escapeHtml, formatRichText, renderMathIn, getTypeMeta } = window.LiveMath;
-  const { icon, wireSvg, avatarBadge, AVATAR_PALETTES, GAME_MODES } = window.LiveIcons;
+  const {
+    icon,
+    wireSvg,
+    monopolyPawnSvg,
+    mysticVaultBackdropSvg,
+    renderMysticCardHtml,
+    treasureChest3dHtml,
+    avatarBadge,
+    AVATAR_PALETTES,
+    GAME_MODES,
+  } = window.LiveIcons;
 
   const root = document.getElementById("playRoot");
   const studentModalRoot = document.getElementById("studentModalRoot");
@@ -56,6 +66,12 @@
     peekSecretRole: false,
     sabotageArmed: false,
     selectedWire: null,
+    pushPanelOpen: false,
+    pushTargetId: null,
+    pushToChoice: null,
+    pushSearch: "",
+    lastPushedAlertAt: 0,
+    openingChestIdx: null,
     // Mobile Fullscreen Focus Lock state
     focusGuardActive: false,
     wasFullscreen: false,
@@ -64,11 +80,33 @@
     kickedForLeaving: false,
   };
 
+  function syncStudentTheme(r) {
+    const isTc = Boolean(r && r.gameMode === "treasure_chest" && r.phase !== "closed");
+    document.body.classList.toggle("student-in-treasure", isTc);
+    let bg = document.getElementById("tcStudentBackdrop");
+    if (!isTc) {
+      if (bg) bg.remove();
+      return;
+    }
+    if (!bg) {
+      bg = document.createElement("div");
+      bg.id = "tcStudentBackdrop";
+      bg.className = "tc-world-backdrop";
+      bg.innerHTML = mysticVaultBackdropSvg() + '<div class="tc-world-blur-veil"></div>';
+      document.body.prepend(bg);
+    }
+    bg.classList.toggle("is-blurred", r.phase === "answering");
+  }
+
   function isActivePlayPhase(phase) {
     return [
       "lobby",
       "answering",
+      "chest_pick",
       "bridge_debate",
+      "bridge_locked",
+      "bridge_inspecting",
+      "bridge_rescue",
       "review",
       "impostor_vote",
       "impostor_vote_result",
@@ -362,7 +400,7 @@
     state.pollTimer = setInterval(fetchLatestPlayerState, 3000);
 
     state.tickTimer = setInterval(() => {
-      if (!state.room || !["answering", "bridge_debate", "impostor_vote"].includes(state.room.phase) || state.localRemaining === null) return;
+      if (!state.room || !["answering", "bridge_debate", "impostor_vote", "chest_pick"].includes(state.room.phase) || state.localRemaining === null) return;
       state.localRemaining = Math.max(0, +(state.localRemaining - 0.5).toFixed(1));
       const el = document.getElementById("studentTimerPill");
       if (el) {
@@ -382,6 +420,11 @@
     state.activeBlankIdx = 0;
     state.sabotageArmed = false;
     state.selectedWire = null;
+    state.pushPanelOpen = false;
+    state.pushTargetId = null;
+    state.pushToChoice = null;
+    state.pushSearch = "";
+    state.openingChestIdx = null;
 
     if (q.type === "bomb_module") state.draft = { wireIndex: null };
     else if (q.type === "mcq") state.draft = { choice: null };
@@ -422,6 +465,16 @@
 
     if (next.question) initDraftForQuestion(next.question);
 
+    // Vibrate & instant toast when pushed by a classmate in Glass Bridge Pha 2!
+    if (next.gameMode === "glass_bridge" && next.modeData && next.modeData.pushedNotice) {
+      const pn = next.modeData.pushedNotice;
+      if (pn.at && pn.at > state.lastPushedAlertAt) {
+        state.lastPushedAlertAt = pn.at;
+        try { navigator.vibrate?.([140, 60, 140]); } catch (_) {}
+        toast(`Cảnh báo: ${pn.fromName} vừa đẩy em sang ô kính ${String.fromCharCode(65 + Number(pn.toChoice))}!`, "error");
+      }
+    }
+
     const nextQId = next.question ? next.question.id : null;
     const nextSub = Boolean(next.mySubmission);
     const nextSubPayload = next.mySubmission ? JSON.stringify(next.mySubmission.payload || {}) : "";
@@ -449,6 +502,7 @@
   // SCREEN 1: JOIN ROOM
   // =========================================================================
   function renderJoinScreen() {
+    syncStudentTheme(null);
     root.innerHTML = `
       <section class="student-join-card">
         <div style="text-align:center; margin-bottom:18px;">
@@ -555,6 +609,7 @@
   // =========================================================================
   function renderRoomView() {
     const r = state.room;
+    syncStudentTheme(r);
     if (!r) return;
 
     // Instant notification when teacher exits/closes the room!
@@ -607,8 +662,9 @@
           </div>
         </div>
         <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
+          ${r.gameMode === "treasure_chest" && r.modeData && r.modeData.myShields > 0 ? `<span class="badge badge-blue" title="Khiên Huyền Bí bảo vệ">${icon("shield", 13)} ${r.modeData.myShields}</span>` : ""}
           ${r.scoringEnabled ? `<span class="badge badge-blue" style="font-family:var(--font-mono);">${fmtScore(r.me.score)} đ</span>` : ""}
-          ${["answering", "bridge_debate", "impostor_vote"].includes(r.phase) && state.localRemaining !== null ? `<span class="badge ${Math.ceil(state.localRemaining) <= 5 ? "badge-rose" : "badge-blue"}" id="studentTimerPill">${icon("clock", 13)} ${Math.ceil(state.localRemaining)}s</span>` : ""}
+          ${["answering", "bridge_debate", "impostor_vote", "chest_pick"].includes(r.phase) && state.localRemaining !== null ? `<span class="badge ${Math.ceil(state.localRemaining) <= 5 ? "badge-rose" : "badge-blue"}" id="studentTimerPill">${icon("clock", 13)} ${Math.ceil(state.localRemaining)}s</span>` : ""}
           ${isActivePlayPhase(r.phase) ? `<button type="button" class="icon-btn" id="btnHudLeave" title="Thoát phòng chơi" aria-label="Thoát phòng">${icon("logout", 17)}</button>` : ""}
         </div>
       </header>
@@ -663,6 +719,12 @@
       bodyHtml = renderStudentLeaderboard(r);
     } else if (r.gameMode === "math_impostor" && (r.phase === "impostor_vote" || r.phase === "impostor_vote_result")) {
       bodyHtml = renderStudentImpostorMeeting(r);
+    } else if (r.gameMode === "glass_bridge" && r.phase === "bridge_rescue") {
+      bodyHtml = renderStudentBridgeRescue(r);
+    } else if (r.gameMode === "glass_bridge" && r.question && (r.phase === "bridge_locked" || r.phase === "bridge_inspecting")) {
+      bodyHtml = renderStudentBridgeLockedOrInspecting(r, r.question);
+    } else if (r.gameMode === "treasure_chest" && r.phase === "chest_pick") {
+      bodyHtml = renderStudentTreasureChestPick(r);
     } else if (r.gameMode === "bomb_defusal" && r.question) {
       bodyHtml = renderStudentBombMode(r, r.question);
     } else if (r.gameMode === "glass_bridge" && r.question && r.phase === "bridge_debate") {
@@ -672,7 +734,12 @@
       const meta = getTypeMeta(q.type);
       const hasSubmitted = Boolean(r.mySubmission && r.mySubmission.submitted);
       const canAnswer = r.phase === "answering" && (!hasSubmitted || (r.allowChangeAnswer && state.editingAfterSubmit));
-      const secretHeaderHtml = r.gameMode === "math_impostor" ? renderImpostorSecretHeader(r) : "";
+      const secretHeaderHtml =
+        r.gameMode === "math_impostor"
+          ? renderImpostorSecretHeader(r)
+          : r.gameMode === "glass_bridge"
+            ? renderBridgeSurvivalHeader(r)
+            : "";
 
       bodyHtml = `
         ${secretHeaderHtml}
@@ -1092,28 +1159,201 @@
     `;
   }
 
+  function renderBridgeSurvivalHeader(r) {
+    const md = r.modeData || {};
+    if (md.isFallen) {
+      return `
+        <div class="gb-student-status-bar is-fallen">
+          <div style="font-weight:800; font-size:0.86rem; display:flex; align-items:center; gap:6px;">
+            ${icon("xCircle", 16)} ĐÃ RƠI KHỎI CẦU (Không xếp hạng chính)
+          </div>
+          <div style="font-size:0.78rem; margin-top:3px; opacity:0.92;">
+            Em vẫn tiếp tục giải các câu hỏi tiếp theo và chờ cơ hội từ <strong>Vòng Quay Hồi Sinh Ngẫu Nhiên</strong>!
+          </div>
+        </div>
+      `;
+    }
+    return `
+      <div class="gb-student-status-bar is-alive">
+        <span style="font-weight:800; font-size:0.84rem; display:inline-flex; align-items:center; gap:6px;">
+          ${icon("shieldCheck", 15)} Đang sinh tồn trên cầu
+        </span>
+        <span class="badge ${md.pushesLeft > 0 ? "badge-amber" : "badge-slate"}">
+          ${icon("pushHand", 13)} Lượt Đẩy: ${md.pushesLeft ?? 0}/1
+        </span>
+      </div>
+    `;
+  }
+
+  function renderStudentBridgeRescue(r) {
+    const md = r.modeData || {};
+    const lr = md.lastRescue;
+    const iWon = Boolean(lr && lr.winners && lr.winners.some((w) => w.id === r.me.id));
+
+    if (iWon) {
+      return `
+        <section class="student-q-card" style="text-align:center; padding:28px 18px; border-color:var(--success); background:var(--success-soft);">
+          <div class="icon-emblem" style="background:#fff; color:var(--success); border-color:var(--success-border);">${icon("shieldCheck", 30)}</div>
+          <span class="badge badge-success" style="margin-bottom:8px;">HỒI SINH THÀNH CÔNG</span>
+          <h2 style="margin:4px 0 8px; color:var(--success);">Chúc mừng ${escapeHtml(r.me.name)}!</h2>
+          <p style="margin:0; color:var(--text-secondary); font-size:0.92rem;">
+            Vòng Quay Ngẫu Nhiên đã gọi tên em! Em chính thức quay lại Cầu Kính và tiếp tục tranh hạng trên BXH chính!
+          </p>
+        </section>
+      `;
+    }
+
+    const winnersLine =
+      lr && lr.winners && lr.winners.length
+        ? `
+          <div style="margin-top:14px; padding:12px; border-radius:12px; background:var(--success-soft); border:1px solid var(--success-border);">
+            <div style="font-size:0.8rem; font-weight:800; color:var(--success); margin-bottom:6px;">Bạn vừa được hồi sinh:</div>
+            <div style="display:flex; justify-content:center; gap:6px; flex-wrap:wrap;">
+              ${lr.winners.map((w) => `<span class="badge badge-success">${escapeHtml(w.name)}</span>`).join("")}
+            </div>
+          </div>
+        `
+        : "";
+
+    return `
+      <section class="student-q-card" style="text-align:center; padding:28px 18px;">
+        <div class="icon-emblem" style="background:var(--warning-soft); color:#b45309; border-color:var(--warning-border);">${icon("rescueWheel", 30)}</div>
+        <span class="badge badge-amber" style="margin-bottom:8px;">VÒNG QUAY HỒI SINH NGẪU NHIÊN</span>
+        <h2 style="margin:4px 0 8px; font-size:1.25rem;">
+          ${md.isFallen ? "Hãy hướng mắt lên màn hình chính!" : "Em đang đứng an toàn trên cầu!"}
+        </h2>
+        <p style="margin:0; color:var(--text-secondary); font-size:0.9rem;">
+          ${md.isFallen
+            ? "Tên của em đang nằm trong Vòng Quay Hồi Sinh. Chúc em may mắn trở lại đường đua!"
+            : "Giáo viên đang quay ngẫu nhiên để hồi sinh các bạn dưới vực. Chờ nhịp cầu tiếp theo nhé!"}
+        </p>
+        ${winnersLine}
+      </section>
+    `;
+  }
+
+  function renderStudentBridgeLockedOrInspecting(r, q) {
+    const myChoice =
+      r.mySubmission && r.mySubmission.payload && r.mySubmission.payload.choice !== undefined
+        ? Number(r.mySubmission.payload.choice)
+        : null;
+    const isInspecting = r.phase === "bridge_inspecting";
+    return `
+      ${renderBridgeSurvivalHeader(r)}
+      <section class="student-q-card" style="text-align:center; padding:26px 18px;">
+        <div style="margin-bottom:10px; display:flex; justify-content:center;">
+          ${monopolyPawnSvg(r.me.name, r.me.avatar, 44)}
+        </div>
+        <span class="badge ${isInspecting ? "badge-rose" : "badge-amber"}" style="margin-bottom:8px;">
+          ${icon(isInspecting ? "hammer" : "lock", 14)} ${isInspecting ? "BÚA ĐANG ĐẬP KIỂM TRA KÍNH!" : "ĐÃ DỪNG ĐỔI ĐÁP ÁN"}
+        </span>
+        <h2 style="margin:4px 0 8px; font-size:1.2rem;">
+          ${myChoice !== null ? `Quân cờ của em đang đứng ở vách kính ${String.fromCharCode(65 + myChoice)}` : "Em chưa kịp bước lên vách kính nào"}
+        </h2>
+        <p style="margin:0; color:var(--text-secondary); font-size:0.9rem;">
+          ${isInspecting
+            ? "Hãy nhìn ngay lên màn chiếu! Búa thép đang rê và đập thử từng vách kính một..."
+            : "Vị trí toàn bộ quân cờ trên cầu đã khóa lại. Chờ giáo viên bấm nút Kiểm tra!"}
+        </p>
+      </section>
+    `;
+  }
+
   function renderStudentBridgeDebate(r, q) {
     const md = r.modeData || {};
-    const counts = md.panelCounts || [0, 0, 0, 0];
     const myChoice =
       r.mySubmission && r.mySubmission.payload && r.mySubmission.payload.choice !== undefined
         ? Number(r.mySubmission.payload.choice)
         : null;
     const opts = (q.data && q.data.options) || [];
 
-    return `
-      <div class="bridge-debate-alert">
-        <div style="font-weight:800; font-size:0.95rem; display:flex; align-items:center; gap:7px;">
-          ${icon("debate", 18)} PHA TRANH LUẬN — CHẠM ĐỂ NHẢY ĐỔI Ô KÍNH!
+    const pushedAlertHtml = md.pushedNotice
+      ? `
+        <div class="gb-pushed-alert-banner">
+          <div style="font-weight:800; font-size:0.92rem; display:flex; align-items:center; gap:6px;">
+            ${icon("pushHand", 17)} CẢNH BÁO: ${escapeHtml(md.pushedNotice.fromName)} VỪA ĐẨY EM SANG Ô ${String.fromCharCode(65 + Number(md.pushedNotice.toChoice))}!
+          </div>
+          <div style="font-size:0.8rem; margin-top:3px;">Hãy kiểm tra lại ô em đang đứng và chạm ô khác bên dưới để nhảy lại ngay trước khi dừng đổi!</div>
         </div>
-        <div style="font-size:0.82rem; margin-top:3px; opacity:0.92;">
-          Đứng trên kính cường lực sẽ sống sót, kính thường sẽ vỡ sập! Em có thể nhảy sang ô kính khác ngay lập tức trước khi hết giờ.
+      `
+      : "";
+
+    // 1-Time Sideways Push Friend Card
+    let pushSectionHtml = "";
+    if (!md.isFallen && md.pushesLeft > 0) {
+      const targets = md.aliveTargets || [];
+      const qTerm = String(state.pushSearch || "").trim().toLowerCase();
+      const filteredTargets = qTerm
+        ? targets.filter((t) => String(t.name || "").toLowerCase().includes(qTerm))
+        : targets;
+      const pickedTarget = targets.find((t) => t.id === state.pushTargetId);
+
+      pushSectionHtml = `
+        <section class="student-push-card">
+          <button type="button" class="btn ${state.pushPanelOpen ? "btn-danger" : "btn-warning"} btn-sm" style="width:100%; justify-content:space-between;" data-toggle-push-panel="1">
+            <span style="display:inline-flex; align-items:center; gap:7px;">${icon("pushHand", 16)} Đẩy bạn sang vách bên cạnh (1 lượt cả trận)</span>
+            <span>${state.pushPanelOpen ? "Đóng" : "Mở"}</span>
+          </button>
+          ${state.pushPanelOpen ? `
+            <div style="margin-top:12px;">
+              <div style="font-size:0.78rem; font-weight:700; color:var(--text-secondary); margin-bottom:6px;">Bước 1: Chọn bạn muốn đẩy trên cầu:</div>
+              <input id="inpPushSearch" class="input" style="padding:7px 10px; font-size:0.86rem; margin-bottom:8px;" value="${escapeHtml(state.pushSearch || "")}" placeholder="Tìm nhanh tên bạn..." />
+              <div class="push-target-list">
+                ${filteredTargets.length
+                  ? filteredTargets
+                      .map(
+                        (t) => `
+                          <button type="button" class="push-target-chip ${state.pushTargetId === t.id ? "selected" : ""}" data-push-target="${escapeHtml(t.id)}">
+                            ${avatarBadge(t.name, t.avatar, 22)}
+                            <span>${escapeHtml(t.name)}</span>
+                          </button>
+                        `
+                      )
+                      .join("")
+                  : '<span style="font-size:0.8rem; color:var(--text-muted);">Không tìm thấy bạn nào.</span>'}
+              </div>
+
+              <div style="font-size:0.78rem; font-weight:700; color:var(--text-secondary); margin:10px 0 6px;">Bước 2: Bấm đẩy văng quân cờ của bạn sang vách kế bên:</div>
+              <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+                <button type="button" class="btn btn-danger" data-push-dir="left" ${!pickedTarget ? "disabled" : ""}>
+                  ← Đẩy sang TRÁI
+                </button>
+                <button type="button" class="btn btn-danger" data-push-dir="right" ${!pickedTarget ? "disabled" : ""}>
+                  Đẩy sang PHẢI →
+                </button>
+              </div>
+            </div>
+          ` : ""}
+        </section>
+      `;
+    } else if (md.pushedByMe) {
+      pushSectionHtml = `
+        <div class="student-push-used-note">
+          ${icon("pushHand", 15)} Em đã dùng lượt Đẩy duy nhất trong trận — vừa đẩy <strong>${escapeHtml(md.pushedByMe.toName)}</strong> sang vách <strong>${String.fromCharCode(65 + Number(md.pushedByMe.toChoice))}</strong>!
+        </div>
+      `;
+    } else if (!md.isFallen && md.pushesLeft === 0) {
+      pushSectionHtml = `
+        <div class="student-push-used-note">
+          ${icon("pushHand", 15)} Em đã dùng hết lượt Đẩy bạn (0/1) trong trận này.
+        </div>
+      `;
+    }
+
+    return `
+      ${renderBridgeSurvivalHeader(r)}
+      ${pushedAlertHtml}
+
+      <div class="bridge-debate-alert">
+        <div style="font-weight:800; font-size:0.93rem; display:flex; align-items:center; gap:7px;">
+          ${icon("debate", 18)} ĐỔI VÁCH KÍNH &amp; ĐẨY BẠN SANG BÊN CẠNH!
+        </div>
+        <div style="font-size:0.81rem; margin-top:3px; opacity:0.92;">
+          Nhìn lên cầu kính trên màn hình lớn! Em có thể chạm vách kính bên dưới để nhảy sang hoặc đẩy 1 bạn sang bên cạnh.
         </div>
       </div>
 
-      <section class="student-q-card" style="margin-bottom:12px;">
-        <div class="student-prompt" style="margin-top:0;">${formatRichText(q.prompt)}</div>
-      </section>
+      ${pushSectionHtml}
 
       <div class="student-bridge-grid">
         ${opts
@@ -1123,19 +1363,96 @@
               <button type="button" class="student-bridge-tile ${standing ? "standing" : ""}" data-bridge-jump="${i}">
                 <div style="display:flex; align-items:center; justify-content:space-between; width:100%; margin-bottom:6px;">
                   <span class="opt-letter-badge" style="background:${OPT_COLORS[i % OPT_COLORS.length]};">${String.fromCharCode(65 + i)}</span>
-                  <span class="badge ${standing ? "badge-success" : "badge-blue"}">${counts[i] || 0} bạn đang đứng</span>
+                  <span class="badge ${standing ? "badge-success" : "badge-slate"}">${standing ? "Quân cờ của em" : `Vách kính ${String.fromCharCode(65 + i)}`}</span>
                 </div>
                 <div style="font-weight:700; font-size:0.96rem; text-align:left; width:100%; margin-bottom:8px;">
                   ${formatRichText(opt)}
                 </div>
                 <div style="font-size:0.78rem; font-weight:800; color:${standing ? "var(--success)" : "var(--primary)"}; display:flex; align-items:center; gap:5px;">
-                  ${standing ? `${icon("checkCircle", 14)} Em đang đứng tại tấm kính này` : `${icon("glassBridge", 14)} Chạm để nhảy sang kính ${String.fromCharCode(65 + i)}`}
+                  ${standing ? `${icon("checkCircle", 14)} Em đang đứng tại vách kính này` : `${icon("glassBridge", 14)} Chạm để nhảy sang vách ${String.fromCharCode(65 + i)}`}
                 </div>
               </button>
             `;
           })
           .join("")}
       </div>
+    `;
+  }
+
+  function renderStudentTreasureChestPick(r) {
+    const md = r.modeData || {};
+    const variants = ["gold", "violet", "emerald"];
+    const myOp = md.myOpening;
+
+    if (!md.eligibleForChest) {
+      return `
+        <section class="tc-student-vault-card" style="text-align:center; padding:28px 18px;">
+          <div class="icon-emblem" style="background:rgba(225,29,72,0.18); color:#fda4af; border-color:rgba(251,113,133,0.4);">${icon("lock", 28)}</div>
+          <span class="tc-badge-gold" style="margin-bottom:8px;">CHƯA MỞ ĐƯỢC RƯƠNG CÂU NÀY</span>
+          <h2 style="margin:6px 0 8px; color:#fff; font-size:1.22rem;">Câu trả lời chưa chính xác!</h2>
+          <p style="margin:0; color:#cbd5e1; font-size:0.9rem;">
+            Các bạn trả lời đúng đang chạm mở 3 Rương Kho Báu 3D. Hãy hướng lên màn chiếu chờ <strong>Bảng Tin Lật Kèo</strong> và <strong>Lời giải</strong> nhé!
+          </p>
+        </section>
+      `;
+    }
+
+    if (myOp) {
+      const pickedIdx = Number(myOp.chestIndex || 0);
+      const pickedVar = variants[pickedIdx % 3];
+      return `
+        <section class="tc-student-vault-card tc-student-reveal-stage">
+          <div style="text-align:center; margin-bottom:10px;">
+            <span class="tc-badge-gold">${icon("sparkles", 14)} RƯƠNG ĐÃ BẬT NẮP — THẺ BÀI BAY RA!</span>
+          </div>
+
+          <div class="tc-student-card-launch-wrap">
+            <div class="tc-flying-card-anim">
+              ${renderMysticCardHtml({
+                id: myOp.cardId,
+                title: myOp.title,
+                tier: myOp.tier,
+                bonus: myOp.bonus,
+                resultText: myOp.resultText,
+              })}
+            </div>
+            <div class="tc-opened-chest-base">
+              ${treasureChest3dHtml(pickedIdx, pickedVar, { isOpen: true, hideLabel: true })}
+            </div>
+          </div>
+
+          <div style="text-align:center; font-size:0.84rem; color:#cbd5e1; margin-top:10px;">
+            Đang chờ các bạn khác rút thẻ xong để chiếu <strong>Bảng Tin Lật Kèo</strong>...
+          </div>
+        </section>
+      `;
+    }
+
+    // Interactive 3D Chest Choice!
+    return `
+      <section class="tc-student-vault-card">
+        <div style="text-align:center; margin-bottom:14px;">
+          <span class="tc-badge-gold">${icon("sparkles", 14)} CHÍNH XÁC! PHẦN THƯỞNG HẦM KHO BÁU</span>
+          <h2 style="margin:8px 0 4px; color:#fef3c7; font-size:1.24rem;">Chạm mở 1 trong 3 Chiếc Rương 3D!</h2>
+          <p style="margin:0; font-size:0.84rem; color:#cbd5e1;">
+            ${md.isFinalQuestion ? "Câu hỏi cuối cùng (Phương án A): Đã tắt Thẻ Hoán Đổi — chỉ còn các Thẻ Cộng điểm, x2, Khiên, Đạo chích & Mìn!" : "Bên trong mỗi rương ẩn giấu 1 Tấm Thẻ Ma Mị lật kèo khác nhau!"}
+          </p>
+        </div>
+
+        <div class="tc-student-chests-grid">
+          ${variants
+            .map((v, i) => {
+              const isShaking = state.openingChestIdx === i;
+              const isDimmed = state.openingChestIdx !== null && state.openingChestIdx !== i;
+              return treasureChest3dHtml(i, v, {
+                interactive: state.openingChestIdx === null,
+                isOpening: isShaking,
+                isDimmed,
+              });
+            })
+            .join("")}
+        </div>
+      </section>
     `;
   }
 
@@ -1362,6 +1679,32 @@
       };
     });
 
+    // 3b. Treasure Chest 3D Burst Open & Flying Card Trigger
+    root.querySelectorAll("[data-open-chest]").forEach((el) => {
+      el.onclick = async () => {
+        if (state.openingChestIdx !== null) return;
+        const chestIndex = Number(el.dataset.openChest);
+        state.openingChestIdx = chestIndex;
+        try { navigator.vibrate?.([40, 30, 80]); } catch (_) {}
+        renderRoomView();
+        // Let the 3D chest shake & charge magic glow for 420ms before popping open!
+        setTimeout(async () => {
+          try {
+            const res = await api(`/api/live/rooms/${encodeURIComponent(state.roomCode)}/open_chest`, {
+              method: "POST",
+              body: JSON.stringify({ playerId: state.playerId, chestIndex }),
+            });
+            state.openingChestIdx = null;
+            applyRoomState(res.state);
+          } catch (err) {
+            state.openingChestIdx = null;
+            toast(err.message, "error");
+            renderRoomView();
+          }
+        }, 420);
+      };
+    });
+
     if (!r.question) return;
     const q = r.question;
 
@@ -1416,7 +1759,7 @@
       };
     });
 
-    // 5. Glass Bridge live panel jump during 15s peer debate
+    // 5. Glass Bridge live panel jump + 1-time Push Friend during Pha 2
     root.querySelectorAll("[data-bridge-jump]").forEach((btn) => {
       btn.onclick = async () => {
         const choice = Number(btn.dataset.bridgeJump);
@@ -1432,6 +1775,59 @@
           applyRoomState(res.state);
         } catch (err) {
           toast(err.message, "error");
+        }
+      };
+    });
+
+    root.querySelectorAll("[data-toggle-push-panel]").forEach((btn) => {
+      btn.onclick = () => {
+        state.pushPanelOpen = !state.pushPanelOpen;
+        renderRoomView();
+      };
+    });
+    const pushSearchInp = document.getElementById("inpPushSearch");
+    if (pushSearchInp) {
+      pushSearchInp.oninput = (e) => {
+        state.pushSearch = e.target.value;
+        const pos = e.target.selectionStart;
+        renderRoomView();
+        const nextInp = document.getElementById("inpPushSearch");
+        if (nextInp) {
+          nextInp.focus();
+          try { nextInp.setSelectionRange(pos, pos); } catch (_) {}
+        }
+      };
+    }
+    root.querySelectorAll("[data-push-target]").forEach((btn) => {
+      btn.onclick = () => {
+        state.pushTargetId = btn.dataset.pushTarget;
+        renderRoomView();
+      };
+    });
+    root.querySelectorAll("[data-push-dir]").forEach((btn) => {
+      btn.onclick = async () => {
+        if (!state.pushTargetId) {
+          toast("Em hãy chọn 1 bạn trên cầu trước nhé!", "error");
+          return;
+        }
+        const direction = btn.dataset.pushDir;
+        root.querySelectorAll("[data-push-dir]").forEach((b) => { b.disabled = true; });
+        try {
+          const res = await api(`/api/live/rooms/${encodeURIComponent(state.roomCode)}/push`, {
+            method: "POST",
+            body: JSON.stringify({
+              playerId: state.playerId,
+              targetId: state.pushTargetId,
+              direction,
+            }),
+          });
+          state.pushPanelOpen = false;
+          state.pushTargetId = null;
+          toast("Đã đẩy bạn sang vách bên cạnh!", "success");
+          applyRoomState(res.state);
+        } catch (err) {
+          toast(err.message, "error");
+          renderRoomView();
         }
       };
     });
@@ -1727,15 +2123,37 @@
         `
         : "";
 
-    return banner + answerKeyHtml + explHtml;
+    const drawnCardHtml =
+      r.gameMode === "treasure_chest" && r.revealAnswer && r.modeData && r.modeData.myOpening
+        ? `
+          <div class="tc-review-drawn-card-wrap">
+            <div style="text-align:center; font-size:0.78rem; font-weight:800; color:#fde68a; letter-spacing:0.06em; text-transform:uppercase; margin-bottom:8px;">
+              ${icon("magicCard", 14)} Tấm thẻ em vừa rút từ Rương 3D
+            </div>
+            ${renderMysticCardHtml({
+              id: r.modeData.myOpening.cardId,
+              title: r.modeData.myOpening.title,
+              tier: r.modeData.myOpening.tier,
+              bonus: r.modeData.myOpening.bonus,
+              resultText: r.modeData.myOpening.resultText,
+            }, { compact: true })}
+          </div>
+        `
+        : "";
+
+    return banner + drawnCardHtml + answerKeyHtml + explHtml;
   }
 
   function renderStudentLeaderboard(r) {
+    const gbFallen = r.gameMode === "glass_bridge" && r.modeData && r.modeData.isFallen;
     return `
       <section class="student-q-card" style="text-align:center;">
-        <span class="badge badge-purple">${icon("trophy", 14)} BẢNG XẾP HẠNG</span>
-        <h2 style="margin:10px 0 4px;">Hạng của em: #${r.me.rank || "-"}</h2>
-        ${r.scoringEnabled ? `<div style="font-family:var(--font-mono); font-size:1.5rem; font-weight:800; color:var(--primary);">${fmtScore(r.me.score)} điểm</div>` : ""}
+        <span class="badge ${r.gameMode === "glass_bridge" ? "badge-teal" : "badge-purple"}">${icon("trophy", 14)} ${r.gameMode === "glass_bridge" ? "BXH NGƯỜI SINH TỒN" : "BẢNG XẾP HẠNG"}</span>
+        ${gbFallen
+          ? `<h2 style="margin:10px 0 4px; color:var(--danger); font-size:1.18rem;">Em đã rơi khỏi cầu (Không xếp hạng)</h2>
+             <p style="margin:0 0 10px; font-size:0.86rem; color:var(--text-secondary);">Hãy tiếp tục giải Toán và chờ Vòng Quay Hồi Sinh Ngẫu Nhiên!</p>`
+          : `<h2 style="margin:10px 0 4px;">Hạng của em: #${r.me.rank || "-"}</h2>
+             ${r.scoringEnabled ? `<div style="font-family:var(--font-mono); font-size:1.5rem; font-weight:800; color:var(--primary);">${fmtScore(r.me.score)} điểm</div>` : ""}`}
         <div style="margin-top:16px; text-align:left;">
           ${(r.topLeaderboard || [])
             .map(
@@ -1754,6 +2172,7 @@
 
   function renderStudentFinished(r) {
     const md = r.modeData || {};
+    const gbFallen = r.gameMode === "glass_bridge" && md.isFallen;
     const impBanner =
       r.gameMode === "math_impostor" && md.winner
         ? `
@@ -1762,7 +2181,14 @@
             ${md.winner === "crew" ? "PHE KỸ SƯ TOÁN HỌC CHIẾN THẮNG" : "PHE KẺ PHÁ HOẠI CHIẾN THẮNG"}
           </div>
         `
-        : "";
+        : r.gameMode === "glass_bridge"
+          ? `
+            <div class="badge ${gbFallen ? "badge-rose" : "badge-success"}" style="margin-bottom:10px; font-size:0.86rem; padding:6px 12px;">
+              ${icon(gbFallen ? "xCircle" : "shieldCheck", 15)}
+              ${gbFallen ? "ĐÃ RƠI KHỎI CẦU KÍNH" : "SỐNG SÓT VƯỢT QUA CẦU KÍNH!"}
+            </div>
+          `
+          : "";
     return `
       <section class="student-q-card" style="text-align:center; padding:28px 18px;">
         <div class="icon-emblem" style="background:var(--success-soft); color:var(--success); border-color:var(--success-border);">${icon("award", 28)}</div>
@@ -1771,8 +2197,10 @@
         <p style="margin:0 0 16px; color:var(--text-secondary);">Cảm ơn ${escapeHtml(r.me.name)} đã tham gia cùng cả lớp.</p>
         ${r.scoringEnabled ? `
           <div style="display:flex; justify-content:center; gap:10px; margin-bottom:18px; flex-wrap:wrap;">
-            <span class="badge badge-blue" style="font-size:0.96rem; padding:7px 13px;">Hạng #${r.me.rank || "-"}</span>
-            <span class="badge badge-success" style="font-size:0.96rem; padding:7px 13px;">${fmtScore(r.me.score)} điểm</span>
+            ${gbFallen
+              ? `<span class="badge badge-rose" style="font-size:0.94rem; padding:7px 13px;">Không xếp hạng sinh tồn</span>`
+              : `<span class="badge badge-blue" style="font-size:0.96rem; padding:7px 13px;">Hạng #${r.me.rank || "-"}</span>
+                 <span class="badge badge-success" style="font-size:0.96rem; padding:7px 13px;">${fmtScore(r.me.score)} điểm</span>`}
             <span class="badge badge-purple" style="font-size:0.96rem; padding:7px 13px;">Đúng ${r.me.correctCount}/${r.totalQuestions} câu</span>
           </div>
         ` : `<div class="badge badge-success" style="font-size:0.94rem; padding:7px 13px;">Đúng trọn vẹn ${r.me.correctCount}/${r.totalQuestions} câu</div>`}

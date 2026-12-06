@@ -2929,3 +2929,2037 @@ body.student-focus-active textarea {
   background: linear-gradient(145deg, #ecfdf5, #d1fae5);
   box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.16);
 }
+
+/* ==========================================================================
+   GLASS BRIDGE 2.0 — 3D SCENIC ARENA, HAMMER TEST, PUSH & RANDOM SPIN RESCUE
+   ========================================================================== */
+
+/* Pha 1 & Pha 2 Clean Question Options Grid (NO class positions revealed!) */
+.gb-clean-options-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+  margin-top: 16px;
+}
+
+@media (max-width: 720px) {
+  .gb-clean-options-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.gb-clean-opt-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--surface-subtle);
+  border: 1.5px solid var(--border);
+  font-size: 1.06rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.gb-clean-opt-text {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Pha 2 Live Push Ticker (never reveals target letter A/B/C/D!) */
+.gb-push-ticker {
+  margin-top: 12px;
+  padding: 12px 16px;
+  border-radius: 16px;
+  background: #fff1f2;
+  border: 1.5px solid #fda4af;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  animation: popIn 0.22s ease;
+}
+
+.gb-push-ticker-lbl {
+  font-weight: 800;
+  font-size: 0.85rem;
+  color: #be123c;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.gb-push-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.gb-push-chip {
+  font-size: 0.83rem;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: #fff;
+  border: 1px solid #fecdd3;
+  color: #881337;
+  box-shadow: var(--shadow-sm);
+  animation: popIn 0.2s ease;
+}
+
+/* Pha 3: 3D Scenic Glass Bridge Arena */
+.gb-arena-stage {
+  position: relative;
+  border-radius: 24px;
+  padding: 18px 20px 18px;
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(14, 165, 233, 0.22) 0%, transparent 56%),
+    radial-gradient(ellipse at 50% 100%, rgba(15, 23, 42, 0.96) 0%, #090e1a 70%),
+    linear-gradient(180deg, #0f172a 0%, #111c33 48%, #070b14 100%);
+  border: 1.5px solid #334155;
+  box-shadow: 0 22px 50px rgba(2, 6, 23, 0.42);
+  overflow: hidden;
+}
+
+.gb-arena-stage.is-shaking {
+  animation: gbArenaShake 0.34s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+
+@keyframes gbArenaShake {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  20% { transform: translate3d(-5px, 3px, 0); }
+  45% { transform: translate3d(5px, -2px, 0); }
+  70% { transform: translate3d(-3px, 2px, 0); }
+}
+
+.gb-arena-cables {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 110px;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.gb-arena-status-bar {
+  position: relative;
+  z-index: 3;
+  margin-bottom: 18px;
+  padding: 11px 16px;
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.82);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  color: #f8fafc;
+  font-size: 0.96rem;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  backdrop-filter: blur(8px);
+}
+
+.gb-rail-top,
+.gb-rail-bottom {
+  position: relative;
+  z-index: 2;
+  height: 10px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #334155 0%, #64748b 25%, #94a3b8 50%, #64748b 75%, #334155 100%);
+  box-shadow: inset 0 2px 3px rgba(255, 255, 255, 0.24), 0 4px 12px rgba(2, 6, 23, 0.55);
+}
+
+.gb-rail-top { margin-bottom: 12px; }
+.gb-rail-bottom { margin-top: 12px; }
+
+/* Animated Gliding Steel Test Hammer Rig */
+.gb-hammer-rig {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 110px;
+  height: 92px;
+  z-index: 20;
+  pointer-events: none;
+  transform: translate3d(-160px, 40px, 0);
+  transition: transform 0.62s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.3s ease;
+  filter: drop-shadow(0 12px 16px rgba(2, 6, 23, 0.65));
+}
+
+.gb-hammer-rig.is-parked {
+  opacity: 0;
+}
+
+.gb-hammer-svg {
+  width: 100%;
+  height: 100%;
+  transform-origin: 86% 42%;
+}
+
+.gb-hammer-rig.is-striking .gb-hammer-svg {
+  animation: gbHammerSwing 0.56s cubic-bezier(0.22, 0.92, 0.36, 1) forwards;
+}
+
+@keyframes gbHammerSwing {
+  0% { transform: rotate(0deg) scale(1); }
+  28% { transform: rotate(36deg) scale(1.06); }
+  52% { transform: rotate(-42deg) scale(1.1); }
+  72% { transform: rotate(-28deg) scale(1.02); }
+  100% { transform: rotate(0deg) scale(1); }
+}
+
+/* 4-Lane Bridge Deck */
+.gb-bridge-deck {
+  position: relative;
+  z-index: 4;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+  perspective: 900px;
+}
+
+@media (max-width: 980px) {
+  .gb-bridge-deck {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 560px) {
+  .gb-bridge-deck {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Translucent Beveled Glass Pane */
+.gb-glass-pane {
+  position: relative;
+  min-height: 278px;
+  border-radius: 18px;
+  padding: 14px 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: linear-gradient(155deg, rgba(224, 242, 254, 0.22) 0%, rgba(148, 163, 184, 0.1) 52%, rgba(56, 189, 248, 0.16) 100%);
+  border: 2px solid rgba(186, 230, 253, 0.52);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.45),
+    inset 0 -10px 24px rgba(14, 165, 233, 0.12),
+    0 14px 28px rgba(2, 6, 23, 0.42);
+  backdrop-filter: blur(6px);
+  overflow: hidden;
+  transition: transform 0.35s ease, border-color 0.25s ease, box-shadow 0.25s ease, background 0.35s ease;
+}
+
+.gb-glass-pane.is-targeted {
+  border-color: #fbbf24;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.6),
+    0 0 0 3px rgba(251, 191, 36, 0.42),
+    0 16px 32px rgba(2, 6, 23, 0.5);
+  transform: translateY(-3px);
+}
+
+.gb-glass-sheen {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(122deg, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.04) 38%, transparent 55%, rgba(255, 255, 255, 0.12) 100%);
+  pointer-events: none;
+}
+
+.gb-glass-pane .glass-crack-svg,
+.gb-glass-pane .gb-shards-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.gb-glass-pane.is-shattered {
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.68) 0%, rgba(127, 29, 29, 0.28) 100%);
+  border-color: rgba(251, 113, 133, 0.55);
+  border-style: dashed;
+  box-shadow: inset 0 0 28px rgba(225, 29, 72, 0.22);
+  animation: gbPaneCrack 0.42s ease forwards;
+}
+
+@keyframes gbPaneCrack {
+  0% { transform: scale(1); }
+  25% { transform: scale(0.96) rotate(-1.2deg); }
+  100% { transform: translateY(5px) scale(0.975); }
+}
+
+.gb-glass-pane.is-shattered .glass-crack-svg {
+  opacity: 0.72;
+  color: #fb7185;
+  transition: opacity 0.14s ease;
+}
+
+.gb-glass-pane.is-shattered .gb-shards-svg {
+  opacity: 1;
+}
+
+.gb-glass-pane.is-shattered .gb-shard {
+  animation: gbShardFly 0.85s cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
+}
+.gb-glass-pane.is-shattered .gb-shard.s1 { --sx: -26px; --sy: 90px; --sr: -42deg; }
+.gb-glass-pane.is-shattered .gb-shard.s2 { --sx: 8px; --sy: 115px; --sr: 36deg; }
+.gb-glass-pane.is-shattered .gb-shard.s3 { --sx: 32px; --sy: 96px; --sr: 48deg; }
+.gb-glass-pane.is-shattered .gb-shard.s4 { --sx: -18px; --sy: 110px; --sr: -60deg; }
+.gb-glass-pane.is-shattered .gb-shard.s5 { --sx: 22px; --sy: 120px; --sr: 55deg; }
+.gb-glass-pane.is-shattered .gb-shard.s6 { --sx: -34px; --sy: 82px; --sr: -28deg; }
+.gb-glass-pane.is-shattered .gb-shard.s7 { --sx: 34px; --sy: 88px; --sr: 40deg; }
+
+@keyframes gbShardFly {
+  0% { transform: translate(0, 0) rotate(0deg); opacity: 0.95; }
+  100% { transform: translate(var(--sx, 0px), var(--sy, 110px)) rotate(var(--sr, 30deg)); opacity: 0; }
+}
+
+/* Tempered Glass Safe Glow & Shockwave */
+.gb-glass-pane.is-tempered-safe {
+  background: linear-gradient(155deg, rgba(16, 185, 129, 0.34) 0%, rgba(5, 150, 105, 0.18) 55%, rgba(52, 211, 153, 0.28) 100%);
+  border-color: #34d399;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.6),
+    0 0 0 3px rgba(52, 211, 153, 0.32),
+    0 18px 36px rgba(5, 150, 105, 0.35);
+  transform: translateY(-4px);
+}
+
+.gb-safe-ripple {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 3px solid #6ee7b7;
+  transform: translate(-50%, -50%) scale(0.2);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.gb-glass-pane.is-tempered-safe .gb-safe-ripple {
+  animation: gbSafeRipple 0.72s ease-out forwards;
+}
+
+@keyframes gbSafeRipple {
+  0% { transform: translate(-50%, -50%) scale(0.3); opacity: 0.95; }
+  100% { transform: translate(-50%, -50%) scale(6.5); opacity: 0; }
+}
+
+.gb-pane-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  position: relative;
+  z-index: 2;
+}
+
+.gb-pane-count {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #e2e8f0;
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+
+.gb-pane-formula {
+  position: relative;
+  z-index: 2;
+  font-size: 1rem;
+  font-weight: 700;
+  color: #f8fafc;
+  background: rgba(15, 23, 42, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  padding: 7px 10px;
+}
+
+/* Standing Student Pawns on Glass Surface */
+.gb-crowd-stage {
+  position: relative;
+  z-index: 2;
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  justify-content: center;
+  gap: 8px 6px;
+  padding: 8px 2px;
+}
+
+.gb-crowd-stage.crowd-sm {
+  gap: 4px;
+}
+
+.gb-student-pawn {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  transition: transform 0.25s ease;
+  filter: drop-shadow(0 5px 5px rgba(2, 6, 23, 0.5));
+}
+
+.gb-pawn-name {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #f1f5f9;
+  background: rgba(15, 23, 42, 0.76);
+  padding: 1px 6px;
+  border-radius: 999px;
+  max-width: 68px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gb-student-pawn.is-falling {
+  animation: gbPawnFall 0.92s cubic-bezier(0.55, 0.06, 0.68, 0.19) var(--fall-delay, 0ms) forwards;
+}
+
+@keyframes gbPawnFall {
+  0% { transform: translate3d(0, 0, 0) rotate(0deg) scale(1); opacity: 1; }
+  20% { transform: translate3d(calc(var(--fall-dx, 0px) * 0.3), -10px, 0) rotate(calc(var(--fall-rot, 15deg) * 0.35)) scale(1.04); opacity: 1; }
+  100% { transform: translate3d(var(--fall-dx, 0px), 170px, 0) rotate(var(--fall-rot, 30deg)) scale(0.55); opacity: 0; }
+}
+
+.gb-student-pawn.is-cheering {
+  animation: gbPawnCheer 0.62s cubic-bezier(0.34, 1.56, 0.64, 1) var(--fall-delay, 0ms) 2;
+}
+
+@keyframes gbPawnCheer {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-9px) scale(1.06); }
+}
+
+.gb-empty-pane-lbl {
+  margin: auto;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: rgba(203, 213, 225, 0.55);
+}
+
+.gb-pane-verdict {
+  position: relative;
+  z-index: 2;
+  min-height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.gb-verdict-safe,
+.gb-verdict-broken {
+  display: none;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.76rem;
+  font-weight: 800;
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+
+.gb-glass-pane.is-tempered-safe .gb-verdict-safe {
+  display: inline-flex;
+  background: rgba(5, 150, 105, 0.9);
+  color: #ecfdf5;
+}
+
+.gb-glass-pane.is-shattered .gb-verdict-broken {
+  display: inline-flex;
+  background: rgba(225, 29, 72, 0.86);
+  color: #fff1f2;
+}
+
+.gb-abyss-bar {
+  position: relative;
+  z-index: 3;
+  margin-top: 14px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: rgba(2, 6, 23, 0.65);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.gb-abyss-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #fb7185;
+  box-shadow: 0 0 10px #fb7185;
+}
+
+/* ==========================================================================
+   GLASS BRIDGE — RANDOM SPIN RESCUE STAGE (VÒNG QUAY HỒI SINH NGẪU NHIÊN)
+   ========================================================================== */
+.gb-rescue-stage {
+  border-radius: 24px;
+  padding: 24px;
+  background: linear-gradient(155deg, #0f172a 0%, #1e293b 55%, #0f172a 100%);
+  border: 1.5px solid #334155;
+  box-shadow: 0 22px 50px rgba(2, 6, 23, 0.38);
+  color: #f8fafc;
+}
+
+.gb-roulette-viewport {
+  position: relative;
+  overflow: hidden;
+  border-radius: 18px;
+  background: #020617;
+  border: 2px solid #475569;
+  padding: 20px 0;
+  margin: 14px 0 18px;
+  box-shadow: inset 0 0 36px rgba(2, 6, 23, 0.9);
+}
+
+.gb-roulette-pointer {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 0;
+  height: 0;
+  z-index: 8;
+}
+.gb-roulette-pointer.top {
+  top: 0;
+  border-left: 11px solid transparent;
+  border-right: 11px solid transparent;
+  border-top: 14px solid #f59e0b;
+}
+.gb-roulette-pointer.bottom {
+  bottom: 0;
+  border-left: 11px solid transparent;
+  border-right: 11px solid transparent;
+  border-bottom: 14px solid #f59e0b;
+}
+
+.gb-roulette-track {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 16px;
+  will-change: transform;
+}
+
+.gb-roulette-card {
+  flex: 0 0 148px;
+  width: 148px;
+  padding: 14px 10px;
+  border-radius: 14px;
+  background: #1e293b;
+  border: 1.5px solid #334155;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  transition: border-color 0.25s, background 0.25s, transform 0.25s;
+}
+
+.gb-roulette-card.is-landed {
+  background: #064e3b;
+  border-color: #34d399;
+  transform: scale(1.06);
+  box-shadow: 0 0 24px rgba(52, 211, 153, 0.42);
+}
+
+.gb-roulette-name {
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: #f8fafc;
+  text-align: center;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gb-rescue-winners {
+  text-align: center;
+  padding: 16px;
+  border-radius: 16px;
+  background: rgba(6, 78, 59, 0.45);
+  border: 1.5px solid #34d399;
+  margin-bottom: 16px;
+  opacity: 0;
+  transform: scale(0.95);
+  transition: opacity 0.35s ease, transform 0.35s ease;
+}
+
+.gb-rescue-winners.is-shown {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.gb-winner-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 14px 7px 8px;
+  border-radius: 999px;
+  background: #ecfdf5;
+  color: #065f46;
+  font-weight: 800;
+  font-size: 0.98rem;
+  box-shadow: 0 8px 20px rgba(5, 150, 105, 0.35);
+}
+
+.gb-rescue-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.gb-fallen-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px 4px 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  color: #e2e8f0;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+/* ==========================================================================
+   STUDENT MOBILE — GLASS BRIDGE SURVIVAL & PUSH FRIEND CARDS
+   ========================================================================== */
+.gb-student-status-bar {
+  border-radius: 14px;
+  padding: 10px 13px;
+  margin-bottom: 10px;
+}
+
+.gb-student-status-bar.is-alive {
+  background: var(--teal-soft);
+  border: 1.5px solid var(--teal-border);
+  color: #115e59;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.gb-student-status-bar.is-fallen {
+  background: var(--danger-soft);
+  border: 1.5px solid var(--danger-border);
+  color: #9f1239;
+}
+
+.gb-pushed-alert-banner {
+  background: #be123c;
+  color: #fff;
+  border-radius: 14px;
+  padding: 12px 14px;
+  margin-bottom: 10px;
+  box-shadow: 0 8px 20px rgba(190, 18, 60, 0.28);
+  animation: bombExplodeShake 0.42s ease;
+}
+
+.student-push-card {
+  background: var(--surface);
+  border: 1.5px solid var(--warning-border);
+  border-radius: 16px;
+  padding: 11px 12px;
+  margin-bottom: 12px;
+  box-shadow: var(--shadow-sm);
+}
+
+.push-target-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 150px;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.push-target-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px 5px 6px;
+  border-radius: 999px;
+  border: 1.5px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--text);
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.push-target-chip.selected {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.student-push-used-note {
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  border-radius: 12px;
+  padding: 9px 12px;
+  margin-bottom: 12px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+/* ==========================================================================
+   GLASS BRIDGE 3.0 — FULL CANYON CLIFFSIDE WORLD & SKEWED 4-PANE BRIDGE
+   ========================================================================== */
+body.in-glass-bridge {
+  background: #090d16;
+}
+
+body.in-glass-bridge #hostRoot {
+  position: relative;
+  z-index: 2;
+}
+
+body.in-glass-bridge .lg-topbar {
+  background: rgba(15, 23, 42, 0.78);
+  border-bottom-color: rgba(148, 163, 184, 0.2);
+}
+
+body.in-glass-bridge .lg-brand-title {
+  color: #f8fafc;
+}
+
+body.in-glass-bridge .lg-brand-sub {
+  color: #94a3b8;
+}
+
+body.in-glass-bridge .stage-header-bar {
+  background: rgba(15, 23, 42, 0.74);
+  backdrop-filter: blur(12px);
+  border-color: rgba(148, 163, 184, 0.24);
+  box-shadow: 0 10px 28px rgba(2, 6, 23, 0.35);
+}
+
+.gb-world-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  transition: filter 0.55s ease, transform 0.55s ease;
+}
+
+.gb-canyon-bg-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.gb-world-blur-veil {
+  position: absolute;
+  inset: 0;
+  background: rgba(9, 13, 22, 0.08);
+  transition: background 0.55s ease;
+}
+
+.gb-world-backdrop.is-blurred {
+  filter: blur(11px) saturate(1.1);
+  transform: scale(1.04);
+}
+
+.gb-world-backdrop.is-blurred .gb-world-blur-veil {
+  background: rgba(9, 13, 22, 0.46);
+}
+
+/* Crisp Question Focus Card floating over Blurred Cliffside Canyon */
+.gb-question-focus-modal {
+  max-width: 980px;
+  margin: 18px auto 0;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(14px);
+  border: 1.5px solid rgba(255, 255, 255, 0.85);
+  border-radius: 26px;
+  padding: 26px 30px;
+  box-shadow: 0 28px 60px rgba(2, 6, 23, 0.52);
+  animation: popIn 0.26s ease;
+}
+
+.gb-question-focus-footer {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+/* Compact Dark-Glass Legend Bar when Bridge is Open */
+.gb-compact-q-bar {
+  background: rgba(15, 23, 42, 0.78);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 18px;
+  padding: 12px 18px;
+  margin-bottom: 10px;
+  color: #f8fafc;
+  box-shadow: 0 12px 30px rgba(2, 6, 23, 0.34);
+}
+
+.gb-compact-q-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.gb-compact-q-prompt {
+  font-size: 1.08rem;
+  font-weight: 800;
+  color: #ffffff;
+  margin-bottom: 8px;
+}
+
+.gb-compact-opts-strip {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+@media (max-width: 860px) {
+  .gb-compact-opts-strip {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+.gb-compact-opt-pill {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 9px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: #e2e8f0;
+  min-width: 0;
+}
+
+.gb-compact-opt-txt {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Two-Step Command Bar above the Cliff Bridge */
+.gb-bridge-cmd-bar {
+  border-radius: 18px;
+  padding: 12px 18px;
+  margin-bottom: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  backdrop-filter: blur(10px);
+  box-shadow: 0 12px 28px rgba(2, 6, 23, 0.32);
+}
+
+.gb-bridge-cmd-bar.is-debate {
+  background: rgba(120, 53, 15, 0.78);
+  border: 1.5px solid rgba(251, 191, 36, 0.55);
+}
+
+.gb-bridge-cmd-bar.is-locked {
+  background: rgba(136, 19, 55, 0.84);
+  border: 1.5px solid rgba(251, 113, 133, 0.68);
+}
+
+.gb-bridge-cmd-bar.is-inspecting {
+  background: rgba(15, 23, 42, 0.86);
+  border: 1.5px solid rgba(250, 204, 21, 0.55);
+}
+
+.gb-bridge-cmd-bar.is-review {
+  background: rgba(6, 78, 59, 0.82);
+  border: 1.5px solid rgba(52, 211, 153, 0.58);
+}
+
+.gb-pulse-check-btn {
+  animation: gbPulseCheck 1.25s ease-in-out infinite;
+  font-weight: 800;
+}
+
+@keyframes gbPulseCheck {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(244, 63, 94, 0.65); transform: scale(1); }
+  50% { box-shadow: 0 0 0 10px rgba(244, 63, 94, 0); transform: scale(1.04); }
+}
+
+/* Cliff-to-Cliff 4-Segment Skewed Parallelogram Bridge Scene */
+.gb-cliff-bridge-arena {
+  position: relative;
+  padding: 64px 0 58px;
+  min-height: 390px;
+  display: flex;
+  align-items: center;
+  overflow: visible;
+}
+
+.gb-cliff-bridge-arena.is-shaking {
+  animation: gbHeavySmashShake 0.42s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+
+@keyframes gbHeavySmashShake {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  15% { transform: translate3d(-10px, 7px, 0); }
+  35% { transform: translate3d(9px, -6px, 0); }
+  55% { transform: translate3d(-6px, 4px, 0); }
+  75% { transform: translate3d(4px, -2px, 0); }
+}
+
+.gb-cliff-span-row {
+  position: relative;
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+/* Left & Right Cliff Ledges Anchoring the Bridge */
+.gb-cliff-anchor {
+  width: 74px;
+  flex-shrink: 0;
+  z-index: 5;
+  position: relative;
+  margin-top: 26px;
+}
+
+.gb-cliff-top-grass {
+  height: 14px;
+  background: linear-gradient(90deg, #15803d, #166534);
+  border: 2.5px solid #0f172a;
+}
+
+.gb-cliff-anchor.left .gb-cliff-top-grass {
+  border-radius: 6px 14px 3px 0;
+}
+
+.gb-cliff-anchor.right .gb-cliff-top-grass {
+  border-radius: 14px 6px 0 3px;
+}
+
+.gb-cliff-rock-body {
+  height: 250px;
+  background: linear-gradient(180deg, #475569 0%, #334155 42%, #1e293b 78%, #090d16 100%);
+  border: 3px solid #0f172a;
+  border-top: none;
+  box-shadow: 0 22px 36px rgba(2, 6, 23, 0.72);
+}
+
+.gb-cliff-anchor.left .gb-cliff-rock-body {
+  clip-path: polygon(0 0, 100% 0, 82% 45%, 94% 78%, 68% 100%, 0 100%);
+}
+
+.gb-cliff-anchor.right .gb-cliff-rock-body {
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 32% 100%, 6% 76%, 18% 44%);
+}
+
+/* Skewed Parallelogram 4-Segment Bridge (/___/___/___/___/) */
+.gb-skewed-bridge-wrap {
+  flex: 1;
+  min-width: 0;
+  padding: 0 18px;
+  z-index: 4;
+}
+
+.gb-skewed-bridge {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  width: 100%;
+  min-height: 248px;
+  transform: skewX(-22deg);
+  border-top: 4.5px solid #0f172a;
+  border-bottom: 8px solid #0f172a;
+  border-left: 6px solid #0f172a;
+  border-right: 7px solid #0f172a;
+  background: rgba(15, 23, 42, 0.16);
+  box-shadow: 0 28px 46px rgba(2, 6, 23, 0.65);
+}
+
+@media (max-width: 760px) {
+  .gb-cliff-anchor {
+    display: none;
+  }
+  .gb-skewed-bridge {
+    transform: skewX(-8deg);
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+.gb-skew-pane {
+  position: relative;
+  min-height: 244px;
+  border-right: 7px solid #0f172a;
+  background: linear-gradient(
+    160deg,
+    rgba(224, 242, 254, 0.56) 0%,
+    rgba(125, 211, 252, 0.34) 48%,
+    rgba(186, 230, 253, 0.48) 100%
+  );
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.72),
+    inset 0 -10px 24px rgba(14, 165, 233, 0.22);
+  backdrop-filter: blur(5px);
+  overflow: visible;
+  transition: background 0.28s ease, box-shadow 0.28s ease;
+}
+
+.gb-skew-pane:last-child {
+  border-right: none;
+}
+
+.gb-skew-pane.is-targeted {
+  background: linear-gradient(
+    160deg,
+    rgba(254, 243, 199, 0.68) 0%,
+    rgba(251, 191, 36, 0.42) 100%
+  );
+  box-shadow:
+    inset 0 0 0 3px #f59e0b,
+    0 0 28px rgba(251, 191, 36, 0.55);
+}
+
+/* Shattered Glass Segment — Floor Drops Away Into Open Canyon Air! */
+.gb-skew-pane.is-shattered {
+  background: rgba(2, 6, 23, 0.14);
+  backdrop-filter: none;
+  box-shadow: inset 0 14px 28px rgba(2, 6, 23, 0.65);
+}
+
+.gb-skew-pane .glass-crack-svg,
+.gb-skew-pane .gb-shards-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.gb-skew-pane.is-shattered .glass-crack-svg {
+  opacity: 0.45;
+  color: #fda4af;
+}
+
+.gb-skew-pane.is-shattered .gb-shards-svg {
+  opacity: 1;
+}
+
+.gb-skew-pane.is-shattered .gb-shard {
+  animation: gbShardFly 0.88s cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
+}
+.gb-skew-pane.is-shattered .gb-shard.s1 { --sx: -24px; --sy: 135px; --sr: -48deg; }
+.gb-skew-pane.is-shattered .gb-shard.s2 { --sx: 10px; --sy: 160px; --sr: 38deg; }
+.gb-skew-pane.is-shattered .gb-shard.s3 { --sx: 30px; --sy: 140px; --sr: 52deg; }
+.gb-skew-pane.is-shattered .gb-shard.s4 { --sx: -16px; --sy: 155px; --sr: -64deg; }
+.gb-skew-pane.is-shattered .gb-shard.s5 { --sx: 22px; --sy: 165px; --sr: 58deg; }
+.gb-skew-pane.is-shattered .gb-shard.s6 { --sx: -32px; --sy: 125px; --sr: -30deg; }
+.gb-skew-pane.is-shattered .gb-shard.s7 { --sx: 34px; --sy: 130px; --sr: 42deg; }
+
+/* Surviving Final Tempered Glass Segment */
+.gb-skew-pane.is-tempered-safe {
+  background: linear-gradient(
+    160deg,
+    rgba(167, 243, 208, 0.72) 0%,
+    rgba(16, 185, 129, 0.5) 52%,
+    rgba(52, 211, 153, 0.65) 100%
+  );
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.85),
+    0 0 36px rgba(16, 185, 129, 0.55);
+}
+
+.gb-skew-pane.is-tempered-safe .gb-safe-ripple {
+  animation: gbSafeRipple 0.75s ease-out forwards;
+}
+
+/* Counter-skewed upright content so Monopoly pawns stand 100% straight! */
+.gb-pane-upright {
+  transform: skewX(22deg);
+  height: 100%;
+  min-height: 240px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  position: relative;
+  z-index: 3;
+}
+
+@media (max-width: 760px) {
+  .gb-pane-upright {
+    transform: skewX(8deg);
+  }
+}
+
+.gb-pane-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+/* 3D Monopoly Pawn Tokens on the Bridge */
+.gb-monopoly-pawn {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  z-index: 4;
+}
+
+.gb-pawn-svg {
+  display: block;
+  filter: drop-shadow(0 4px 5px rgba(2, 6, 23, 0.45));
+}
+
+.gb-pushed-float-tag {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: #e11d48;
+  color: #fff;
+  font-size: 0.7rem;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(225, 29, 72, 0.5);
+  pointer-events: none;
+  animation: popIn 0.18s ease;
+  z-index: 12;
+}
+
+/* Pawns plummeting down into the canyon abyss when glass shatters! */
+.gb-monopoly-pawn.is-falling {
+  animation: gbMonopolyPlummet 0.95s cubic-bezier(0.55, 0.06, 0.68, 0.19) var(--fall-delay, 0ms) forwards;
+}
+
+.gb-monopoly-pawn.is-fallen-gone {
+  opacity: 0;
+  pointer-events: none;
+}
+
+@keyframes gbMonopolyPlummet {
+  0% { transform: translate3d(0, 0, 0) rotate(0deg) scale(1); opacity: 1; }
+  18% { transform: translate3d(calc(var(--fall-dx, 0px) * 0.25), -14px, 0) rotate(calc(var(--fall-rot, 20deg) * 0.35)) scale(1.06); opacity: 1; }
+  100% { transform: translate3d(var(--fall-dx, 0px), 235px, 0) rotate(var(--fall-rot, 40deg)) scale(0.42); opacity: 0; }
+}
+
+/* Continuous joyous jumping ("nhảy tưng tưng tưng tưng lên") when surviving pane wins! */
+.gb-monopoly-pawn.is-bouncing-joy {
+  animation: gbPawnBounceJoy 0.62s cubic-bezier(0.28, 0.84, 0.42, 1) var(--fall-delay, 0ms) infinite;
+}
+
+@keyframes gbPawnBounceJoy {
+  0%, 100% { transform: translateY(0) scale(1.08, 0.92); }
+  15% { transform: translateY(-4px) scale(0.95, 1.06); }
+  48% { transform: translateY(-22px) scale(0.96, 1.05); }
+  85% { transform: translateY(0) scale(1.1, 0.9); }
+}
+
+.gb-skew-pane.is-tempered-safe .gb-verdict-safe {
+  display: inline-flex;
+  background: rgba(5, 150, 105, 0.95);
+  color: #ecfdf5;
+}
+
+.gb-skew-pane.is-shattered .gb-verdict-broken {
+  display: inline-flex;
+  background: rgba(225, 29, 72, 0.9);
+  color: #fff1f2;
+}
+
+/* ==========================================================================
+   MODE 4: RƯƠNG KHO BÁU LẬT KÈO — MYSTICAL ANCIENT VAULT, 3D CHESTS & TAROT CARDS
+   ========================================================================== */
+body.in-treasure-chest,
+body.student-in-treasure {
+  background: #070412;
+  color: #f8fafc;
+}
+
+body.in-treasure-chest #hostRoot,
+body.student-in-treasure #playRoot {
+  position: relative;
+  z-index: 2;
+}
+
+body.in-treasure-chest .lg-topbar {
+  background: rgba(13, 8, 29, 0.84);
+  border-bottom-color: rgba(251, 191, 36, 0.24);
+}
+
+body.in-treasure-chest .lg-brand-title {
+  color: #fde68a;
+}
+
+body.in-treasure-chest .lg-brand-sub {
+  color: #c4b5fd;
+}
+
+body.in-treasure-chest .stage-header-bar {
+  background: rgba(17, 10, 38, 0.82);
+  backdrop-filter: blur(12px);
+  border-color: rgba(251, 191, 36, 0.28);
+  box-shadow: 0 12px 30px rgba(3, 1, 12, 0.55);
+}
+
+/* Dark mystic overrides for Lobby cards & Student shell so ZERO plain white background shows! */
+body.in-treasure-chest .card,
+body.in-treasure-chest .analytics-card,
+body.in-treasure-chest .dev-bot-box {
+  background: rgba(19, 12, 42, 0.86);
+  border-color: rgba(168, 85, 247, 0.34);
+  color: #f8fafc;
+  backdrop-filter: blur(12px);
+}
+
+body.in-treasure-chest h1,
+body.in-treasure-chest h2,
+body.in-treasure-chest h3,
+body.in-treasure-chest .lb-table td {
+  color: #f8fafc;
+}
+
+body.in-treasure-chest .qr-hero-card {
+  background: linear-gradient(155deg, #2e1065 0%, #1e113a 55%, #0f0722 100%);
+  border: 1.5px solid rgba(251, 191, 36, 0.42);
+  box-shadow: 0 18px 42px rgba(4, 2, 14, 0.65);
+}
+
+body.in-treasure-chest .roster-pill {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(196, 181, 253, 0.25);
+  color: #f8fafc;
+}
+
+body.in-treasure-chest .mcq-bar-row {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(196, 181, 253, 0.22);
+  color: #f8fafc;
+}
+
+body.in-treasure-chest .mcq-bar-row.is-correct {
+  background: rgba(6, 78, 59, 0.48);
+  border-color: #34d399;
+}
+
+body.in-treasure-chest .inline-explanation-box {
+  background: rgba(30, 17, 58, 0.92);
+  border-color: rgba(251, 191, 36, 0.4);
+  color: #fef3c7;
+}
+
+body.student-in-treasure .student-hud,
+body.student-in-treasure .student-q-card,
+body.student-in-treasure .card {
+  background: rgba(19, 12, 42, 0.88);
+  border-color: rgba(168, 85, 247, 0.36);
+  color: #f8fafc;
+  backdrop-filter: blur(12px);
+}
+
+body.student-in-treasure .student-mcq-btn {
+  background: rgba(30, 18, 62, 0.85);
+  border-color: rgba(168, 85, 247, 0.38);
+  color: #f8fafc;
+}
+
+body.student-in-treasure .student-mcq-btn.selected {
+  background: rgba(124, 58, 237, 0.36);
+  border-color: #fbbf24;
+  box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.22);
+}
+
+body.student-in-treasure .explanation-card {
+  background: rgba(30, 17, 58, 0.92);
+  border-color: rgba(251, 191, 36, 0.42);
+  color: #fef3c7;
+}
+
+body.student-in-treasure .feedback-banner.waiting {
+  background: rgba(46, 16, 101, 0.72);
+  border-color: rgba(168, 85, 247, 0.45);
+  color: #f3e8ff;
+}
+
+/* Full-Viewport Mystical Vault Backdrop */
+.tc-world-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  transition: filter 0.55s ease, transform 0.55s ease;
+}
+
+.tc-vault-bg-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.tc-world-blur-veil {
+  position: absolute;
+  inset: 0;
+  background: rgba(7, 4, 18, 0.12);
+  transition: background 0.55s ease;
+}
+
+.tc-world-backdrop.is-blurred {
+  filter: blur(8px) brightness(0.76);
+  transform: scale(1.03);
+}
+
+.tc-world-backdrop.is-blurred .tc-world-blur-veil {
+  background: rgba(7, 4, 18, 0.42);
+}
+
+.tc-badge-gold {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  background: rgba(245, 158, 11, 0.18);
+  color: #fde68a;
+  border: 1px solid rgba(251, 191, 36, 0.52);
+}
+
+.tc-btn-arcane {
+  background: linear-gradient(135deg, #d97706 0%, #9333ea 100%);
+  color: #fff;
+  border: 1px solid rgba(253, 230, 138, 0.48);
+  box-shadow: 0 8px 24px rgba(147, 51, 234, 0.36);
+  font-weight: 800;
+}
+
+.tc-btn-arcane:hover:not(:disabled) {
+  filter: brightness(1.1);
+  transform: translateY(-1px);
+  box-shadow: 0 12px 28px rgba(217, 119, 6, 0.42);
+}
+
+/* Lobby Pre-Game Card Intro Banner */
+.tc-lobby-intro-banner {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 16px 18px;
+  border-radius: 20px;
+  background: linear-gradient(145deg, rgba(46, 16, 101, 0.88), rgba(15, 7, 34, 0.92));
+  border: 1.5px solid rgba(251, 191, 36, 0.44);
+  box-shadow: 0 16px 36px rgba(3, 1, 12, 0.55);
+}
+
+.tc-lobby-mini-chests {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  transform: scale(0.58);
+  transform-origin: left center;
+  width: 225px;
+  height: 92px;
+}
+
+/* Full-Screen Sequential Slide-Up Card Showcase Theater */
+.tc-showcase-backdrop {
+  background: rgba(5, 3, 14, 0.84) !important;
+  backdrop-filter: blur(10px) !important;
+}
+
+.tc-showcase-shell {
+  width: 100%;
+  max-width: 920px;
+  border-radius: 26px;
+  background: linear-gradient(160deg, #1b0f38 0%, #0d071f 62%, #190d2e 100%);
+  border: 1.5px solid rgba(251, 191, 36, 0.48);
+  box-shadow: 0 32px 72px rgba(2, 1, 10, 0.82), 0 0 60px rgba(147, 51, 234, 0.25);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.tc-showcase-head {
+  padding: 16px 22px;
+  border-bottom: 1px solid rgba(251, 191, 36, 0.2);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.tc-showcase-ico {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  background: rgba(245, 158, 11, 0.18);
+  border: 1px solid rgba(251, 191, 36, 0.48);
+  color: #fde68a;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.tc-showcase-stage {
+  padding: 28px 28px 20px;
+  min-height: 350px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.tc-showcase-slide {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 32px;
+  width: 100%;
+  flex-wrap: wrap;
+  animation: tcShowcaseSlideUp 0.56s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes tcShowcaseSlideUp {
+  0% { opacity: 0; transform: translateY(68px) scale(0.92); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.tc-showcase-info-col {
+  flex: 1;
+  min-width: 260px;
+  max-width: 440px;
+}
+
+.tc-showcase-num {
+  display: inline-block;
+  font-size: 0.78rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #c4b5fd;
+  margin-bottom: 6px;
+}
+
+.tc-showcase-title {
+  margin: 0 0 10px;
+  font-size: 1.75rem;
+  font-weight: 800;
+  color: #fef3c7;
+}
+
+.tc-showcase-tag-pill {
+  display: inline-flex;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.22);
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  color: #fde68a;
+  font-weight: 800;
+  font-size: 0.92rem;
+  margin-bottom: 12px;
+}
+
+.tc-showcase-desc {
+  margin: 0;
+  font-size: 1.02rem;
+  line-height: 1.62;
+  color: #e2e8f0;
+}
+
+.tc-showcase-rule-note {
+  margin-top: 14px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(251, 191, 36, 0.4);
+  color: #fde68a;
+  font-size: 0.86rem;
+  line-height: 1.48;
+}
+
+.tc-showcase-dots {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 20px 14px;
+}
+
+.tc-showcase-dot {
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(196, 181, 253, 0.24);
+  background: rgba(255, 255, 255, 0.06);
+  color: #cbd5e1;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.tc-showcase-dot.is-active {
+  background: rgba(245, 158, 11, 0.24);
+  border-color: #fbbf24;
+  color: #fef3c7;
+}
+
+.tc-showcase-foot {
+  padding: 14px 22px;
+  border-top: 1px solid rgba(251, 191, 36, 0.18);
+  background: rgba(8, 4, 20, 0.6);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+/* ==========================================================================
+   BESPOKE MYSTICAL TAROT CARDS (.tc-mystic-card)
+   ========================================================================== */
+.tc-mystic-card {
+  position: relative;
+  width: 248px;
+  padding: 16px 16px 18px;
+  border-radius: 20px;
+  background: linear-gradient(165deg, #241447 0%, #120926 56%, #1f103d 100%);
+  border: 2px solid #fbbf24;
+  box-shadow: 0 18px 40px rgba(2, 1, 12, 0.72), inset 0 0 24px rgba(251, 191, 36, 0.14);
+  color: #f8fafc;
+  text-align: center;
+  overflow: hidden;
+  margin: 0 auto;
+}
+
+.tc-mystic-card.is-showcase {
+  width: 266px;
+  padding: 18px 18px 20px;
+}
+
+.tc-mystic-card.is-compact {
+  width: 100%;
+  max-width: 340px;
+  padding: 13px 15px;
+}
+
+.tc-mystic-card.rarity-emerald { border-color: #34d399; box-shadow: 0 18px 40px rgba(5, 150, 105, 0.36); }
+.tc-mystic-card.rarity-sapphire { border-color: #38bdf8; box-shadow: 0 18px 40px rgba(2, 132, 199, 0.36); }
+.tc-mystic-card.rarity-crimson { border-color: #fb7185; box-shadow: 0 18px 40px rgba(225, 29, 72, 0.38); }
+.tc-mystic-card.rarity-arcane { border-color: #c084fc; box-shadow: 0 18px 40px rgba(168, 85, 247, 0.42); }
+.tc-mystic-card.rarity-cursed { border-color: #ef4444; background: linear-gradient(165deg, #2b0912 0%, #110409 62%, #240710 100%); box-shadow: 0 18px 40px rgba(239, 68, 68, 0.42); }
+
+.tc-card-filigree {
+  position: absolute;
+  inset: 7px;
+  border-radius: 14px;
+  border: 1px solid rgba(253, 230, 138, 0.28);
+  pointer-events: none;
+}
+
+.tc-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 10px;
+  position: relative;
+  z-index: 1;
+}
+
+.tc-card-rarity {
+  font-size: 0.68rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #fde68a;
+  background: rgba(255, 255, 255, 0.08);
+  padding: 3px 8px;
+  border-radius: 999px;
+}
+
+.tc-card-tag {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: #e9d5ff;
+}
+
+.tc-card-emblem-wrap {
+  width: 112px;
+  height: 112px;
+  margin: 4px auto 10px;
+  position: relative;
+  z-index: 1;
+}
+
+.tc-mystic-card.is-compact .tc-card-emblem-wrap {
+  width: 78px;
+  height: 78px;
+  margin: 2px auto 6px;
+}
+
+.tc-card-art-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.55));
+}
+
+.tc-card-title {
+  font-size: 1.06rem;
+  font-weight: 800;
+  color: #fef3c7;
+  margin-bottom: 6px;
+  position: relative;
+  z-index: 1;
+}
+
+.tc-card-desc {
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: #cbd5e1;
+  position: relative;
+  z-index: 1;
+}
+
+/* ==========================================================================
+   3D MULTI-LAYER TREASURE CHESTS (.tc-chest-3d)
+   ========================================================================== */
+.tc-chest-3d {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 170px;
+  padding: 16px 8px 10px;
+  perspective: 720px;
+  user-select: none;
+  transition: transform 0.22s ease, opacity 0.25s ease;
+}
+
+.tc-chest-3d.is-clickable {
+  cursor: pointer;
+}
+
+.tc-chest-3d.is-clickable:hover {
+  transform: translateY(-7px) scale(1.04);
+}
+
+.tc-chest-3d.is-dimmed {
+  opacity: 0.35;
+  transform: scale(0.92);
+  pointer-events: none;
+}
+
+/* Chest Color Palettes (Gold / Violet / Emerald) */
+.tc-chest-3d.variant-gold { --c-wood: #5c2d0c; --c-wood2: #3d1c06; --c-metal: #f59e0b; --c-gem: #fde68a; --c-glow: rgba(251, 191, 36, 0.52); }
+.tc-chest-3d.variant-violet { --c-wood: #3b1764; --c-wood2: #240c42; --c-metal: #c084fc; --c-gem: #f0abfc; --c-glow: rgba(168, 85, 247, 0.54); }
+.tc-chest-3d.variant-emerald { --c-wood: #0f4438; --c-wood2: #082922; --c-metal: #34d399; --c-gem: #a7f3d0; --c-glow: rgba(16, 185, 129, 0.52); }
+
+.tc-wood-lid { fill: var(--c-wood); stroke: #090414; }
+.tc-wood-body { fill: var(--c-wood2); stroke: #090414; }
+.tc-metal-band { fill: var(--c-metal); }
+.tc-metal-trim { stroke: var(--c-metal); }
+.tc-lock-plate { fill: var(--c-metal); stroke: #090414; }
+.tc-gem-sigil { fill: var(--c-gem); stroke: #090414; stroke-width: 1.5; }
+
+.tc-chest-halo {
+  position: absolute;
+  bottom: 22px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 148px;
+  height: 54px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, var(--c-glow) 0%, transparent 72%);
+  filter: blur(8px);
+  pointer-events: none;
+  animation: tcHaloPulse 2.4s ease-in-out infinite;
+}
+
+@keyframes tcHaloPulse {
+  0%, 100% { opacity: 0.65; transform: translateX(-50%) scale(0.95); }
+  50% { opacity: 1; transform: translateX(-50%) scale(1.08); }
+}
+
+.tc-chest-beam {
+  position: absolute;
+  bottom: 66px;
+  left: 50%;
+  transform: translateX(-50%) scaleY(0);
+  transform-origin: bottom center;
+  width: 120px;
+  height: 175px;
+  background: linear-gradient(0deg, var(--c-glow) 0%, rgba(254, 243, 199, 0.25) 55%, transparent 100%);
+  clip-path: polygon(24% 100%, 76% 100%, 100% 0%, 0% 0%);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.45s ease;
+}
+
+.tc-chest-3d.is-open .tc-chest-beam {
+  transform: translateX(-50%) scaleY(1);
+  opacity: 1;
+}
+
+.tc-chest-stage {
+  position: relative;
+  width: 148px;
+  height: 120px;
+  transform-style: preserve-3d;
+  animation: tcChestFloat 3.1s ease-in-out infinite;
+}
+
+@keyframes tcChestFloat {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+
+.tc-chest-3d.is-shaking .tc-chest-stage {
+  animation: tcChestChargeShake 0.42s ease-in-out infinite;
+}
+
+@keyframes tcChestChargeShake {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg) scale(1.05); }
+  20% { transform: translate3d(-6px, -2px, 0) rotate(-4deg) scale(1.08); }
+  45% { transform: translate3d(6px, -3px, 0) rotate(4deg) scale(1.1); }
+  70% { transform: translate3d(-5px, 1px, 0) rotate(-3deg) scale(1.08); }
+}
+
+.tc-chest-lid-wrap {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 58px;
+  z-index: 4;
+  transform-origin: center 54px;
+  transition: transform 0.58s cubic-bezier(0.34, 1.48, 0.64, 1);
+}
+
+.tc-chest-3d.is-open .tc-chest-lid-wrap {
+  transform: rotateX(118deg) translateY(-6px);
+}
+
+.tc-chest-cavity {
+  position: absolute;
+  top: 44px;
+  left: 12px;
+  right: 12px;
+  height: 22px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, #fef3c7 0%, var(--c-glow) 60%, #120826 100%);
+  opacity: 0;
+  z-index: 2;
+  transition: opacity 0.32s ease;
+}
+
+.tc-chest-3d.is-open .tc-chest-cavity {
+  opacity: 1;
+}
+
+.tc-chest-body-wrap {
+  position: absolute;
+  top: 52px;
+  left: 0;
+  width: 100%;
+  height: 70px;
+  z-index: 3;
+}
+
+.tc-chest-lid-svg,
+.tc-chest-body-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  filter: drop-shadow(0 8px 14px rgba(2, 1, 10, 0.65));
+}
+
+.tc-chest-sparks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 6;
+}
+
+.tc-spark {
+  position: absolute;
+  left: 50%;
+  top: 52%;
+  width: 9px;
+  height: 9px;
+  background: var(--c-gem);
+  transform: rotate(45deg) scale(0);
+  opacity: 0;
+}
+
+.tc-chest-3d.is-open .tc-spark {
+  animation: tcSparkBurst 0.9s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.tc-chest-3d.is-open .tc-spark.sp1 { --tx: -46px; --ty: -74px; }
+.tc-chest-3d.is-open .tc-spark.sp2 { --tx: 44px; --ty: -82px; animation-delay: 0.06s; }
+.tc-chest-3d.is-open .tc-spark.sp3 { --tx: -22px; --ty: -102px; animation-delay: 0.1s; }
+.tc-chest-3d.is-open .tc-spark.sp4 { --tx: 26px; --ty: -96px; animation-delay: 0.14s; }
+
+@keyframes tcSparkBurst {
+  0% { transform: translate(0, 0) rotate(45deg) scale(0.3); opacity: 1; }
+  70% { opacity: 1; }
+  100% { transform: translate(var(--tx, 0px), var(--ty, -80px)) rotate(180deg) scale(1.25); opacity: 0; }
+}
+
+.tc-chest-label {
+  margin-top: 8px;
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: #fef3c7;
+  background: rgba(15, 7, 34, 0.78);
+  border: 1px solid rgba(251, 191, 36, 0.34);
+  padding: 4px 12px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+/* Host Projector Treasure Question, Ambient Chest Pick & Plot-Twist Board */
+.tc-question-card {
+  background: rgba(17, 10, 38, 0.88);
+  backdrop-filter: blur(14px);
+  border: 1.5px solid rgba(251, 191, 36, 0.44);
+  border-radius: 24px;
+  padding: 24px 28px;
+  box-shadow: 0 24px 56px rgba(3, 1, 12, 0.65);
+  color: #f8fafc;
+}
+
+.tc-stage-prompt {
+  font-size: 1.48rem;
+  font-weight: 800;
+  line-height: 1.42;
+  color: #ffffff;
+  margin: 12px 0 18px;
+}
+
+.tc-opts-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+@media (max-width: 720px) {
+  .tc-opts-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.tc-opt-tile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 16px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(196, 181, 253, 0.25);
+  font-size: 1.06rem;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.tc-question-footer,
+.tc-pick-progress-bar {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(251, 191, 36, 0.18);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.tc-chest-pick-arena {
+  background: rgba(16, 9, 36, 0.82);
+  backdrop-filter: blur(12px);
+  border: 1.5px solid rgba(251, 191, 36, 0.46);
+  border-radius: 26px;
+  padding: 24px 28px;
+  box-shadow: 0 26px 60px rgba(3, 1, 12, 0.72);
+}
+
+.tc-ambient-chests-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 44px;
+  flex-wrap: wrap;
+  padding: 24px 10px 14px;
+}
+
+.tc-live-pull-ticker {
+  margin-top: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tc-live-pull-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 12px 5px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  font-size: 0.82rem;
+  color: #fef3c7;
+  animation: popIn 0.22s ease;
+}
+
+/* Bảng Tin Lật Kèo (Plot-Twist News Board) */
+.tc-twist-board {
+  background: linear-gradient(155deg, rgba(35, 16, 74, 0.92), rgba(14, 7, 30, 0.94));
+  border: 1.5px solid rgba(251, 191, 36, 0.5);
+  border-radius: 24px;
+  padding: 20px 22px;
+  margin-bottom: 16px;
+  box-shadow: 0 22px 50px rgba(3, 1, 12, 0.68);
+}
+
+.tc-twist-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  gap: 12px;
+}
+
+.tc-twist-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1.5px solid rgba(196, 181, 253, 0.28);
+  animation: popIn 0.28s ease;
+}
+
+.tc-twist-item.card-swap_top { border-color: #c084fc; background: rgba(126, 34, 206, 0.24); }
+.tc-twist-item.card-steal_top1 { border-color: #fb7185; background: rgba(190, 18, 60, 0.24); }
+.tc-twist-item.card-double_pts { border-color: #34d399; background: rgba(5, 150, 105, 0.22); }
+.tc-twist-item.card-cursed_mine { border-color: #ef4444; background: rgba(127, 29, 29, 0.28); }
+.tc-twist-item.is-blocked { border-color: #38bdf8; background: rgba(2, 132, 199, 0.24); }
+
+.tc-twist-art {
+  width: 54px;
+  height: 54px;
+  flex-shrink: 0;
+}
+
+.tc-twist-card-badge {
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.22);
+  color: #fde68a;
+  border: 1px solid rgba(251, 191, 36, 0.4);
+}
+
+/* Student Mobile 3D Chests Grid & Flying Card Launch Animation */
+.tc-student-vault-card {
+  background: rgba(18, 10, 40, 0.9);
+  border: 1.5px solid rgba(251, 191, 36, 0.44);
+  border-radius: 22px;
+  padding: 18px 14px 20px;
+  box-shadow: 0 20px 48px rgba(2, 1, 10, 0.72);
+}
+
+.tc-student-chests-grid {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.tc-student-chests-grid .tc-chest-3d {
+  width: 152px;
+}
+
+.tc-student-card-launch-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  perspective: 900px;
+}
+
+.tc-flying-card-anim {
+  position: relative;
+  z-index: 6;
+  width: 100%;
+  animation: tcCardRocketFlip 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes tcCardRocketFlip {
+  0% {
+    opacity: 0;
+    transform: translateY(110px) scale(0.32) rotateY(180deg);
+  }
+  45% {
+    opacity: 1;
+    transform: translateY(-16px) scale(1.06) rotateY(70deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1) rotateY(0deg);
+  }
+}
+
+.tc-opened-chest-base {
+  margin-top: -16px;
+  transform: scale(0.84);
+  z-index: 2;
+}
+
+.tc-review-drawn-card-wrap {
+  margin: 12px 0;
+  padding: 12px;
+  border-radius: 18px;
+  background: rgba(18, 10, 40, 0.86);
+  border: 1px solid rgba(251, 191, 36, 0.36);
+}
