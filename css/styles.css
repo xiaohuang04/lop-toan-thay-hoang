@@ -12938,13 +12938,13 @@ body.ls-fs-body-lock {
 }
 
 .ls-stage.dock-full {
-  justify-content: center;
-  padding: 30px 44px 40px;
+  justify-content: flex-start;
+  padding: 24px 24px 36px;
 }
 
 .ls-stage.dock-full .ls-content-col {
   width: 100%;
-  max-width: 1120px;
+  max-width: none;
 }
 
 .ls-stage.dock-left {
@@ -12982,6 +12982,15 @@ body.ls-fs-body-lock {
   font-size: calc(1.12rem * var(--ls-font-scale, 1));
   line-height: 1.65;
   color: #0f172a;
+}
+
+.ls-content-col .q-table {
+  font-size: 0.92em;
+}
+
+.ls-content-col .q-table th,
+.ls-content-col .q-table td {
+  padding: 0.42em 0.65em;
 }
 
 .ls-slide-head {
@@ -13513,13 +13522,16 @@ body.ls-fs-body-lock {
   color: #334155;
   box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12);
   cursor: pointer;
-  opacity: 0.82;
+  opacity: 0;
+  pointer-events: none;
   transition: opacity 0.15s ease, background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
 }
 
 .ls-fig-wrap:hover .ls-fig-zoom-btn,
+.ls-fig-wrap:focus-within .ls-fig-zoom-btn,
 .ls-fig-zoom-btn:focus-visible {
   opacity: 1;
+  pointer-events: auto;
 }
 
 .ls-fig-zoom-btn:hover {
@@ -13573,13 +13585,14 @@ body.ls-fs-body-lock {
 }
 
 .ls-lightbox-img {
+  height: 78vh;
+  width: auto;
   max-width: 92vw;
   max-height: 82vh;
-  width: auto;
-  height: auto;
+  min-height: min(65vh, 520px);
   object-fit: contain;
   background: #ffffff;
-  padding: 14px;
+  padding: 18px;
   border-radius: 14px;
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.4);
   transform-origin: center center;
