@@ -87,6 +87,9 @@ export const api = {
   // Admin Tuition Management (Quản lý học phí)
   saveTuition: (tuition) => request('/api/admin/tuition', { method: 'PUT', body: tuition }),
 
+  // Admin 1-on-1 Tutoring Management (Quản lý HS học kèm)
+  saveTutoring: (tutoring) => request('/api/admin/tutoring', { method: 'PUT', body: tutoring }),
+
   // Student Access & Model-Click Analytics
   resetAnalytics: () => request('/api/admin/analytics', { method: 'DELETE' }),
   trackModelClick: (modelId) => {

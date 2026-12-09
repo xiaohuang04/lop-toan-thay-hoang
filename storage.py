@@ -135,7 +135,7 @@ class StorageBackend:
         # Only fetch core metadata keys on boot — never load heavy `file:<id>` blobs into boot RAM
         rows = self._sb_request(
             "GET",
-            "app_store?key=in.(users,exams,assignments,submissions,posts,files,notifications,push_subscriptions,sessions,teaching_log,settings,tuition,analytics,gradebook,review_curriculum,study_games,study_game_progress)&select=key,value",
+            "app_store?key=in.(users,exams,assignments,submissions,posts,files,notifications,push_subscriptions,sessions,teaching_log,settings,tuition,tutoring,analytics,gradebook,review_curriculum,study_games,study_game_progress)&select=key,value",
         )
         kv = {r["key"]: r["value"] for r in (rows or []) if isinstance(r, dict)}
 
@@ -152,6 +152,7 @@ class StorageBackend:
                 "teaching_log": kv.get("teaching_log"),
                 "settings": kv.get("settings") if isinstance(kv.get("settings"), dict) else {},
                 "tuition": kv.get("tuition") if isinstance(kv.get("tuition"), dict) else None,
+                "tutoring": kv.get("tutoring") if isinstance(kv.get("tutoring"), dict) else None,
                 "analytics": kv.get("analytics") if isinstance(kv.get("analytics"), dict) else None,
                 "gradebook": kv.get("gradebook") if isinstance(kv.get("gradebook"), dict) else None,
                 "review_curriculum": kv.get("review_curriculum") if isinstance(kv.get("review_curriculum"), dict) else None,
@@ -187,6 +188,7 @@ class StorageBackend:
                 "teaching_log": seeded.get("teaching_log"),
                 "settings": seeded.get("settings", {}),
                 "tuition": seeded.get("tuition"),
+                "tutoring": seeded.get("tutoring"),
                 "analytics": seeded.get("analytics"),
                 "gradebook": seeded.get("gradebook"),
                 "review_curriculum": seeded.get("review_curriculum"),
@@ -209,6 +211,7 @@ class StorageBackend:
                     {"key": "teaching_log", "value": db["teaching_log"] or {}},
                     {"key": "settings", "value": db["settings"] or {}},
                     {"key": "tuition", "value": db["tuition"] or {}},
+                    {"key": "tutoring", "value": db["tutoring"] or {}},
                     {"key": "analytics", "value": db["analytics"] or {}},
                     {"key": "gradebook", "value": db["gradebook"] or {}},
                     {"key": "review_curriculum", "value": db["review_curriculum"] or {}},
@@ -245,6 +248,8 @@ class StorageBackend:
                     db["settings"] = {}
                 if not isinstance(db.get("tuition"), dict):
                     db["tuition"] = None
+                if not isinstance(db.get("tutoring"), dict):
+                    db["tutoring"] = None
                 if not isinstance(db.get("analytics"), dict):
                     db["analytics"] = None
                 if not isinstance(db.get("gradebook"), dict):
@@ -265,6 +270,7 @@ class StorageBackend:
         db.setdefault("teaching_log", None)
         db.setdefault("settings", {})
         db.setdefault("tuition", None)
+        db.setdefault("tutoring", None)
         db.setdefault("analytics", None)
         db.setdefault("gradebook", None)
         db.setdefault("review_curriculum", None)
@@ -297,7 +303,7 @@ class StorageBackend:
             payload = [
                 {
                     "key": k,
-                    "value": db.get(k) if db.get(k) is not None else ({} if k in ("teaching_log", "settings", "tuition", "analytics", "gradebook", "review_curriculum", "study_game_progress") else []),
+                    "value": db.get(k) if db.get(k) is not None else ({} if k in ("teaching_log", "settings", "tuition", "tutoring", "analytics", "gradebook", "review_curriculum", "study_game_progress") else []),
                 }
                 for k in target_keys
             ]

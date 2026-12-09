@@ -598,6 +598,101 @@ def ensure_tuition(db: dict) -> dict:
     return t
 
 
+def build_default_tutoring() -> dict:
+    return {
+        "students": [],
+    }
+
+
+def sanitize_tutoring_payload(raw: dict) -> dict:
+    students_in = raw.get("students") if isinstance(raw, dict) else []
+    if not isinstance(students_in, list):
+        students_in = []
+    clean_students = []
+    seen_ids = set()
+    for idx, st in enumerate(students_in):
+        if not isinstance(st, dict):
+            continue
+        sid = str(st.get("id") or f"tut-{idx + 1}").strip()[:80]
+        if not sid or sid in seen_ids:
+            sid = f"tut-{uuid.uuid4().hex[:8]}"
+        seen_ids.add(sid)
+        name = str(st.get("name") or "").strip()[:120]
+        if not name:
+            continue
+        grade = str(st.get("grade") or "").strip()[:30]
+        sched_in = st.get("weeklySchedule") if isinstance(st.get("weeklySchedule"), list) else []
+        clean_sched = []
+        seen_dows = set()
+        for item in sched_in:
+            if not isinstance(item, dict):
+                continue
+            try:
+                dow = int(item.get("dow"))
+            except (TypeError, ValueError):
+                continue
+            if dow < 0 or dow > 6 or dow in seen_dows:
+                continue
+            time_str = str(item.get("time") or "19:30").strip()[:5]
+            if not re.match(r"^\d{2}:\d{2}$", time_str):
+                time_str = "19:30"
+            seen_dows.add(dow)
+            clean_sched.append({"dow": dow, "time": time_str})
+        clean_sched.sort(key=lambda x: (7 if x["dow"] == 0 else x["dow"]))
+
+        abs_in = st.get("absences") if isinstance(st.get("absences"), list) else []
+        clean_abs = sorted({
+            str(d).strip()[:10]
+            for d in abs_in
+            if isinstance(d, str) and re.match(r"^\d{4}-\d{2}-\d{2}$", d.strip())
+        })
+
+        mk_in = st.get("makeups") if isinstance(st.get("makeups"), list) else []
+        clean_mk = []
+        seen_mk_ids = set()
+        for m_idx, mk in enumerate(mk_in):
+            if not isinstance(mk, dict):
+                continue
+            m_date = str(mk.get("date") or "").strip()[:10]
+            if not re.match(r"^\d{4}-\d{2}-\d{2}$", m_date):
+                continue
+            m_time = str(mk.get("time") or "18:30").strip()[:5]
+            if not re.match(r"^\d{2}:\d{2}$", m_time):
+                m_time = "18:30"
+            m_id = str(mk.get("id") or f"mk-{m_idx + 1}").strip()[:80]
+            if not m_id or m_id in seen_mk_ids:
+                m_id = f"mk-{uuid.uuid4().hex[:8]}"
+            seen_mk_ids.add(m_id)
+            for_date = str(mk.get("forDate") or "").strip()[:10]
+            if for_date and not re.match(r"^\d{4}-\d{2}-\d{2}$", for_date):
+                for_date = ""
+            entry = {"id": m_id, "date": m_date, "time": m_time}
+            if for_date:
+                entry["forDate"] = for_date
+            clean_mk.append(entry)
+        clean_mk.sort(key=lambda x: (x["date"], x["time"]))
+
+        clean_students.append({
+            "id": sid,
+            "name": name,
+            "grade": grade,
+            "weeklySchedule": clean_sched,
+            "absences": clean_abs,
+            "makeups": clean_mk,
+            "createdAt": str(st.get("createdAt") or now_iso()),
+        })
+    return {"students": clean_students}
+
+
+def ensure_tutoring(db: dict) -> dict:
+    tut = db.get("tutoring")
+    if not isinstance(tut, dict) or not isinstance(tut.get("students"), list):
+        tut = build_default_tutoring()
+        db["tutoring"] = tut
+        save_db(db, keys=["tutoring"])
+    return tut
+
+
 def _vn_month_label(month_key: str) -> str:
     m = re.match(r"^(\d{4})-(\d{2})$", str(month_key or ""))
     if not m:
@@ -2244,6 +2339,7 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                     "notificationSettings": ensure_notification_settings(db),
                     "pushStats": get_push_stats(db),
                     "tuition": ensure_tuition(db),
+                    "tutoring": ensure_tutoring(db),
                     "analytics": ensure_analytics(db),
                     "modelsSummary": models_summary,
                 })
@@ -3499,6 +3595,14 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 db["tuition"] = clean_tuition
                 save_db(db, keys=["tuition"])
                 return self.send_json(200, {"tuition": clean_tuition})
+
+            if path == "/api/admin/tutoring":
+                if not isinstance(body, dict):
+                    return self.send_json(400, {"error": "Dữ liệu học kèm không hợp lệ."})
+                clean_tutoring = sanitize_tutoring_payload(body)
+                db["tutoring"] = clean_tutoring
+                save_db(db, keys=["tutoring"])
+                return self.send_json(200, {"tutoring": clean_tutoring})
 
             if path == "/api/admin/gradebook":
                 if not isinstance(body, dict) or not isinstance(body.get("classes"), dict):

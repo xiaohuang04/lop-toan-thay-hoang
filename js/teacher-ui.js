@@ -1,4 +1,4 @@
-import { api } from './api.js?v=20261205a';
+import { api } from './api.js?v=20261209a';
 import {
   extractTextFromPdfFile,
   renderPdfBase64ToPngDataUrl,
@@ -83,6 +83,11 @@ import {
   renderNotificationsAdminSection,
   bindNotificationsAdminEvents,
 } from './notifications-admin.js?v=20261205a';
+import {
+  getTutoringCurrentMonthKey,
+  renderTutoringAdminSection,
+  bindTutoringAdminEvents,
+} from './tutoring-admin.js?v=20261209b';
 import { mountAnimatedDropzone } from './ux-dropzone.js?v=20261124z2';
 import { attachJellyTabs, createSaveProgressBar } from './ux-effects.js?v=20261201a';
 import {
@@ -141,7 +146,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
   const { showToast, openModal, closeModal, renderMath, setHeaderStatus } = uiHelpers;
 
   const state = {
-    subTab: 'feed', // 'feed' | 'exams' | 'tuition' | 'assignments' | 'analytics' | 'students'
+    subTab: 'feed', // 'feed' | 'exams' | 'tuition' | 'tutoring' | 'assignments' | 'analytics' | 'notifications' | 'students'
     data: {
       user: null,
       exams: [],
@@ -150,6 +155,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
       submissions: [],
       posts: [],
       tuition: null,
+      tutoring: null,
       analytics: null,
       modelsSummary: [],
     },
@@ -162,6 +168,8 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
     tuitionMonth: getCurrentMonthKey(),
     tuitionClass: 'all',
     tuitionStatus: 'all',
+    tutoringMonth: getTutoringCurrentMonthKey(),
+    tutoringStudentId: '',
     analyticsRange: 'all',
     analyticsView: 'students',
     analyticsClass: 'all',
@@ -181,6 +189,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
         submissions: res.submissions || [],
         posts: res.posts || [],
         tuition: res.tuition || null,
+        tutoring: res.tutoring || { students: [] },
         analytics: res.analytics || null,
         modelsSummary: res.modelsSummary || [],
       };
@@ -246,6 +255,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
       notificationSettings = null,
       pushStats = null,
       tuition,
+      tutoring,
       analytics,
       modelsSummary,
       storageMode,
@@ -254,6 +264,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
     const isCloud = storageMode === 'supabase';
     const unpaidCurCount = countMonthUnpaid(students, tuition);
     const pendingNotifCount = notifications.filter((n) => n.status === 'scheduled' || n.status === 'draft').length;
+    const tutoringCount = Array.isArray(tutoring?.students) ? tutoring.students.length : 0;
 
     rootEl.innerHTML = `
       <div class="role-hero teacher-hero">
@@ -341,6 +352,24 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
           </button>
 
           <button
+            class="subtab-btn ${state.subTab === 'tutoring' ? 'active' : ''}"
+            data-subtab="tutoring"
+            data-tooltip="Học kèm (${tutoringCount})"
+            aria-label="Học kèm"
+          >
+            <span class="subtab-ico">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="4" width="18" height="18" rx="2"/>
+                <line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/>
+                <line x1="3" y1="10" x2="21" y2="10"/>
+                <path d="M9 16l2 2 4-4"/>
+              </svg>
+            </span>
+            <span class="subtab-lbl">Học kèm</span>
+            <span class="badge badge-neutral subtab-count">${tutoringCount}</span>
+          </button>
+
+          <button
             class="subtab-btn ${state.subTab === 'analytics' ? 'active' : ''}"
             data-subtab="analytics"
             data-tooltip="Thống kê"
@@ -393,6 +422,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
         ${state.subTab === 'feed' ? renderFeedSection() : ''}
         ${state.subTab === 'exams' ? renderExamsSection() : ''}
         ${state.subTab === 'tuition' ? renderTuitionAdminSection({ students, classes: getKnownClasses(), tuition, state }) : ''}
+        ${state.subTab === 'tutoring' ? renderTutoringAdminSection({ tutoring, state }) : ''}
         ${state.subTab === 'assignments' ? renderMergedHomeworkSection() : ''}
         ${state.subTab === 'analytics' ? renderAnalyticsAdminSection({ students, classes: getKnownClasses(), modelsSummary, analytics, state }) : ''}
         ${state.subTab === 'notifications' ? renderNotificationsAdminSection({ notifications, notificationSettings, posts, assignments, classes: getKnownClasses(), pushStats, state }) : ''}
@@ -3056,6 +3086,27 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
           }
         },
         onRender: render,
+      });
+    }
+
+    // Tutoring (Học kèm) tab events
+    if (state.subTab === 'tutoring') {
+      bindTutoringAdminEvents({
+        rootEl,
+        tutoring: state.data.tutoring,
+        state,
+        uiHelpers,
+        onSaveTutoring: async (nextTutoring, successMsg) => {
+          try {
+            const res = await api.saveTutoring(nextTutoring);
+            state.data.tutoring = res.tutoring;
+            if (successMsg) showToast(successMsg, 'success');
+            render();
+          } catch (err) {
+            showToast(err.message || 'Không thể lưu dữ liệu học kèm.', 'error');
+          }
+        },
+        onReRender: () => render(),
       });
     }
 
