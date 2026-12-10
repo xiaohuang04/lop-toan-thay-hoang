@@ -303,14 +303,69 @@ function renderShortAnswerCellsHtml(val = '') {
 }
 
 const BULB_ICON_SVG = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.2 1 2v.3h6v-.3c0-.8.4-1.5 1-2A7 7 0 0 0 12 2z"/></svg>`;
+const ANS_ICON_SVG = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>`;
 
-function renderQuestionSolutionHtml(q, solKey, isShown, part = 0) {
+function normalizeTfAnswer(val) {
+  if (val === true || val === 'T' || val === 'true' || val === 'Đ') return 'T';
+  if (val === false || val === 'F' || val === 'false' || val === 'S') return 'F';
+  return '';
+}
+
+function questionHasRevealableAnswer(part, q) {
+  if (!q) return false;
+  if (part === 1) {
+    const ans = String(q.answer || '').trim().toUpperCase();
+    return Boolean(ans && Array.isArray(q.options) && q.options.some((o) => String(o.key || '').trim().toUpperCase() === ans));
+  }
+  if (part === 2) {
+    return Array.isArray(q.statements) && q.statements.some((st) => Boolean(normalizeTfAnswer(st.answer)));
+  }
+  if (part === 3 || part === 4) {
+    return Boolean(String(q.answer || '').trim());
+  }
+  return false;
+}
+
+function questionHasRevealableSolution(q) {
+  return Boolean(String(q?.explanation || '').trim());
+}
+
+function buildSlideRevealSteps(slide) {
+  if (!slide || !Array.isArray(slide.items)) return [];
+  const steps = [];
+  for (const it of slide.items) {
+    const qKey = `${slide.part}-${it.num}`;
+    // 1. Hiện Lời giải trước (nếu có)
+    if (questionHasRevealableSolution(it.q)) {
+      steps.push({ type: 'solution', key: qKey, num: it.num });
+    }
+    // 2. Sau đó mới hiện Đáp án (riêng Phần II Đúng/Sai hiện từng ý a, b, c, d)
+    if (slide.part === 2) {
+      const stmts = Array.isArray(it.q?.statements) ? it.q.statements : [];
+      for (const st of stmts) {
+        if (normalizeTfAnswer(st.answer)) {
+          steps.push({
+            type: 'tf-statement',
+            key: `${qKey}-${st.key}`,
+            num: it.num,
+            stKey: st.key,
+          });
+        }
+      }
+    } else if (questionHasRevealableAnswer(slide.part, it.q)) {
+      steps.push({ type: 'answer', key: qKey, num: it.num });
+    }
+  }
+  return steps;
+}
+
+function renderQuestionSolutionHtml(q, solKey, isShown, part = 0, ansAlreadyShown = false, isJustRevealed = false) {
   const rawExp = String(q?.explanation || '').trim();
-  const rawAns = part === 4 ? String(q?.answer || '').trim() : '';
+  const rawAns = part === 4 && !ansAlreadyShown ? String(q?.answer || '').trim() : '';
   if ((!rawExp && !rawAns) || !isShown) return '';
   const ansHtml = rawAns ? `<div class="ls-solution-ans" style="margin-bottom:${rawExp ? '8px' : '0'};"><strong>Đáp số:</strong> ${normalizeMathForSlides(rawAns)}</div>` : '';
   return `
-    <div class="ls-solution-box" data-ls-sol-box="${escapeAttr(solKey)}">
+    <div class="ls-solution-box ${isJustRevealed ? 'is-just-revealed' : ''}" data-ls-sol-box="${escapeAttr(solKey)}">
       <div class="ls-solution-head">
         <span class="ls-solution-badge">${BULB_ICON_SVG} Lời giải</span>
         <button type="button" class="ls-solution-close" data-ls-sol-toggle="${escapeAttr(solKey)}" title="Ẩn lời giải" aria-label="Ẩn lời giải">✕</button>
@@ -335,19 +390,22 @@ function renderQuestionBulbBtnHtml(q, solKey, isShown, part = 0) {
   `;
 }
 
-function renderQuestionBlockHtml(part, item, { dock, dockWidth, demoMarks, shownSolutions }) {
+function renderQuestionBlockHtml(part, item, { dock, dockWidth, demoMarks, shownSolutions, revealedAnswers, justRevealedKey, justRevealedSolKey }) {
   const { num, q } = item;
   const figHtml = String(q?.figureHtml || '').trim();
   const stemHtml = normalizeMathForSlides(q.stem || '') + (figHtml ? `<div class="ls-q-figures">${figHtml}</div>` : '');
   const solKey = `${part}-${num}`;
   const solShown = Boolean(shownSolutions?.has?.(solKey));
+  const ansShown = Boolean(revealedAnswers?.has?.(solKey));
   const bulbBtnHtml = renderQuestionBulbBtnHtml(q, solKey, solShown, part);
-  const solBoxHtml = renderQuestionSolutionHtml(q, solKey, solShown, part);
+  const solBoxHtml = renderQuestionSolutionHtml(q, solKey, solShown, part, ansShown, justRevealedSolKey === solKey);
 
   if (part === 1) {
     const opts = Array.isArray(q.options) ? q.options : [];
     const cols = estimateOptionsCols(opts, dock, dockWidth);
     const pickedKey = demoMarks.p1[num] || '';
+    const correctKey = String(q.answer || '').trim().toUpperCase();
+    const isJustRevealed = justRevealedKey === solKey;
     return `
       <div class="ls-q-block is-p1" data-q-block="1-${num}">
         <div class="ls-q-stem">
@@ -359,16 +417,18 @@ function renderQuestionBlockHtml(part, item, { dock, dockWidth, demoMarks, shown
           ${opts
             .map((o) => {
               const isPicked = pickedKey === o.key;
+              const isCorrect = ansShown && correctKey && String(o.key || '').trim().toUpperCase() === correctKey;
               return `
                 <button
                   type="button"
-                  class="ls-opt-item is-clickable ${isPicked ? 'is-picked' : ''}"
+                  class="ls-opt-item is-clickable ${isPicked ? 'is-picked' : ''} ${isCorrect ? 'is-ans-correct' : ''} ${isCorrect && isJustRevealed ? 'is-just-revealed' : ''}"
                   data-demo-p1="${num}"
                   data-demo-opt="${escapeAttr(o.key)}"
                   aria-pressed="${isPicked ? 'true' : 'false'}"
                 >
                   <span class="ls-opt-key">${escapeHtml(o.key)}</span>
                   <span class="ls-opt-val">${normalizeMathForSlides(o.text || '')}</span>
+                  ${isCorrect ? '<span class="ls-opt-check" aria-label="Đáp án đúng">✓</span>' : ''}
                 </button>
               `;
             })
@@ -392,10 +452,15 @@ function renderQuestionBlockHtml(part, item, { dock, dockWidth, demoMarks, shown
           ${stmts
             .map((st) => {
               const markKey = `${num}-${st.key}`;
-              const val = demoMarks.p2[markKey] || '';
+              const stRevealKey = `2-${num}-${st.key}`;
+              const stRevealed = Boolean(revealedAnswers?.has?.(stRevealKey) || ansShown);
+              const correctVal = stRevealed ? normalizeTfAnswer(st.answer) : '';
+              const val = correctVal || demoMarks.p2[markKey] || '';
               const rowCls = val === 'T' ? 'is-mark-true' : val === 'F' ? 'is-mark-false' : '';
+              const revCls = correctVal ? 'is-ans-revealed' : '';
+              const justCls = correctVal && justRevealedKey === stRevealKey ? 'is-just-revealed' : '';
               return `
-                <div class="ls-tf-row ${rowCls}" data-tf-row="${escapeAttr(markKey)}">
+                <div class="ls-tf-row ${rowCls} ${revCls} ${justCls}" data-tf-row="${escapeAttr(markKey)}">
                   <span class="ls-tf-key">${escapeHtml(st.key)})</span>
                   <span class="ls-tf-val">${normalizeMathForSlides(st.text || '')}</span>
                   <div class="ls-tf-actions" role="group" aria-label="Đánh dấu Đúng/Sai ý ${escapeAttr(st.key)}">
@@ -429,7 +494,9 @@ function renderQuestionBlockHtml(part, item, { dock, dockWidth, demoMarks, shown
   }
 
   if (part === 3) {
-    const curVal = demoMarks.p3[num] || '';
+    const officialAns = String(q.answer || '').trim();
+    const showOfficial = ansShown && Boolean(officialAns);
+    const curVal = showOfficial ? officialAns : (demoMarks.p3[num] || '');
     return `
       <div class="ls-q-block is-p3" data-q-block="3-${num}">
         <div class="ls-q-stem">
@@ -437,7 +504,7 @@ function renderQuestionBlockHtml(part, item, { dock, dockWidth, demoMarks, shown
           <span class="ls-q-num">Câu ${num}.</span>
           <span class="ls-q-text">${stemHtml}</span>
         </div>
-        <div class="ls-sa-box" data-sa-wrap="${num}">
+        <div class="ls-sa-box ${showOfficial ? 'is-ans-correct' : ''}" data-sa-wrap="${num}">
           <span class="ls-sa-lbl">Đáp số:</span>
           <div class="ls-sa-cells-wrap" title="Bấm vào để gõ đáp số minh họa">
             <div class="ls-sa-cells" data-sa-cells="${num}">
@@ -455,13 +522,17 @@ function renderQuestionBlockHtml(part, item, { dock, dockWidth, demoMarks, shown
               value="${escapeAttr(curVal)}"
             />
           </div>
-          <button
-            type="button"
-            class="ls-sa-clear ${curVal ? '' : 'hidden'}"
-            data-demo-p3-clear="${num}"
-            title="Xóa đáp số"
-            aria-label="Xóa đáp số"
-          >✕</button>
+          ${
+            showOfficial
+              ? ''
+              : `<button
+                  type="button"
+                  class="ls-sa-clear ${curVal ? '' : 'hidden'}"
+                  data-demo-p3-clear="${num}"
+                  title="Xóa đáp số"
+                  aria-label="Xóa đáp số"
+                >✕</button>`
+          }
         </div>
         ${solBoxHtml}
       </div>
@@ -469,6 +540,7 @@ function renderQuestionBlockHtml(part, item, { dock, dockWidth, demoMarks, shown
   }
 
   // Part 4 (Essay / Tự luận)
+  const p4Ans = ansShown ? String(q?.answer || '').trim() : '';
   return `
     <div class="ls-q-block is-p4" data-q-block="4-${num}">
       <div class="ls-q-stem">
@@ -476,6 +548,7 @@ function renderQuestionBlockHtml(part, item, { dock, dockWidth, demoMarks, shown
         <span class="ls-q-num">Câu ${num}.</span>
         <span class="ls-q-text">${stemHtml}</span>
       </div>
+      ${p4Ans ? `<div class="ls-p4-ans-box ${justRevealedKey === solKey ? 'is-just-revealed' : ''}" data-ls-ans-box="4-${num}"><span class="ls-p4-ans-tag">Đáp số</span><span>${normalizeMathForSlides(p4Ans)}</span></div>` : ''}
       ${solBoxHtml}
     </div>
   `;
@@ -494,7 +567,7 @@ export function createLectureSlidesController({ uiHelpers }) {
     slideIdx: 0,
     dock: 'full', // 'left' | 'full' | 'right'
     dockWidth: 48, // percent when docked left or right (34..68)
-    fontScale: 100, // 75..155
+    fontScale: 100, // 75..200
     showIndex: false,
     hideToolbar: false,
     isFullscreen: false,
@@ -511,6 +584,11 @@ export function createLectureSlidesController({ uiHelpers }) {
       p3: {}, // { [qNum]: string }
     },
     shownSolutions: new Set(), // `${part}-${num}`
+    answerStepMode: false, // When ON, Next reveals Solution -> Answer -> Next Slide
+    revealedAnswers: new Set(), // `${part}-${num}` or `2-${num}-${stKey}`
+    justRevealedKey: null,
+    justRevealedSolKey: null,
+    lastRenderedSlideIdx: -1,
   };
 
   let mountEl = null;
@@ -531,6 +609,33 @@ export function createLectureSlidesController({ uiHelpers }) {
     return document.fullscreenElement || document.webkitFullscreenElement || null;
   }
 
+  function isBrowserF11Fullscreen() {
+    if (getNativeFsElement()) return false;
+    try {
+      if (window.matchMedia && window.matchMedia('(display-mode: fullscreen)').matches) {
+        return true;
+      }
+    } catch {}
+    return false;
+  }
+
+  function syncF11FullscreenState() {
+    if (!state.deck) return;
+    if (getNativeFsElement()) return;
+    const f11Now = isBrowserF11Fullscreen();
+    if (f11Now && !state.isFullscreen) {
+      state.isFullscreen = true;
+      state.fsMode = 'f11';
+      document.body.classList.add('ls-fs-body-lock');
+      renderCurrent();
+    } else if (!f11Now && state.isFullscreen && state.fsMode === 'f11') {
+      state.isFullscreen = false;
+      state.fsMode = null;
+      document.body.classList.remove('ls-fs-body-lock');
+      renderCurrent();
+    }
+  }
+
   function exitAllFullscreen({ rerender = true } = {}) {
     const nativeEl = getNativeFsElement();
     if (nativeEl) {
@@ -546,13 +651,14 @@ export function createLectureSlidesController({ uiHelpers }) {
 
   function enterFullscreen() {
     state.isFullscreen = true;
-    state.fsMode = 'css';
+    state.fsMode = isBrowserF11Fullscreen() ? 'f11' : 'css';
     document.body.classList.add('ls-fs-body-lock');
     renderCurrent();
 
-    // Request native fullscreen on the persistent mountEl (NOT #lsPlayerShell, which is replaced by renderCurrent())
-    // so navigating slides (Next/Prev) or toggling toolbar controls NEVER detaches the fullscreenElement!
-    const fsTarget = mountEl || document.documentElement;
+    if (state.fsMode === 'f11') return;
+
+    // Request native fullscreen on documentElement so Web Fullscreen & Browser F11 are 100% unified
+    const fsTarget = document.documentElement || mountEl;
     if (!fsTarget) return;
     const req = fsTarget.requestFullscreen || fsTarget.webkitRequestFullscreen;
     if (typeof req === 'function') {
@@ -636,6 +742,12 @@ export function createLectureSlidesController({ uiHelpers }) {
     state.showIndex = false;
     state.demoMarks = { p1: {}, p2: {}, p3: {} };
     state.shownSolutions = new Set();
+    state.revealedAnswers = new Set();
+    if (isBrowserF11Fullscreen()) {
+      state.isFullscreen = true;
+      state.fsMode = 'f11';
+      document.body.classList.add('ls-fs-body-lock');
+    }
     renderCurrent();
   }
 
@@ -814,8 +926,22 @@ export function createLectureSlidesController({ uiHelpers }) {
     const missingImgInfo = scanMissingImages(state.deck);
     const otherWarnings = (state.warnings || []).filter((w) => !String(w).includes('\\includegraphics'));
 
+    const slideSteps = state.answerStepMode ? buildSlideRevealSteps(cur) : [];
+    const nextUnrevealedStep = state.answerStepMode ? slideSteps.find((st) => !isStepRevealed(st)) : null;
+    const hasRevealedStepOnCur = state.answerStepMode && slideSteps.some((st) => isStepRevealed(st));
+    const prevDisabled = state.slideIdx === 0 && !hasRevealedStepOnCur;
+    const nextDisabled = state.slideIdx >= slides.length - 1 && !nextUnrevealedStep;
+    const nextBtnTitle = nextUnrevealedStep
+      ? nextUnrevealedStep.type === 'solution'
+        ? `Hiện lời giải Câu ${nextUnrevealedStep.num} (→)`
+        : nextUnrevealedStep.type === 'tf-statement'
+          ? `Hiện đáp án Câu ${nextUnrevealedStep.num} ý ${nextUnrevealedStep.stKey}) (→)`
+          : `Hiện đáp án Câu ${nextUnrevealedStep.num} (→)`
+      : 'Trang sau (→)';
+    const prevBtnTitle = hasRevealedStepOnCur ? 'Lùi 1 bước hiện đáp án/lời giải (←)' : 'Trang trước (←)';
+
     return `
-      <div class="ls-player-shell ${state.isFullscreen ? 'is-fs' : ''} ${state.hideToolbar ? 'is-bar-hidden' : ''}" id="lsPlayerShell">
+      <div class="ls-player-shell ${state.isFullscreen ? 'is-fs' : ''}" id="lsPlayerShell">
         <!-- Compact Single-Row Control Toolbar -->
         <div class="ls-toolbar" id="lsToolbar">
           <div class="ls-tb-left">
@@ -923,6 +1049,19 @@ export function createLectureSlidesController({ uiHelpers }) {
               </svg>
             </button>
 
+            <!-- Answer Step-Reveal Toggle -->
+            <button
+              type="button"
+              class="ls-tb-btn ls-ans-mode-btn ${state.answerStepMode ? 'is-ans-active' : ''}"
+              id="btnLsAnswerMode"
+              title="${state.answerStepMode ? 'Đang bật chế độ hiện đáp án & lời giải theo phím Next (Phím A để tắt)' : 'Bật chế độ hiện đáp án & lời giải từng câu khi bấm Next (Phím A)'}"
+              aria-label="Bật/tắt chế độ hiện đáp án theo phím Next"
+              aria-pressed="${state.answerStepMode ? 'true' : 'false'}"
+            >
+              ${ANS_ICON_SVG}
+              <span>Đáp án</span>
+            </button>
+
             <!-- Lightbulb Solution Toggle -->
             <button
               type="button"
@@ -945,38 +1084,18 @@ export function createLectureSlidesController({ uiHelpers }) {
               </svg>
             </button>
             <div class="ls-nav-pair">
-              <button type="button" class="ls-tb-btn is-icon" id="btnLsPrev" ${state.slideIdx === 0 ? 'disabled' : ''} title="Trang trước (←)" aria-label="Trang trước">◀</button>
-              <button type="button" class="ls-tb-btn is-icon" id="btnLsNext" ${state.slideIdx >= slides.length - 1 ? 'disabled' : ''} title="Trang sau (→)" aria-label="Trang sau">▶</button>
+              <button type="button" class="ls-tb-btn is-icon" id="btnLsPrev" ${prevDisabled ? 'disabled' : ''} title="${escapeAttr(prevBtnTitle)}" aria-label="${escapeAttr(prevBtnTitle)}">◀</button>
+              <button type="button" class="ls-tb-btn is-icon" id="btnLsNext" ${nextDisabled ? 'disabled' : ''} title="${escapeAttr(nextBtnTitle)}" aria-label="${escapeAttr(nextBtnTitle)}">▶</button>
             </div>
-            <button type="button" class="ls-tb-btn is-primary" id="btnLsFullscreen" title="${state.isFullscreen ? 'Thoát toàn màn hình (Esc / F)' : 'Toàn màn hình (Phím F)'}">
+            <button type="button" class="ls-tb-btn is-primary" id="btnLsFullscreen" title="${state.isFullscreen ? 'Thoát toàn màn hình (Esc / F11 / F)' : 'Toàn màn hình (F11 / F)'}">
               ${
                 state.isFullscreen
                   ? `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg><span>Thu nhỏ</span>`
                   : `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg><span>Toàn màn hình</span>`
               }
             </button>
-            <button type="button" class="ls-tb-btn is-ghost" id="btnLsHideBar" title="Ẩn thanh công cụ">Ẩn</button>
           </div>
         </div>
-
-        ${
-          state.hideToolbar
-            ? `
-              <div class="ls-mini-float">
-                <button type="button" class="ls-mini-btn" id="btnLsPrevFloat" ${state.slideIdx === 0 ? 'disabled' : ''} title="Trang trước">◀</button>
-                <span class="ls-mini-counter">${state.slideIdx + 1}/${slides.length}</span>
-                <button type="button" class="ls-mini-btn" id="btnLsNextFloat" ${state.slideIdx >= slides.length - 1 ? 'disabled' : ''} title="Trang sau">▶</button>
-                <button type="button" class="ls-mini-btn ${state.dock === 'left' ? 'active' : ''}" data-ls-dock="left" title="Dồn trái">◧</button>
-                <button type="button" class="ls-mini-btn ${state.dock === 'full' ? 'active' : ''}" data-ls-dock="full" title="Chuẩn">⬜</button>
-                <button type="button" class="ls-mini-btn ${state.dock === 'right' ? 'active' : ''}" data-ls-dock="right" title="Dồn phải">◨</button>
-                <button type="button" class="ls-mini-btn ${state.laserOn ? 'is-laser-mini' : ''}" id="btnLsLaserFloat" title="Bút laser đỏ (Phím L)">●</button>
-                <button type="button" class="ls-mini-btn ${allSlideSolutionsShown ? 'is-sol-mini' : ''}" id="btnLsSolutionFloat" title="Hiện/ẩn lời giải (Phím G)" aria-label="Hiện/ẩn lời giải">${BULB_ICON_SVG}</button>
-                <button type="button" class="ls-mini-btn" id="btnLsFullscreenFloat" title="${state.isFullscreen ? 'Thu nhỏ' : 'Toàn màn hình'}">${state.isFullscreen ? '✕' : '⛶'}</button>
-                <button type="button" class="ls-mini-btn" id="btnLsShowBar" title="Hiện lại thanh công cụ">Hiện thanh</button>
-              </div>
-            `
-            : ''
-        }
 
         ${
           state.laserOn
@@ -1051,6 +1170,9 @@ export function createLectureSlidesController({ uiHelpers }) {
                     dockWidth: state.dockWidth,
                     demoMarks: state.demoMarks,
                     shownSolutions: state.shownSolutions,
+                    revealedAnswers: state.revealedAnswers,
+                    justRevealedKey: state.justRevealedKey,
+                    justRevealedSolKey: state.justRevealedSolKey,
                   })
                 )
                 .join('')}
@@ -1133,10 +1255,25 @@ export function createLectureSlidesController({ uiHelpers }) {
       return;
     }
 
+    const sameSlide = state.lastRenderedSlideIdx === state.slideIdx;
+    const prevStageScroll = sameSlide ? (mountEl.querySelector('#lsStage')?.scrollTop || 0) : 0;
+
     mountEl.innerHTML = renderStageHtml();
+    state.lastRenderedSlideIdx = state.slideIdx;
+    state.justRevealedKey = null;
+    state.justRevealedSolKey = null;
     bindStageEvents();
+    const newStageEl = mountEl.querySelector('#lsStage');
+    if (sameSlide && newStageEl && prevStageScroll > 0) {
+      newStageEl.scrollTop = prevStageScroll;
+    }
     const colEl = mountEl.querySelector('#lsContentCol');
-    renderMath?.(colEl, () => autoLayoutOptionGrids(colEl));
+    renderMath?.(colEl, () => {
+      autoLayoutOptionGrids(colEl);
+      if (sameSlide && newStageEl && prevStageScroll > 0) {
+        newStageEl.scrollTop = prevStageScroll;
+      }
+    });
   }
 
   function bindLauncherEvents() {
@@ -1216,8 +1353,101 @@ export function createLectureSlidesController({ uiHelpers }) {
     });
   }
 
+  function isStepRevealed(step) {
+    if (!step) return false;
+    return step.type === 'solution' ? state.shownSolutions.has(step.key) : state.revealedAnswers.has(step.key);
+  }
+
+  function scrollRevealedStepIntoView(step) {
+    if (!step || !mountEl) return;
+    requestAnimationFrame(() => {
+      const target =
+        step.type === 'solution'
+          ? mountEl.querySelector(`[data-ls-sol-box="${step.key}"]`)
+          : step.type === 'tf-statement'
+            ? mountEl.querySelector(`[data-tf-row="${step.num}-${step.stKey}"]`)
+            : mountEl.querySelector(`[data-q-block="${step.key}"]`);
+      target?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+    });
+  }
+
+  function toggleAnswerStepMode() {
+    state.answerStepMode = !state.answerStepMode;
+    if (!state.answerStepMode) {
+      state.revealedAnswers.clear();
+      state.shownSolutions.clear();
+    }
+    renderCurrent();
+  }
+
   function stepSlide(delta) {
     const slides = getSlides();
+    if (!slides.length) return;
+
+    if (state.answerStepMode) {
+      const cur = slides[state.slideIdx];
+      const steps = buildSlideRevealSteps(cur);
+
+      if (delta > 0) {
+        const nextStep = steps.find((st) => !isStepRevealed(st));
+        if (nextStep) {
+          if (nextStep.type === 'solution') {
+            state.shownSolutions.add(nextStep.key);
+            state.justRevealedKey = null;
+            state.justRevealedSolKey = nextStep.key;
+          } else {
+            state.revealedAnswers.add(nextStep.key);
+            state.justRevealedKey = nextStep.key;
+            state.justRevealedSolKey = null;
+          }
+          renderCurrent();
+          scrollRevealedStepIntoView(nextStep);
+          return;
+        }
+        // All steps on current slide revealed -> move to next slide (clean state for the new slide)
+        if (state.slideIdx < slides.length - 1) {
+          state.slideIdx += 1;
+          const nextSlide = slides[state.slideIdx];
+          if (nextSlide) {
+            nextSlide.items.forEach((it) => {
+              const k = `${nextSlide.part}-${it.num}`;
+              state.revealedAnswers.delete(k);
+              state.shownSolutions.delete(k);
+              if (nextSlide.part === 2 && Array.isArray(it.q?.statements)) {
+                it.q.statements.forEach((st) => state.revealedAnswers.delete(`${k}-${st.key}`));
+              }
+            });
+          }
+          renderCurrent();
+        }
+        return;
+      }
+
+      if (delta < 0) {
+        let lastRevealed = null;
+        for (let i = steps.length - 1; i >= 0; i--) {
+          if (isStepRevealed(steps[i])) {
+            lastRevealed = steps[i];
+            break;
+          }
+        }
+        if (lastRevealed) {
+          if (lastRevealed.type === 'solution') {
+            state.shownSolutions.delete(lastRevealed.key);
+          } else {
+            state.revealedAnswers.delete(lastRevealed.key);
+          }
+          renderCurrent();
+          return;
+        }
+        if (state.slideIdx > 0) {
+          state.slideIdx -= 1;
+          renderCurrent();
+        }
+        return;
+      }
+    }
+
     const next = Math.max(0, Math.min(slides.length - 1, state.slideIdx + delta));
     if (next !== state.slideIdx) {
       state.slideIdx = next;
@@ -1631,14 +1861,12 @@ export function createLectureSlidesController({ uiHelpers }) {
       renderCurrent();
     });
     mountEl.querySelector('#btnLsFontUp')?.addEventListener('click', () => {
-      state.fontScale = Math.min(155, state.fontScale + 10);
+      state.fontScale = Math.min(200, state.fontScale + 10);
       renderCurrent();
     });
 
     mountEl.querySelector('#btnLsPrev')?.addEventListener('click', () => stepSlide(-1));
     mountEl.querySelector('#btnLsNext')?.addEventListener('click', () => stepSlide(1));
-    mountEl.querySelector('#btnLsPrevFloat')?.addEventListener('click', () => stepSlide(-1));
-    mountEl.querySelector('#btnLsNextFloat')?.addEventListener('click', () => stepSlide(1));
 
     mountEl.querySelector('#btnLsIndex')?.addEventListener('click', () => {
       state.showIndex = !state.showIndex;
@@ -1666,11 +1894,9 @@ export function createLectureSlidesController({ uiHelpers }) {
     });
 
     mountEl.querySelector('#btnLsFullscreen')?.addEventListener('click', toggleFullscreen);
-    mountEl.querySelector('#btnLsFullscreenFloat')?.addEventListener('click', toggleFullscreen);
     mountEl.querySelector('#btnLsLaser')?.addEventListener('click', toggleLaser);
-    mountEl.querySelector('#btnLsLaserFloat')?.addEventListener('click', toggleLaser);
+    mountEl.querySelector('#btnLsAnswerMode')?.addEventListener('click', toggleAnswerStepMode);
     mountEl.querySelector('#btnLsSolution')?.addEventListener('click', toggleCurrentSlideSolutions);
-    mountEl.querySelector('#btnLsSolutionFloat')?.addEventListener('click', toggleCurrentSlideSolutions);
     mountEl.querySelectorAll('[data-ls-sol-toggle]').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -1779,15 +2005,6 @@ export function createLectureSlidesController({ uiHelpers }) {
       }
     });
 
-    mountEl.querySelector('#btnLsHideBar')?.addEventListener('click', () => {
-      state.hideToolbar = true;
-      renderCurrent();
-    });
-    mountEl.querySelector('#btnLsShowBar')?.addEventListener('click', () => {
-      state.hideToolbar = false;
-      renderCurrent();
-    });
-
     bindInteractiveDemoMarks();
     enhanceSlideFigures();
     initLaserEngine();
@@ -1815,9 +2032,12 @@ export function createLectureSlidesController({ uiHelpers }) {
         setDock('right');
       } else if (e.key === 'l' || e.key === 'L') {
         toggleLaser();
+      } else if (e.key === 'a' || e.key === 'A') {
+        toggleAnswerStepMode();
       } else if (e.key === 'g' || e.key === 'G') {
         toggleCurrentSlideSolutions();
-      } else if (e.key === 'f' || e.key === 'F') {
+      } else if (e.key === 'F11' || e.key === 'f' || e.key === 'F') {
+        e.preventDefault();
         toggleFullscreen();
       } else if (e.key === 'Escape') {
         if (state.zoomedFigSrc) {
@@ -1843,6 +2063,7 @@ export function createLectureSlidesController({ uiHelpers }) {
       }
     };
     stageResizeHandler = () => {
+      syncF11FullscreenState();
       const colEl = mountEl?.querySelector('#lsContentCol');
       if (!colEl) return;
       fitInlineMath?.(colEl);

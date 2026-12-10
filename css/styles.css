@@ -18501,6 +18501,8 @@ body:has(#panel-review.active) {
   background: #fffdf5;
   border: 1px solid #fde68a;
   border-left: 3.5px solid #f59e0b;
+}
+.ls-solution-box.is-just-revealed {
   animation: fadeIn 0.2s ease;
 }
 
@@ -22772,4 +22774,123 @@ body:has(#panel-review.active) {
     width: 100%;
     justify-content: center;
   }
+}
+
+/* =========================================================
+   LECTURE SLIDES: ANSWER STEP-REVEAL MODE (Đáp án -> Lời giải -> Trang sau)
+   ========================================================= */
+.ls-ans-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #475569;
+  font-weight: 600;
+  transition: background 0.16s, color 0.16s, border-color 0.16s;
+}
+.ls-ans-mode-btn:hover {
+  color: #047857;
+  border-color: #6ee7b7;
+  background: #ecfdf5;
+}
+.ls-ans-mode-btn.is-ans-active {
+  background: #059669;
+  border-color: #059669;
+  color: #ffffff;
+}
+.ls-ans-mode-btn.is-ans-active:hover {
+  background: #047857;
+  border-color: #047857;
+  color: #ffffff;
+}
+.ls-mini-btn.is-ans-mini {
+  background: #059669;
+  color: #ffffff;
+  border-color: #059669;
+}
+
+/* Part I: Revealed correct MCQ option (emerald, zero layout shift) */
+.ls-opt-item.is-ans-correct {
+  position: relative;
+  background: #ecfdf5;
+  border-color: #10b981;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.16);
+}
+.ls-opt-item.is-just-revealed,
+.ls-tf-row.is-just-revealed,
+.ls-p4-ans-box.is-just-revealed {
+  animation: lsOptPop 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.ls-opt-item.is-ans-correct .ls-opt-key {
+  background: #059669;
+  border-color: #059669;
+  color: #ffffff;
+}
+.ls-opt-item.is-ans-correct .ls-opt-val {
+  color: #064e3b;
+  font-weight: 600;
+}
+.ls-opt-check {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  width: 21px;
+  height: 21px;
+  border-radius: 999px;
+  background: #059669;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid #ffffff;
+  pointer-events: none;
+}
+
+/* Part II: Revealed True/False row */
+.ls-tf-row.is-ans-revealed {
+  /* animation applied only via .is-just-revealed so previous rows stay still */
+}
+
+/* Part III: Revealed Short Answer cells (emerald) */
+.ls-sa-box.is-ans-correct .ls-sa-cell.is-filled {
+  border-color: #059669;
+  background: #ecfdf5;
+  color: #065f46;
+}
+.ls-sa-ans-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #d1fae5;
+  color: #065f46;
+  font-size: 0.78em;
+  font-weight: 700;
+  margin-left: 4px;
+}
+
+/* Part IV: Revealed Essay answer box */
+.ls-p4-ans-box {
+  margin-top: 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #ecfdf5;
+  border: 1.5px solid #6ee7b7;
+  color: #065f46;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.ls-p4-ans-tag {
+  font-size: 0.8em;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #059669;
+  color: #ffffff;
+  flex-shrink: 0;
 }
