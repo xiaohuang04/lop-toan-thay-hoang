@@ -90,6 +90,26 @@ export const api = {
   // Admin 1-on-1 Tutoring Management (Quản lý HS học kèm)
   saveTutoring: (tutoring) => request('/api/admin/tutoring', { method: 'PUT', body: tutoring }),
 
+  // Admin OMR Grader (Chấm phiếu trắc nghiệm TN Maker)
+  getOmrExams: () => request('/api/admin/omr/exams'),
+  getOmrExam: (id) => request(`/api/admin/omr/exams/${encodeURIComponent(id)}`),
+  createOmrExam: (payload) => request('/api/admin/omr/exams', { method: 'POST', body: payload }),
+  updateOmrExam: (id, payload) => request(`/api/admin/omr/exams/${encodeURIComponent(id)}`, { method: 'PUT', body: payload }),
+  deleteOmrExam: (id) => request(`/api/admin/omr/exams/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  importOmrExcel: (id, payload) =>
+    request(`/api/admin/omr/exams/${encodeURIComponent(id)}/import-excel`, { method: 'POST', body: payload }),
+  saveOmrSheet: (id, payload) =>
+    request(`/api/admin/omr/exams/${encodeURIComponent(id)}/sheets`, { method: 'POST', body: payload }),
+  updateOmrSheet: (examId, sheetId, payload) =>
+    request(`/api/admin/omr/exams/${encodeURIComponent(examId)}/sheets/${encodeURIComponent(sheetId)}`, {
+      method: 'PUT',
+      body: payload,
+    }),
+  deleteOmrSheet: (examId, sheetId) =>
+    request(`/api/admin/omr/exams/${encodeURIComponent(examId)}/sheets/${encodeURIComponent(sheetId)}`, {
+      method: 'DELETE',
+    }),
+
   // Student Access & Model-Click Analytics
   resetAnalytics: () => request('/api/admin/analytics', { method: 'DELETE' }),
   trackModelClick: (modelId) => {

@@ -1,4 +1,4 @@
-import { api, setToken } from './api.js?v=20261209a';
+import { api, setToken } from './api.js?v=20261211a';
 import { createExamRunner } from './exam-runner.js?v=20261204i';
 import { createTeacherController } from './teacher-ui.js?v=20261209b';
 import { createStudentController } from './student-ui.js?v=20261205a';
@@ -11,6 +11,7 @@ import { createGameHubController } from './game-hub.js?v=20261206ac';
 import { createTeachingLogController } from './teaching-log.js?v=20261125h';
 import { createGradebookController } from './gradebook.js?v=20261127u';
 import { createLectureSlidesController } from './lecture-slides.js?v=20261210f';
+import { createOmrGraderController } from './omr-grader.js?v=20261212a';
 import { createMathReviewController } from './math-review.js?v=20261206ac';
 import { escapeHtml, escapeAttr, formatDateOnlyVN, parseVnDateOnlyToIso } from './exam-engine.js?v=20261127p';
 import { mountAnimatedDropzone } from './ux-dropzone.js?v=20261124z2';
@@ -277,6 +278,9 @@ const studentCtrl = createStudentController({
 
 function parseRouteFromLocation() {
   const raw = (window.location.pathname || '/').replace(/\/+$/, '') || '/';
+  if (raw === '/cham-phieu' || raw.startsWith('/cham-phieu/')) {
+    return { tab: 'omr' };
+  }
   if (raw === '/so-diem' || raw.startsWith('/so-diem/')) {
     const rest = raw.slice('/so-diem'.length).replace(/^\/+/, '');
     if (rest === 'thong-ke') {
@@ -387,6 +391,9 @@ const gradebookCtrl = createGradebookController({
   },
 });
 
+const omrGraderCtrl = createOmrGraderController({ uiHelpers });
+const omrRoot = document.getElementById('omrRoot');
+
 const mathReviewCtrl = createMathReviewController({
   rootEl: document.getElementById('reviewRoot'),
   uiHelpers,
@@ -422,6 +429,7 @@ const tabBtnReview = document.getElementById('tabBtnReview');
 const tabBtnSlides = document.getElementById('tabBtnSlides');
 const tabBtnTeachingLog = document.getElementById('tabBtnTeachingLog');
 const tabBtnGradebook = document.getElementById('tabBtnGradebook');
+const tabBtnOmr = document.getElementById('tabBtnOmr');
 const tabBtnLiveGame = document.getElementById('tabBtnLiveGame');
 const tabExamLabel = document.getElementById('tabExamLabel');
 const btnGuestGoLogin = document.getElementById('btnGuestGoLogin');
@@ -434,6 +442,7 @@ const panels = {
   slides: document.getElementById('panel-slides'),
   'teaching-log': document.getElementById('panel-teaching-log'),
   gradebook: document.getElementById('panel-gradebook'),
+  omr: document.getElementById('panel-omr'),
   'live-game': document.getElementById('panel-live-game'),
 };
 
@@ -467,6 +476,8 @@ function updateDocumentTitle(tabName) {
     document.title = 'Trình chiếu bài giảng — Lớp toán thầy Hoàng';
   } else if (tabName === 'live-game') {
     document.title = 'Game tương tác — Lớp toán thầy Hoàng';
+  } else if (tabName === 'omr') {
+    document.title = 'Chấm phiếu trắc nghiệm — Lớp toán thầy Hoàng';
   } else if (tabName === 'gradebook') {
     document.title = 'Sổ điểm — Lớp toán thầy Hoàng';
   } else if (tabName === 'teaching-log') {
@@ -489,8 +500,8 @@ function switchTab(tabName, { updateUrl = true, replaceUrl = false, routeOpts = 
   if (!currentUser) {
     tabName = 'review';
   }
-  // Guard Admin-only Trình chiếu, Sổ báo giảng, Sổ điểm & Game tương tác tabs
-  if ((tabName === 'slides' || tabName === 'teaching-log' || tabName === 'gradebook' || tabName === 'live-game') && currentUser?.role !== 'admin') {
+  // Guard Admin-only Trình chiếu, Sổ báo giảng, Sổ điểm, Chấm phiếu & Game tương tác tabs
+  if ((tabName === 'slides' || tabName === 'teaching-log' || tabName === 'gradebook' || tabName === 'omr' || tabName === 'live-game') && currentUser?.role !== 'admin') {
     tabName = 'exam';
   }
   // Guard Mô hình tương tác when visibility is set to Admin-only
@@ -500,6 +511,9 @@ function switchTab(tabName, { updateUrl = true, replaceUrl = false, routeOpts = 
 
   if (tabName !== 'slides') {
     lectureSlidesCtrl.cleanup();
+  }
+  if (tabName !== 'omr') {
+    omrGraderCtrl.cleanup();
   }
 
   tabButtons.forEach((btn) => {
@@ -520,6 +534,11 @@ function switchTab(tabName, { updateUrl = true, replaceUrl = false, routeOpts = 
       syncBrowserUrl('/trinh-chieu', { replace: replaceUrl });
     }
     lectureSlidesCtrl.mount(slidesRoot, { exams: teacherCtrl.getExams?.() || [] });
+  } else if (tabName === 'omr') {
+    if (updateUrl) {
+      syncBrowserUrl('/cham-phieu', { replace: replaceUrl });
+    }
+    omrGraderCtrl.mount(omrRoot);
   } else if (tabName === 'live-game') {
     if (updateUrl) {
       syncBrowserUrl('/game-tuong-tac', { replace: replaceUrl });
@@ -796,6 +815,9 @@ function updateUserHeader() {
   }
   if (tabBtnGradebook) {
     tabBtnGradebook.classList.toggle('hidden', !isAdmin);
+  }
+  if (tabBtnOmr) {
+    tabBtnOmr.classList.toggle('hidden', !isAdmin);
   }
   if (tabBtnLiveGame) {
     tabBtnLiveGame.classList.toggle('hidden', !isAdmin);
@@ -1679,6 +1701,8 @@ function showAuthScreen() {
   if (tlRootEl) tlRootEl.innerHTML = '';
   const gbRootEl = document.getElementById('gradebookRoot');
   if (gbRootEl) gbRootEl.innerHTML = '';
+  omrGraderCtrl.cleanup();
+  if (omrRoot) omrRoot.innerHTML = '';
   const lgRootEl = document.getElementById('liveGameRoot');
   if (lgRootEl) lgRootEl.innerHTML = '';
   currentUser = null;
@@ -1706,6 +1730,7 @@ function enterGuestReviewMode(routeOpts = null, { updateUrl = true } = {}) {
   tabBtnSlides?.classList.add('hidden');
   tabBtnTeachingLog?.classList.add('hidden');
   tabBtnGradebook?.classList.add('hidden');
+  tabBtnOmr?.classList.add('hidden');
   tabBtnLiveGame?.classList.add('hidden');
   tabBtnReview?.classList.remove('hidden');
   document.querySelector('.main-tabs')?.classList.remove('is-icon-expand');

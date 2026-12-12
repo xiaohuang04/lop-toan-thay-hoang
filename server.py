@@ -18,7 +18,9 @@ import secrets
 import sys
 import threading
 import time
+import urllib.parse
 import urllib.request
+import uuid
 from datetime import datetime, timedelta, timezone
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -691,6 +693,264 @@ def ensure_tutoring(db: dict) -> dict:
         db["tutoring"] = tut
         save_db(db, keys=["tutoring"])
     return tut
+
+
+def ensure_omr_exams(db: dict) -> list:
+    items = db.get("omr_exams")
+    if not isinstance(items, list):
+        items = []
+        db["omr_exams"] = items
+        save_db(db, keys=["omr_exams"])
+    return items
+
+
+def sanitize_omr_structure(raw: dict | None) -> dict:
+    raw = raw if isinstance(raw, dict) else {}
+    p1 = raw.get("part1") if isinstance(raw.get("part1"), dict) else {}
+    p2 = raw.get("part2") if isinstance(raw.get("part2"), dict) else {}
+    p3 = raw.get("part3") if isinstance(raw.get("part3"), dict) else {}
+    raw_scores = p2.get("scores")
+    if isinstance(raw_scores, list) and len(raw_scores) == 4:
+        try:
+            p2_scores = [round(max(0.0, float(x)), 3) for x in raw_scores]
+        except Exception:
+            p2_scores = [0.1, 0.25, 0.5, 1.0]
+    else:
+        p2_scores = [0.1, 0.25, 0.5, 1.0]
+    return {
+        "part1": {
+            "enabled": bool(p1.get("enabled", True)),
+            "count": max(0, min(40, int(p1.get("count", 12) or 0))),
+            "totalPoints": round(max(0.0, float(p1.get("totalPoints", 3) or 0)), 3),
+        },
+        "part2": {
+            "enabled": bool(p2.get("enabled", True)),
+            "count": max(0, min(8, int(p2.get("count", 4) or 0))),
+            "scores": p2_scores,
+        },
+        "part3": {
+            "enabled": bool(p3.get("enabled", True)),
+            "count": max(0, min(6, int(p3.get("count", 6) or 0))),
+            "totalPoints": round(max(0.0, float(p3.get("totalPoints", 3) or 0)), 3),
+        },
+    }
+
+
+def sanitize_omr_answer_keys(raw: dict | None) -> dict:
+    if not isinstance(raw, dict):
+        return {}
+    out = {}
+    for code, val in raw.items():
+        clean_code = re.sub(r"[^0-9A-Za-z]", "", str(code or "").strip())[:10]
+        if not clean_code or not isinstance(val, dict):
+            continue
+        p1 = [str(x or "").strip().upper()[:1] for x in (val.get("part1") if isinstance(val.get("part1"), list) else [])][:40]
+        p2 = []
+        for x in (val.get("part2") if isinstance(val.get("part2"), list) else [])[:8]:
+            s = "".join("Đ" if ch in ("Đ", "D", "T") else ("S" if ch in ("S", "F") else "-") for ch in str(x or "").strip().upper())
+            p2.append(s[:4].ljust(4, "-"))
+        p3 = [str(x if x is not None else "").strip().replace(".", ",")[:8] for x in (val.get("part3") if isinstance(val.get("part3"), list) else [])][:6]
+        out[clean_code] = {"part1": p1, "part2": p2, "part3": p3}
+    return out
+
+
+def omr_exam_summary(exam: dict) -> dict:
+    sheets = exam.get("sheets") if isinstance(exam.get("sheets"), list) else []
+    scores = [float(s.get("grading", {}).get("totalScore", 0)) for s in sheets if isinstance(s, dict)]
+    avg_score = round(sum(scores) / len(scores), 2) if scores else None
+    keys = exam.get("answerKeys") if isinstance(exam.get("answerKeys"), dict) else {}
+    return {
+        "id": exam.get("id", ""),
+        "title": exam.get("title", ""),
+        "className": exam.get("className", ""),
+        "templateId": exam.get("templateId", "bgd2025_3d"),
+        "presetId": exam.get("presetId", "tn"),
+        "structure": exam.get("structure") or sanitize_omr_structure(None),
+        "createdAt": exam.get("createdAt", ""),
+        "updatedAt": exam.get("updatedAt", ""),
+        "answerKeyCodes": sorted(keys.keys()),
+        "sheetCount": len(sheets),
+        "avgScore": avg_score,
+    }
+
+
+def _col_letters_to_index(ref: str) -> int:
+    letters = re.sub(r"[^A-Za-z]", "", ref).upper()
+    idx = 0
+    for ch in letters:
+        idx = idx * 26 + (ord(ch) - ord("A") + 1)
+    return max(0, idx - 1)
+
+
+def _read_tabular_rows_from_xlsx_or_csv(raw_bytes: bytes, filename: str = "") -> list[list[str]]:
+    import csv as _csv
+    import io as _io
+    import xml.etree.ElementTree as _ET
+    import zipfile as _zipfile
+
+    if filename.lower().endswith(".csv") or raw_bytes[:2] != b"PK":
+        text = raw_bytes.decode("utf-8-sig", errors="replace")
+        rows = []
+        for row in _csv.reader(_io.StringIO(text)):
+            if any(str(c).strip() for c in row):
+                rows.append([str(c).strip() for c in row])
+        return rows
+
+    with _zipfile.ZipFile(_io.BytesIO(raw_bytes)) as zf:
+        names = zf.namelist()
+        shared = []
+        if "xl/sharedStrings.xml" in names:
+            sroot = _ET.fromstring(zf.read("xl/sharedStrings.xml"))
+            ns = {"s": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
+            for si in sroot.findall("s:si", ns):
+                shared.append("".join(t.text or "" for t in si.findall(".//s:t", ns)))
+        sheet_names = sorted(n for n in names if n.startswith("xl/worksheets/sheet") and n.endswith(".xml"))
+        if not sheet_names:
+            raise ValueError("Không tìm thấy trang tính trong tệp Excel.")
+        root = _ET.fromstring(zf.read(sheet_names[0]))
+        ns = {"s": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
+        rows = []
+        for row_el in root.findall(".//s:sheetData/s:row", ns):
+            cells = {}
+            max_c = -1
+            for c_el in row_el.findall("s:c", ns):
+                ref = c_el.attrib.get("r", "")
+                c_idx = _col_letters_to_index(ref) if ref else (max_c + 1)
+                t_attr = c_el.attrib.get("t", "")
+                val = ""
+                if t_attr == "inlineStr":
+                    val = "".join(t.text or "" for t in c_el.findall(".//s:t", ns))
+                else:
+                    v_el = c_el.find("s:v", ns)
+                    if v_el is not None and v_el.text is not None:
+                        if t_attr == "s":
+                            si_i = int(v_el.text)
+                            val = shared[si_i] if 0 <= si_i < len(shared) else ""
+                        else:
+                            val = v_el.text
+                cells[c_idx] = str(val).strip()
+                if c_idx > max_c:
+                    max_c = c_idx
+            if max_c >= 0:
+                row_vals = [cells.get(i, "") for i in range(max_c + 1)]
+                if any(row_vals):
+                    rows.append(row_vals)
+        return rows
+
+
+def parse_omr_answer_excel(raw_bytes: bytes, filename: str = "", expected_digits: int = 3) -> dict:
+    rows = _read_tabular_rows_from_xlsx_or_csv(raw_bytes, filename)
+    if len(rows) < 2:
+        raise ValueError("Tệp Excel cần có ít nhất hàng tiêu đề mã đề và hàng đáp án.")
+
+    # Locate header row (contains Mã đề codes in columns B..end)
+    header_idx = 0
+    for idx, r in enumerate(rows[:5]):
+        non_empty_right = [c for c in r[1:] if str(c).strip()]
+        if non_empty_right and (
+            "mã đề" in str(r[0]).lower()
+            or "câu" in str(r[0]).lower()
+            or all(re.match(r"^\d{2,6}(?:\.0)?$", str(c).strip()) for c in non_empty_right)
+        ):
+            header_idx = idx
+            break
+
+    header = rows[header_idx]
+    codes = []
+    col_indices = []
+    for c_idx in range(1, len(header)):
+        raw_code = str(header[c_idx]).strip()
+        if not raw_code:
+            continue
+        if re.match(r"^\d+\.0$", raw_code):
+            raw_code = raw_code[:-2]
+        clean = re.sub(r"[^0-9A-Za-z]", "", raw_code)
+        if clean:
+            if clean.isdigit() and expected_digits and len(clean) < expected_digits:
+                clean = clean.zfill(expected_digits)
+            codes.append(clean)
+            col_indices.append(c_idx)
+
+    if not codes:
+        raise ValueError("Không tìm thấy cột Mã đề (hàng 1, từ cột B trở đi).")
+
+    result = {code: {"part1": [], "part2": [], "part3": []} for code in codes}
+    cur_part = 1
+    prev_qnum = 0
+
+    for row in rows[header_idx + 1 :]:
+        first_cell = str(row[0] if row else "").strip()
+        vals = [str(row[ci] if ci < len(row) else "").strip() for ci in col_indices]
+        non_empty = [v for v in vals if v]
+        if not non_empty:
+            continue
+
+        # Detect part transitions via explicit label OR qnum resetting to 1 OR value shape
+        low0 = first_cell.lower()
+        if "phần ii" in low0 or "phần 2" in low0 or "đúng sai" in low0:
+            cur_part = 2
+            prev_qnum = 0
+            continue
+        if "phần iii" in low0 or "phần 3" in low0 or "trả lời ngắn" in low0:
+            cur_part = 3
+            prev_qnum = 0
+            continue
+        if "phần i" in low0 or "phần 1" in low0:
+            cur_part = 1
+            prev_qnum = 0
+            continue
+
+        qnum = 0
+        m_q = re.match(r"^(\d+)(?:\.0)?$", first_cell)
+        if m_q:
+            qnum = int(m_q.group(1))
+
+        # Classify row values robustly
+        tf_like = sum(1 for v in non_empty if re.match(r"^[ĐDSFTđdsft\-]{2,4}$", v) and len(v) >= 2)
+        mcq_like = sum(1 for v in non_empty if re.match(r"^[ABCDabcd]$", v))
+
+        if tf_like >= max(1, len(non_empty) // 2):
+            row_part = 2
+            cur_part = 2
+        elif mcq_like >= max(1, len(non_empty) // 2) and cur_part == 1:
+            row_part = 1
+        elif qnum == 1 and prev_qnum > 1:
+            cur_part = min(3, cur_part + 1)
+            row_part = cur_part
+        elif cur_part >= 2 and tf_like == 0:
+            cur_part = 3
+            row_part = 3
+        else:
+            row_part = cur_part
+
+        if qnum > 0:
+            prev_qnum = qnum
+
+        for code, val in zip(codes, vals):
+            if row_part == 1:
+                result[code]["part1"].append(val.upper()[:1])
+            elif row_part == 2:
+                norm_tf = "".join(
+                    "Đ" if ch in ("Đ", "D", "T") else ("S" if ch in ("S", "F") else "-")
+                    for ch in val.upper()
+                )[:4].ljust(4, "-")
+                result[code]["part2"].append(norm_tf)
+            else:
+                v_clean = val
+                if re.match(r"^-?\d+\.0$", v_clean):
+                    v_clean = v_clean[:-2]
+                v_clean = v_clean.replace(".", ",")
+                result[code]["part3"].append(v_clean)
+
+    return {
+        "codes": codes,
+        "answerKeys": sanitize_omr_answer_keys(result),
+        "counts": {
+            "part1": max((len(v["part1"]) for v in result.values()), default=0),
+            "part2": max((len(v["part2"]) for v in result.values()), default=0),
+            "part3": max((len(v["part3"]) for v in result.values()), default=0),
+        },
+    }
 
 
 def _vn_month_label(month_key: str) -> str:
@@ -1892,6 +2152,8 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 or path.startswith("/so-diem/")
                 or path == "/trinh-chieu"
                 or path.startswith("/trinh-chieu/")
+                or path == "/cham-phieu"
+                or path.startswith("/cham-phieu/")
                 or path == "/on-tap"
                 or path.startswith("/on-tap/")
                 or path == "/game-tuong-tac"
@@ -2248,6 +2510,24 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 if user["role"] != "admin":
                     return self.send_json(403, {"error": "Chỉ tài khoản Giáo viên (Admin) mới có quyền truy cập Sổ báo giảng."})
                 return self.send_json(200, {"teachingLog": ensure_teaching_log(db)})
+
+            if path == "/api/admin/omr/exams":
+                if user["role"] != "admin":
+                    return self.send_json(403, {"error": "Chỉ tài khoản Giáo viên (Admin) mới có quyền truy cập."})
+                exams_list = ensure_omr_exams(db)
+                return self.send_json(200, {
+                    "exams": [omr_exam_summary(e) for e in exams_list],
+                })
+
+            if path.startswith("/api/admin/omr/exams/"):
+                if user["role"] != "admin":
+                    return self.send_json(403, {"error": "Chỉ tài khoản Giáo viên (Admin) mới có quyền truy cập."})
+                exam_id = urllib.parse.unquote(path.split("/api/admin/omr/exams/", 1)[1]).strip("/")
+                exams_list = ensure_omr_exams(db)
+                found = next((e for e in exams_list if e.get("id") == exam_id), None)
+                if not found:
+                    return self.send_json(404, {"error": "Không tìm thấy bài chấm phiếu."})
+                return self.send_json(200, {"exam": found})
 
             if path == "/api/admin/gradebook":
                 if user["role"] != "admin":
@@ -3039,6 +3319,83 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                     return self.send_json(400, {"error": f"Lỗi biên dịch hình TikZ: {exc}"})
 
             # Parse Exam from LaTeX (ex_test), Word (.docx), or PDF text
+            if path == "/api/admin/omr/exams":
+                title = str(body.get("title") or "").strip()[:120]
+                if not title:
+                    return self.send_json(400, {"error": "Vui lòng nhập tên bài kiểm tra."})
+                template_id = str(body.get("templateId") or "bgd2025_3d").strip()
+                if template_id not in ("bgd2025_3d", "bgd2025_4d"):
+                    template_id = "bgd2025_3d"
+                preset_id = str(body.get("presetId") or "tn").strip()
+                now = now_iso()
+                new_exam = {
+                    "id": f"omr-{uuid.uuid4().hex[:8]}",
+                    "title": title,
+                    "className": str(body.get("className") or "").strip()[:60],
+                    "templateId": template_id,
+                    "presetId": preset_id,
+                    "structure": sanitize_omr_structure(body.get("structure")),
+                    "answerKeys": sanitize_omr_answer_keys(body.get("answerKeys")),
+                    "sheets": [],
+                    "createdAt": now,
+                    "updatedAt": now,
+                }
+                exams_list = ensure_omr_exams(db)
+                exams_list.insert(0, new_exam)
+                save_db(db, keys=["omr_exams"])
+                return self.send_json(201, {"exam": new_exam, "summary": omr_exam_summary(new_exam)})
+
+            if path.startswith("/api/admin/omr/exams/") and path.endswith("/import-excel"):
+                exam_id = urllib.parse.unquote(path[len("/api/admin/omr/exams/") : -len("/import-excel")]).strip("/")
+                exams_list = ensure_omr_exams(db)
+                target = next((e for e in exams_list if e.get("id") == exam_id), None)
+                if not target:
+                    return self.send_json(404, {"error": "Không tìm thấy bài chấm phiếu."})
+                b64 = str(body.get("dataBase64") or "").strip()
+                fname = str(body.get("filename") or "dap-an.xlsx").strip()
+                if not b64:
+                    return self.send_json(400, {"error": "Thiếu nội dung tệp Excel đáp án."})
+                try:
+                    raw_bytes = base64.b64decode(b64)
+                    exp_digits = 4 if target.get("templateId") == "bgd2025_4d" else 3
+                    parsed = parse_omr_answer_excel(raw_bytes, filename=fname, expected_digits=exp_digits)
+                    keys_map = target.get("answerKeys") if isinstance(target.get("answerKeys"), dict) else {}
+                    keys_map.update(parsed["answerKeys"])
+                    target["answerKeys"] = keys_map
+                    target["updatedAt"] = now_iso()
+                    save_db(db, keys=["omr_exams"])
+                    return self.send_json(200, {
+                        "ok": True,
+                        "importedCodes": parsed["codes"],
+                        "counts": parsed["counts"],
+                        "exam": target,
+                    })
+                except Exception as exc:
+                    return self.send_json(400, {"error": f"Không đọc được file Excel đáp án: {exc}"})
+
+            if path.startswith("/api/admin/omr/exams/") and path.endswith("/sheets"):
+                exam_id = urllib.parse.unquote(path[len("/api/admin/omr/exams/") : -len("/sheets")]).strip("/")
+                exams_list = ensure_omr_exams(db)
+                target = next((e for e in exams_list if e.get("id") == exam_id), None)
+                if not target:
+                    return self.send_json(404, {"error": "Không tìm thấy bài chấm phiếu."})
+                sheets = target.setdefault("sheets", [])
+                sheet_obj = {
+                    "id": str(body.get("id") or f"sh-{uuid.uuid4().hex[:8]}"),
+                    "sbd": str(body.get("sbd") or "").strip()[:16],
+                    "examCode": str(body.get("examCode") or "").strip()[:10],
+                    "studentName": str(body.get("studentName") or "").strip()[:100],
+                    "detected": body.get("detected") if isinstance(body.get("detected"), dict) else {},
+                    "grading": body.get("grading") if isinstance(body.get("grading"), dict) else {},
+                    "nameStripDataUrl": str(body.get("nameStripDataUrl") or ""),
+                    "annotatedImageDataUrl": str(body.get("annotatedImageDataUrl") or ""),
+                    "scannedAt": str(body.get("scannedAt") or now_iso()),
+                }
+                sheets.insert(0, sheet_obj)
+                target["updatedAt"] = now_iso()
+                save_db(db, keys=["omr_exams"])
+                return self.send_json(201, {"sheet": sheet_obj, "exam": target})
+
             if path == "/api/admin/review-curriculum/import-xlsx":
                 b64_data = str(body.get("dataBase64", "")).strip()
                 if not b64_data:
@@ -3596,6 +3953,60 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 save_db(db, keys=["tuition"])
                 return self.send_json(200, {"tuition": clean_tuition})
 
+            if path.startswith("/api/admin/omr/exams/") and "/sheets/" in path:
+                rest = path[len("/api/admin/omr/exams/") :]
+                exam_id, sheet_id = rest.split("/sheets/", 1)
+                exam_id = urllib.parse.unquote(exam_id).strip("/")
+                sheet_id = urllib.parse.unquote(sheet_id).strip("/")
+                exams_list = ensure_omr_exams(db)
+                target = next((e for e in exams_list if e.get("id") == exam_id), None)
+                if not target:
+                    return self.send_json(404, {"error": "Không tìm thấy bài chấm phiếu."})
+                sheets = target.setdefault("sheets", [])
+                sh = next((s for s in sheets if s.get("id") == sheet_id), None)
+                if not sh:
+                    return self.send_json(404, {"error": "Không tìm thấy bài làm đã chấm."})
+                if "sbd" in body:
+                    sh["sbd"] = str(body.get("sbd") or "").strip()[:16]
+                if "examCode" in body:
+                    sh["examCode"] = str(body.get("examCode") or "").strip()[:10]
+                if "studentName" in body:
+                    sh["studentName"] = str(body.get("studentName") or "").strip()[:100]
+                if isinstance(body.get("detected"), dict):
+                    sh["detected"] = body["detected"]
+                if isinstance(body.get("grading"), dict):
+                    sh["grading"] = body["grading"]
+                if "annotatedImageDataUrl" in body and body.get("annotatedImageDataUrl"):
+                    sh["annotatedImageDataUrl"] = str(body["annotatedImageDataUrl"])
+                sh["updatedAt"] = now_iso()
+                target["updatedAt"] = now_iso()
+                save_db(db, keys=["omr_exams"])
+                return self.send_json(200, {"sheet": sh, "exam": target})
+
+            if path.startswith("/api/admin/omr/exams/"):
+                exam_id = urllib.parse.unquote(path.split("/api/admin/omr/exams/", 1)[1]).strip("/")
+                exams_list = ensure_omr_exams(db)
+                target = next((e for e in exams_list if e.get("id") == exam_id), None)
+                if not target:
+                    return self.send_json(404, {"error": "Không tìm thấy bài chấm phiếu."})
+                if "title" in body and str(body.get("title") or "").strip():
+                    target["title"] = str(body["title"]).strip()[:120]
+                if "className" in body:
+                    target["className"] = str(body.get("className") or "").strip()[:60]
+                if "templateId" in body and body["templateId"] in ("bgd2025_3d", "bgd2025_4d"):
+                    target["templateId"] = body["templateId"]
+                if "presetId" in body:
+                    target["presetId"] = str(body.get("presetId") or "custom").strip()
+                if isinstance(body.get("structure"), dict):
+                    target["structure"] = sanitize_omr_structure(body["structure"])
+                if isinstance(body.get("answerKeys"), dict):
+                    target["answerKeys"] = sanitize_omr_answer_keys(body["answerKeys"])
+                if isinstance(body.get("sheets"), list):
+                    target["sheets"] = body["sheets"]
+                target["updatedAt"] = now_iso()
+                save_db(db, keys=["omr_exams"])
+                return self.send_json(200, {"exam": target})
+
             if path == "/api/admin/tutoring":
                 if not isinstance(body, dict):
                     return self.send_json(400, {"error": "Dữ liệu học kèm không hợp lệ."})
@@ -3603,6 +4014,24 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 db["tutoring"] = clean_tutoring
                 save_db(db, keys=["tutoring"])
                 return self.send_json(200, {"tutoring": clean_tutoring})
+
+            if path == "/api/admin/omr/exams":
+                if user["role"] != "admin":
+                    return self.send_json(403, {"error": "Chỉ tài khoản Giáo viên (Admin) mới có quyền truy cập."})
+                exams_list = ensure_omr_exams(db)
+                return self.send_json(200, {
+                    "exams": [omr_exam_summary(e) for e in exams_list],
+                })
+
+            if path.startswith("/api/admin/omr/exams/"):
+                if user["role"] != "admin":
+                    return self.send_json(403, {"error": "Chỉ tài khoản Giáo viên (Admin) mới có quyền truy cập."})
+                exam_id = urllib.parse.unquote(path.split("/api/admin/omr/exams/", 1)[1]).strip("/")
+                exams_list = ensure_omr_exams(db)
+                found = next((e for e in exams_list if e.get("id") == exam_id), None)
+                if not found:
+                    return self.send_json(404, {"error": "Không tìm thấy bài chấm phiếu."})
+                return self.send_json(200, {"exam": found})
 
             if path == "/api/admin/gradebook":
                 if not isinstance(body, dict) or not isinstance(body.get("classes"), dict):
@@ -3855,6 +4284,27 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 return self.send_json(401, {"error": "Vui lòng đăng nhập."})
             if user["role"] != "admin":
                 return self.send_json(403, {"error": "Chỉ tài khoản Giáo viên (Admin) mới có quyền xóa."})
+
+            if path.startswith("/api/admin/omr/exams/") and "/sheets/" in path:
+                rest = path[len("/api/admin/omr/exams/") :]
+                exam_id, sheet_id = rest.split("/sheets/", 1)
+                exam_id = urllib.parse.unquote(exam_id).strip("/")
+                sheet_id = urllib.parse.unquote(sheet_id).strip("/")
+                exams_list = ensure_omr_exams(db)
+                target = next((e for e in exams_list if e.get("id") == exam_id), None)
+                if not target:
+                    return self.send_json(404, {"error": "Không tìm thấy bài chấm phiếu."})
+                target["sheets"] = [s for s in target.get("sheets", []) if s.get("id") != sheet_id]
+                target["updatedAt"] = now_iso()
+                save_db(db, keys=["omr_exams"])
+                return self.send_json(200, {"ok": True, "exam": target})
+
+            if path.startswith("/api/admin/omr/exams/"):
+                exam_id = urllib.parse.unquote(path.split("/api/admin/omr/exams/", 1)[1]).strip("/")
+                exams_list = ensure_omr_exams(db)
+                db["omr_exams"] = [e for e in exams_list if e.get("id") != exam_id]
+                save_db(db, keys=["omr_exams"])
+                return self.send_json(200, {"ok": True})
 
             if path == "/api/admin/analytics":
                 db["analytics"] = build_default_analytics()
