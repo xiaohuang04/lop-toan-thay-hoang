@@ -16,7 +16,7 @@ import {
   detectFourCornersFromCanvas,
   scanImageCanvas,
   generateSampleFilledSheetCanvas,
-} from './omr-engine.js?v=20261211a';
+} from './omr-engine.js?v=20261212f';
 
 function fileToBase64(file) {
   return new Promise((resolve, reject) => {
@@ -554,8 +554,8 @@ export function createOmrGraderController({ uiHelpers }) {
       cameraStream = await navigator.mediaDevices.getUserMedia({
         video: {
           facingMode: { ideal: 'environment' },
-          width: { ideal: 1280 },
-          height: { ideal: 1920 },
+          width: { ideal: 1920 },
+          height: { ideal: 1080 },
         },
         audio: false,
       });
@@ -564,9 +564,36 @@ export function createOmrGraderController({ uiHelpers }) {
       scheduleCameraDetectLoop();
     } catch (err) {
       state.cameraError =
-        'Chưa mở được camera (máy tính không có webcam hoặc chưa cấp quyền). Bạn có thể dùng nút "Tải ảnh" hoặc "Chấm thử" ngay bên dưới!';
+        'Chưa mở được camera (máy tính không có webcam hoặc chưa cấp quyền). Bạn có thể dùng nút "Tải ảnh" ngay bên dưới!';
       updateCameraStatusDom();
     }
+  }
+
+  function captureVisibleVideoCanvas(videoEl) {
+    const vw = videoEl?.videoWidth || 0;
+    const vh = videoEl?.videoHeight || 0;
+    if (!vw || !vh) return null;
+    const rect = videoEl.getBoundingClientRect();
+    const dw = rect.width || vw;
+    const dh = rect.height || vh;
+    const videoRatio = vw / vh;
+    const dispRatio = dw / dh;
+    let sx = 0;
+    let sy = 0;
+    let sw = vw;
+    let sh = vh;
+    if (videoRatio > dispRatio) {
+      sw = Math.round(vh * dispRatio);
+      sx = Math.round((vw - sw) / 2);
+    } else if (videoRatio < dispRatio) {
+      sh = Math.round(vw / dispRatio);
+      sy = Math.round((vh - sh) / 2);
+    }
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, sw);
+    c.height = Math.max(1, sh);
+    c.getContext('2d').drawImage(videoEl, sx, sy, sw, sh, 0, 0, c.width, c.height);
+    return c;
   }
 
   function updateCameraStatusDom() {
@@ -578,6 +605,8 @@ export function createOmrGraderController({ uiHelpers }) {
     mountEl?.querySelectorAll('.omr-cam-corner').forEach((el) => {
       el.classList.toggle('is-locked', state.cameraLocked);
     });
+    const guide = mountEl?.querySelector('.omr-cam-sheet-guide');
+    if (guide) guide.classList.toggle('is-locked', state.cameraLocked);
     const badge = mountEl?.querySelector('#omrCamLockBadge');
     if (badge) {
       badge.textContent = state.cameraLocked ? 'Đã khóa 4 góc phiếu' : 'Căn 4 ô vuông đen vào 4 góc trắng';
@@ -593,10 +622,11 @@ export function createOmrGraderController({ uiHelpers }) {
         scheduleCameraDetectLoop();
         return;
       }
-      const c = document.createElement('canvas');
-      c.width = videoEl.videoWidth;
-      c.height = videoEl.videoHeight;
-      c.getContext('2d').drawImage(videoEl, 0, 0, c.width, c.height);
+      const c = captureVisibleVideoCanvas(videoEl);
+      if (!c) {
+        scheduleCameraDetectLoop();
+        return;
+      }
       const corners = detectFourCornersFromCanvas(c);
       if (corners) {
         state.cameraLocked = true;
@@ -619,13 +649,11 @@ export function createOmrGraderController({ uiHelpers }) {
   async function captureCameraFrameNow() {
     const videoEl = mountEl?.querySelector('#omrCamVideo');
     if (!videoEl || !videoEl.videoWidth) {
-      showToast('Camera chưa sẵn sàng. Hãy dùng "Tải ảnh" hoặc "Chấm thử".', 'warning');
+      showToast('Camera chưa sẵn sàng. Hãy dùng nút "Tải ảnh".', 'warning');
       return;
     }
-    const c = document.createElement('canvas');
-    c.width = videoEl.videoWidth;
-    c.height = videoEl.videoHeight;
-    c.getContext('2d').drawImage(videoEl, 0, 0, c.width, c.height);
+    const c = captureVisibleVideoCanvas(videoEl);
+    if (!c) return;
     await processScannedCanvas(c);
   }
 

@@ -166,20 +166,21 @@ export function detectFourCornersFromCanvas(srcCanvas) {
         const centY = sumY / count;
         const distCorner = Math.hypot((centX - cornerX) / w, (centY - cornerY) / h);
         const squareness = 1 - Math.abs(1 - aspect);
-        // Prefer solid dark, high-contrast squares that are larger (>= 10px) and closer to the outer corner
+        // Prefer solid dark, high-contrast squares surrounded by bright paper
+        const paperBonus = ringMean >= 120 ? 1.25 : ringMean >= 95 ? 1.0 : 0.6;
         const sizeBonus = Math.min(1.5, Math.sqrt(bw * bh) / 10);
-        const score = contrast * fillRatio * squareness * sizeBonus / (0.28 + distCorner);
+        const score = (contrast * fillRatio * squareness * sizeBonus * paperBonus) / (0.32 + distCorner);
         cands.push({ x: centX, y: centY, bw, bh, area: count, fillRatio, contrast, score });
       }
     }
     cands.sort((a, b) => b.score - a.score);
-    return cands.slice(0, 5);
+    return cands.slice(0, 12);
   }
 
-  const tlList = findCandidatesInZone(0, 0, w * 0.44, h * 0.4, 0, 0);
-  const trList = findCandidatesInZone(w * 0.56, 0, w, h * 0.4, w, 0);
-  const blList = findCandidatesInZone(0, h * 0.6, w * 0.44, h, 0, h);
-  const brList = findCandidatesInZone(w * 0.56, h * 0.6, w, h, w, h);
+  const tlList = findCandidatesInZone(0, 0, w * 0.46, h * 0.45, 0, 0);
+  const trList = findCandidatesInZone(w * 0.54, 0, w, h * 0.45, w, 0);
+  const blList = findCandidatesInZone(0, h * 0.55, w * 0.46, h, 0, h);
+  const brList = findCandidatesInZone(w * 0.54, h * 0.55, w, h, w, h);
 
   if (!tlList.length || !trList.length || !blList.length || !brList.length) {
     return null;
@@ -203,28 +204,45 @@ export function detectFourCornersFromCanvas(srcCanvas) {
 
           const wRatio = Math.min(topW, botW) / Math.max(topW, botW);
           const hRatio = Math.min(leftH, rightH) / Math.max(leftH, rightH);
-          if (wRatio < 0.76 || hRatio < 0.76) continue;
+          if (wRatio < 0.8 || hRatio < 0.8) continue;
+
+          // Reject skewed parallelograms / inner diagonal matches: enforce near-rectangular upright geometry
+          const topDx = tr.x - tl.x;
+          const topDy = tr.y - tl.y;
+          const leftDx = bl.x - tl.x;
+          const leftDy = bl.y - tl.y;
+          if (topDx <= 0 || leftDy <= 0) continue;
+          if (Math.abs(topDy) > topW * 0.26 || Math.abs(leftDx) > leftH * 0.26) continue;
+          const cosTL = Math.abs(topDx * leftDx + topDy * leftDy) / (topW * leftH);
+          if (cosTL > 0.22) continue;
+
+          const diag1 = Math.hypot(br.x - tl.x, br.y - tl.y);
+          const diag2 = Math.hypot(bl.x - tr.x, bl.y - tr.y);
+          const diagRatio = Math.min(diag1, diag2) / Math.max(diag1, diag2);
+          if (diagRatio < 0.85) continue;
 
           const avgW = (topW + botW) / 2;
           const avgH = (leftH + rightH) / 2;
           const quadAspect = avgH / avgW;
-          // True fiducial aspect is 1.4773 (allow perspective foreshortening 1.15..1.85)
-          if (quadAspect < 1.12 || quadAspect > 1.88) continue;
+          // True fiducial aspect is 1.4773 (allow perspective foreshortening 1.18..1.78)
+          if (quadAspect < 1.18 || quadAspect > 1.78) continue;
 
           // Similar fiducial sizes across all 4 corners (big outer squares are same size!)
           const sizes = [tl.bw + tl.bh, tr.bw + tr.bh, bl.bw + bl.bh, br.bw + br.bh];
           const sizeConsistency = Math.min(...sizes) / Math.max(...sizes);
-          if (sizeConsistency < 0.58) continue;
+          if (sizeConsistency < 0.55) continue;
 
-          const aspectMatch = 1 - Math.min(0.45, Math.abs(quadAspect - 1.4773) / 0.8);
-          const spanBonus = (avgW / w) * (avgH / h);
+          const aspectMatch = 1 - Math.min(0.45, Math.abs(quadAspect - 1.4773) / 0.7);
+          const spanBonus = Math.max(0.05, (avgW / w) * (avgH / h));
           const qScore =
             (tl.score + tr.score + bl.score + br.score) *
             wRatio *
             hRatio *
+            diagRatio *
+            (1 - cosTL) *
             sizeConsistency *
             aspectMatch *
-            (0.6 + spanBonus);
+            Math.pow(spanBonus, 1.35);
 
           if (qScore > bestQuadScore) {
             bestQuadScore = qScore;
@@ -374,25 +392,41 @@ function sampleBubbleDarkness(fieldObj, cx, cy, r) {
   const { field, w, h } = fieldObj;
   const innerR = Math.max(2.2, r * 0.62);
   const innerR2 = innerR * innerR;
-  const x1 = Math.max(0, Math.floor(cx - innerR));
-  const x2 = Math.min(w - 1, Math.ceil(cx + innerR));
-  const y1 = Math.max(0, Math.floor(cy - innerR));
-  const y2 = Math.min(h - 1, Math.ceil(cy + innerR));
 
-  let innerSum = 0;
-  let innerCnt = 0;
-  for (let y = y1; y <= y2; y++) {
-    const dy = y - cy;
-    const rowOff = y * w;
-    for (let x = x1; x <= x2; x++) {
-      const dx = x - cx;
-      if (dx * dx + dy * dy <= innerR2) {
-        innerSum += field[rowOff + x];
-        innerCnt++;
+  const sampleDiskMean = (px, py) => {
+    const x1 = Math.max(0, Math.floor(px - innerR));
+    const x2 = Math.min(w - 1, Math.ceil(px + innerR));
+    const y1 = Math.max(0, Math.floor(py - innerR));
+    const y2 = Math.min(h - 1, Math.ceil(py + innerR));
+    let sum = 0;
+    let cnt = 0;
+    for (let y = y1; y <= y2; y++) {
+      const dy = y - py;
+      const rowOff = y * w;
+      for (let x = x1; x <= x2; x++) {
+        const dx = x - px;
+        if (dx * dx + dy * dy <= innerR2) {
+          sum += field[rowOff + x];
+          cnt++;
+        }
       }
     }
+    return cnt > 0 ? sum / cnt : 255;
+  };
+
+  // Micro-alignment search (±2.6px) handles natural paper bow/curve near sheet edges
+  const off = Math.min(2.8, r * 0.48);
+  let innerMean = sampleDiskMean(cx, cy);
+  const probes = [
+    [cx - off, cy],
+    [cx + off, cy],
+    [cx, cy - off],
+    [cx, cy + off],
+  ];
+  for (let i = 0; i < probes.length; i++) {
+    const m = sampleDiskMean(probes[i][0], probes[i][1]);
+    if (m < innerMean) innerMean = m;
   }
-  const innerMean = innerCnt > 0 ? innerSum / innerCnt : 255;
 
   // Local paper white estimate around the bubble (exclude bubble interior & outline)
   const bgR = Math.max(8, r * 2.4);

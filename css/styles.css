@@ -24356,23 +24356,24 @@ body:has(#panel-review.active) {
   position: relative;
   flex: 1;
   min-height: 0;
-  margin: 14px 4px;
+  margin: 10px 4px;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 .omr-cam-sheet-guide {
   position: relative;
-  width: 100%;
-  height: 100%;
-  max-width: min(100%, 420px);
-  border: 1px dashed rgba(255, 255, 255, 0.28);
+  /* Exact center-to-center ratio (1.4773) of the 4 BGD-2025 outer black fiducial squares */
+  aspect-ratio: 1000 / 1405;
+  width: min(100%, calc((100dvh - 168px) * 0.7117));
+  max-height: 100%;
+  border: 1px dashed rgba(255, 255, 255, 0.32);
   border-radius: 10px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: flex-start;
-  padding: 14px 12px;
+  padding: 12px 12px;
   gap: 8px;
   transition: border-color 0.16s ease;
 }
