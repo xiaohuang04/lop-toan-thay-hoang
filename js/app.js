@@ -11,7 +11,7 @@ import { createGameHubController } from './game-hub.js?v=20261206ac';
 import { createTeachingLogController } from './teaching-log.js?v=20261125h';
 import { createGradebookController } from './gradebook.js?v=20261127u';
 import { createLectureSlidesController } from './lecture-slides.js?v=20261210f';
-import { createOmrGraderController } from './omr-grader.js?v=20261212c';
+import { createOmrGraderController } from './omr-grader.js?v=20261212d';
 import { createMathReviewController } from './math-review.js?v=20261206ac';
 import { escapeHtml, escapeAttr, formatDateOnlyVN, parseVnDateOnlyToIso } from './exam-engine.js?v=20261127p';
 import { mountAnimatedDropzone } from './ux-dropzone.js?v=20261124z2';
@@ -432,6 +432,125 @@ const tabBtnGradebook = document.getElementById('tabBtnGradebook');
 const tabBtnOmr = document.getElementById('tabBtnOmr');
 const tabBtnLiveGame = document.getElementById('tabBtnLiveGame');
 const tabExamLabel = document.getElementById('tabExamLabel');
+const btnMobileNavSwitcher = document.getElementById('btnMobileNavSwitcher');
+const mobileNavActiveIcon = document.getElementById('mobileNavActiveIcon');
+const mobileNavActiveLabel = document.getElementById('mobileNavActiveLabel');
+const mobileNavBackdrop = document.getElementById('mobileNavBackdrop');
+const mobileNavSheet = document.getElementById('mobileNavSheet');
+const mobileNavGrid = document.getElementById('mobileNavGrid');
+const btnCloseMobileNav = document.getElementById('btnCloseMobileNav');
+
+// Prevent pinch-to-zoom & double-tap-to-zoom on mobile touch devices (iOS Safari + Android)
+(() => {
+  const preventMulti = (e) => {
+    if (e.touches && e.touches.length > 1) {
+      e.preventDefault();
+    }
+  };
+  document.addEventListener('touchstart', preventMulti, { passive: false });
+  document.addEventListener('touchmove', preventMulti, { passive: false });
+  ['gesturestart', 'gesturechange', 'gestureend'].forEach((ev) => {
+    document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+  });
+  let lastTouchEnd = 0;
+  document.addEventListener(
+    'touchend',
+    (e) => {
+      const now = Date.now();
+      if (now - lastTouchEnd <= 300) {
+        const tag = e.target?.tagName;
+        if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT' && !e.target?.isContentEditable) {
+          e.preventDefault();
+        }
+      }
+      lastTouchEnd = now;
+    },
+    { passive: false }
+  );
+  if (window.matchMedia?.('(pointer: coarse)').matches) {
+    document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
+  }
+})();
+
+function closeMobileNavSheet() {
+  if (!mobileNavSheet) return;
+  mobileNavSheet.classList.remove('is-open');
+  mobileNavBackdrop?.classList.remove('is-open');
+  btnMobileNavSwitcher?.setAttribute('aria-expanded', 'false');
+  setTimeout(() => {
+    if (!mobileNavSheet.classList.contains('is-open')) {
+      mobileNavSheet.classList.add('hidden');
+      mobileNavBackdrop?.classList.add('hidden');
+    }
+  }, 210);
+}
+
+function syncMobileNavSwitcherUI() {
+  const mainTabsNav = document.querySelector('.main-tabs');
+  if (!mainTabsNav) return;
+  const visibleTabs = Array.from(mainTabsNav.querySelectorAll('.main-tab')).filter(
+    (btn) => !btn.classList.contains('hidden')
+  );
+  const activeBtn = visibleTabs.find((btn) => btn.classList.contains('active')) || visibleTabs[0];
+  if (activeBtn) {
+    const lbl = activeBtn.querySelector('.nav-tab-lbl')?.textContent?.trim() || activeBtn.dataset.tooltip || '';
+    if (mobileNavActiveLabel) mobileNavActiveLabel.textContent = lbl;
+    const svg = activeBtn.querySelector('svg');
+    if (mobileNavActiveIcon && svg) {
+      mobileNavActiveIcon.innerHTML = svg.outerHTML;
+    }
+  }
+  if (btnMobileNavSwitcher) {
+    btnMobileNavSwitcher.classList.toggle('is-single', visibleTabs.length <= 1);
+  }
+  if (mobileNavGrid) {
+    mobileNavGrid.innerHTML = visibleTabs
+      .map((btn) => {
+        const tabId = btn.dataset.tab || '';
+        const isAct = btn.classList.contains('active');
+        const lbl = btn.querySelector('.nav-tab-lbl')?.textContent?.trim() || btn.dataset.tooltip || '';
+        const svgHtml = btn.querySelector('svg')?.outerHTML || '';
+        return `
+          <button type="button" class="mob-nav-tile ${isAct ? 'active' : ''}" data-mob-tab="${tabId}">
+            <span class="mob-nav-tile-ico" aria-hidden="true">${svgHtml}</span>
+            <span class="mob-nav-tile-lbl">${lbl}</span>
+          </button>
+        `;
+      })
+      .join('');
+    mobileNavGrid.querySelectorAll('[data-mob-tab]').forEach((tile) => {
+      tile.addEventListener('click', () => {
+        const target = tile.dataset.mobTab;
+        closeMobileNavSheet();
+        if (target) switchTab(target);
+      });
+    });
+  }
+}
+
+function openMobileNavSheet() {
+  if (!mobileNavSheet) return;
+  syncMobileNavSwitcherUI();
+  mobileNavBackdrop?.classList.remove('hidden');
+  mobileNavSheet.classList.remove('hidden');
+  btnMobileNavSwitcher?.setAttribute('aria-expanded', 'true');
+  requestAnimationFrame(() => {
+    mobileNavBackdrop?.classList.add('is-open');
+    mobileNavSheet.classList.add('is-open');
+  });
+}
+
+btnMobileNavSwitcher?.addEventListener('click', () => {
+  if (mobileNavSheet?.classList.contains('is-open')) closeMobileNavSheet();
+  else openMobileNavSheet();
+});
+btnCloseMobileNav?.addEventListener('click', closeMobileNavSheet);
+mobileNavBackdrop?.addEventListener('click', closeMobileNavSheet);
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && mobileNavSheet?.classList.contains('is-open')) {
+    closeMobileNavSheet();
+  }
+});
 const btnGuestGoLogin = document.getElementById('btnGuestGoLogin');
 const btnGuestOpenReview = document.getElementById('btnGuestOpenReview');
 const panels = {
@@ -522,6 +641,7 @@ function switchTab(tabName, { updateUrl = true, replaceUrl = false, routeOpts = 
     btn.setAttribute('aria-selected', String(active));
   });
   attachJellyTabs(document.querySelector('.main-tabs'), { key: 'main-nav-tabs', itemSelector: '.main-tab' });
+  syncMobileNavSwitcherUI();
   Object.entries(panels).forEach(([key, panel]) => {
     panel.classList.toggle('active', key === tabName);
   });
@@ -837,6 +957,7 @@ function updateUserHeader() {
     const j = attachJellyTabs(mainTabsEl, { key: 'main-nav-tabs', itemSelector: '.main-tab' });
     j?.sync(true);
   }
+  syncMobileNavSwitcherUI();
 }
 
 menuItemSwitchDemo?.addEventListener('click', async () => {

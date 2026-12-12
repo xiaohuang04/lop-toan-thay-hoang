@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#1d4ed8" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -19,7 +19,7 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
-  <link rel="stylesheet" href="/css/styles.css?v=20261212c" />
+  <link rel="stylesheet" href="/css/styles.css?v=20261212d" />
 </head>
 <body>
   <!-- AUTH SCREEN (Shown when not logged in) -->
@@ -86,6 +86,28 @@
             <span class="brand-sub hidden" id="headerStatusBadge"></span>
           </div>
         </div>
+
+        <button
+          type="button"
+          class="mob-nav-switcher"
+          id="btnMobileNavSwitcher"
+          aria-label="Chuyển chức năng"
+          aria-haspopup="dialog"
+          aria-expanded="false"
+        >
+          <span class="mob-nav-sw-ico" id="mobileNavActiveIcon" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="7" height="7" rx="1.5"/>
+              <rect x="14" y="3" width="7" height="7" rx="1.5"/>
+              <rect x="3" y="14" width="7" height="7" rx="1.5"/>
+              <rect x="14" y="14" width="7" height="7" rx="1.5"/>
+            </svg>
+          </span>
+          <span class="mob-nav-sw-lbl" id="mobileNavActiveLabel">Quản lý lớp học</span>
+          <svg class="mob-nav-sw-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="6 9 12 15 18 9"/>
+          </svg>
+        </button>
 
         <nav class="main-tabs" role="tablist" aria-label="Chức năng chính">
           <button class="main-tab active" role="tab" aria-selected="true" data-tab="exam" data-tooltip="Quản lý lớp học" id="tabBtnExam">
@@ -243,6 +265,21 @@
       </div>
     </header>
 
+    <!-- Mobile Compact App Switcher Drawer -->
+    <div class="mob-nav-backdrop hidden" id="mobileNavBackdrop" aria-hidden="true"></div>
+    <div class="mob-nav-sheet hidden" id="mobileNavSheet" role="dialog" aria-label="Chuyển đổi chức năng">
+      <div class="mob-nav-sheet-head">
+        <strong>Chuyển chức năng</strong>
+        <button type="button" class="mob-nav-close" id="btnCloseMobileNav" aria-label="Đóng">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"/>
+            <line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
+      </div>
+      <div class="mob-nav-grid" id="mobileNavGrid"></div>
+    </div>
+
     <main class="app-main">
       <section id="panel-exam" class="tab-panel active" role="tabpanel" aria-labelledby="tabBtnExam">
         <div id="examRoot"></div>
@@ -300,6 +337,6 @@
 
   <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
-  <script type="module" src="/js/app.js?v=20261212c"></script>
+  <script type="module" src="/js/app.js?v=20261212d"></script>
 </body>
 </html>

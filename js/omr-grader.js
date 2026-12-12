@@ -1572,14 +1572,16 @@ export function createOmrGraderController({ uiHelpers }) {
 
               <!-- 4 Corner Target Boxes matching TN Maker 00:28 -->
               <div class="omr-cam-frame-box">
-                <span class="omr-cam-corner is-tl ${state.cameraLocked ? 'is-locked' : ''}"></span>
-                <span class="omr-cam-corner is-tr ${state.cameraLocked ? 'is-locked' : ''}"></span>
-                <span class="omr-cam-corner is-bl ${state.cameraLocked ? 'is-locked' : ''}"></span>
-                <span class="omr-cam-corner is-br ${state.cameraLocked ? 'is-locked' : ''}"></span>
-                <div class="omr-cam-guide-chip ${state.cameraLocked ? 'is-locked' : ''}" id="omrCamLockBadge">
-                  Căn 4 ô vuông đen vào 4 góc trắng
+                <div class="omr-cam-sheet-guide ${state.cameraLocked ? 'is-locked' : ''}">
+                  <span class="omr-cam-corner is-tl ${state.cameraLocked ? 'is-locked' : ''}"></span>
+                  <span class="omr-cam-corner is-tr ${state.cameraLocked ? 'is-locked' : ''}"></span>
+                  <span class="omr-cam-corner is-bl ${state.cameraLocked ? 'is-locked' : ''}"></span>
+                  <span class="omr-cam-corner is-br ${state.cameraLocked ? 'is-locked' : ''}"></span>
+                  <div class="omr-cam-guide-chip ${state.cameraLocked ? 'is-locked' : ''}" id="omrCamLockBadge">
+                    Căn 4 ô vuông đen vào 4 góc trắng
+                  </div>
+                  <div class="omr-cam-error-chip ${state.cameraError ? '' : 'hidden'}" id="omrCamError">${escapeHtml(state.cameraError)}</div>
                 </div>
-                <div class="omr-cam-error-chip ${state.cameraError ? '' : 'hidden'}" id="omrCamError">${escapeHtml(state.cameraError)}</div>
               </div>
 
               ${
