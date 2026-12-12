@@ -695,6 +695,64 @@ def ensure_tutoring(db: dict) -> dict:
     return tut
 
 
+def build_default_omr_presets() -> list:
+    return [
+        {
+            "id": "ktdk",
+            "name": "KTĐK (7 điểm)",
+            "builtin": True,
+            "structure": {
+                "part1": {"enabled": True, "count": 12, "totalPoints": 3},
+                "part2": {"enabled": True, "count": 2, "scores": [0.1, 0.25, 0.5, 1.0]},
+                "part3": {"enabled": True, "count": 4, "totalPoints": 2},
+            },
+        },
+        {
+            "id": "tn",
+            "name": "TN — Tốt nghiệp (10 điểm)",
+            "builtin": True,
+            "structure": {
+                "part1": {"enabled": True, "count": 12, "totalPoints": 3},
+                "part2": {"enabled": True, "count": 4, "scores": [0.1, 0.25, 0.5, 1.0]},
+                "part3": {"enabled": True, "count": 6, "totalPoints": 3},
+            },
+        },
+    ]
+
+
+def sanitize_omr_presets(raw_list) -> list:
+    if not isinstance(raw_list, list):
+        return build_default_omr_presets()
+    out = []
+    seen = set()
+    for idx, item in enumerate(raw_list):
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").strip()[:80]
+        if not name:
+            continue
+        pid = str(item.get("id") or f"preset-{idx + 1}").strip()[:60]
+        if not pid or pid in seen:
+            pid = f"preset-{uuid.uuid4().hex[:8]}"
+        seen.add(pid)
+        out.append({
+            "id": pid,
+            "name": name,
+            "builtin": bool(item.get("builtin", False)),
+            "structure": sanitize_omr_structure(item.get("structure")),
+        })
+    return out or build_default_omr_presets()
+
+
+def ensure_omr_presets(db: dict) -> list:
+    presets = db.get("omr_presets")
+    if not isinstance(presets, list) or len(presets) == 0:
+        presets = build_default_omr_presets()
+        db["omr_presets"] = presets
+        save_db(db, keys=["omr_presets"])
+    return presets
+
+
 def ensure_omr_exams(db: dict) -> list:
     items = db.get("omr_exams")
     if not isinstance(items, list):
@@ -2517,6 +2575,7 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 exams_list = ensure_omr_exams(db)
                 return self.send_json(200, {
                     "exams": [omr_exam_summary(e) for e in exams_list],
+                    "presets": ensure_omr_presets(db),
                 })
 
             if path.startswith("/api/admin/omr/exams/"):
@@ -3953,6 +4012,15 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 save_db(db, keys=["tuition"])
                 return self.send_json(200, {"tuition": clean_tuition})
 
+            if path == "/api/admin/omr/presets":
+                raw_presets = body.get("presets") if isinstance(body, dict) else None
+                if not isinstance(raw_presets, list):
+                    return self.send_json(400, {"error": "Danh sách mẫu cấu trúc không hợp lệ."})
+                clean_presets = sanitize_omr_presets(raw_presets)
+                db["omr_presets"] = clean_presets
+                save_db(db, keys=["omr_presets"])
+                return self.send_json(200, {"presets": clean_presets})
+
             if path.startswith("/api/admin/omr/exams/") and "/sheets/" in path:
                 rest = path[len("/api/admin/omr/exams/") :]
                 exam_id, sheet_id = rest.split("/sheets/", 1)
@@ -4021,6 +4089,7 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 exams_list = ensure_omr_exams(db)
                 return self.send_json(200, {
                     "exams": [omr_exam_summary(e) for e in exams_list],
+                    "presets": ensure_omr_presets(db),
                 })
 
             if path.startswith("/api/admin/omr/exams/"):
@@ -4284,6 +4353,15 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 return self.send_json(401, {"error": "Vui lòng đăng nhập."})
             if user["role"] != "admin":
                 return self.send_json(403, {"error": "Chỉ tài khoản Giáo viên (Admin) mới có quyền xóa."})
+
+            if path == "/api/admin/omr/presets":
+                raw_presets = body.get("presets") if isinstance(body, dict) else None
+                if not isinstance(raw_presets, list):
+                    return self.send_json(400, {"error": "Danh sách mẫu cấu trúc không hợp lệ."})
+                clean_presets = sanitize_omr_presets(raw_presets)
+                db["omr_presets"] = clean_presets
+                save_db(db, keys=["omr_presets"])
+                return self.send_json(200, {"presets": clean_presets})
 
             if path.startswith("/api/admin/omr/exams/") and "/sheets/" in path:
                 rest = path[len("/api/admin/omr/exams/") :]

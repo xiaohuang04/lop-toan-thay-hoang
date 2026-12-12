@@ -1,5 +1,6 @@
-import { api } from './api.js?v=20261211a';
+import { api } from './api.js?v=20261212b';
 import { escapeHtml, escapeAttr } from './exam-engine.js?v=20261127p';
+import { attachJellyTabs, scanAnimateUiPrimitives } from './ux-effects.js?v=20261125l';
 import {
   OMR_TEMPLATES,
   OMR_TEMPLATE_LIST,
@@ -194,6 +195,10 @@ export function createOmrGraderController({ uiHelpers }) {
   const state = {
     loading: false,
     examsSummary: [],
+    presets: [
+      { id: 'ktdk', name: OMR_PRESETS.ktdk.label, builtin: true, structure: cloneStructure(OMR_PRESETS.ktdk.structure) },
+      { id: 'tn', name: OMR_PRESETS.tn.label, builtin: true, structure: cloneStructure(OMR_PRESETS.tn.structure) },
+    ],
     activeExamId: '',
     activeExam: null, // full exam with answerKeys & sheets
     // Desktop tab inside active exam: 'stats' | 'keys' | 'review' | 'info'
@@ -232,14 +237,28 @@ export function createOmrGraderController({ uiHelpers }) {
     return isNativeMobileViewport();
   }
 
+  function formatStructureBrief(structure) {
+    const st = cloneStructure(structure);
+    const parts = [];
+    if (st.part1.enabled && st.part1.count > 0) parts.push(`${st.part1.count} P1 (${formatScoreComma(st.part1.totalPoints)}đ)`);
+    if (st.part2.enabled && st.part2.count > 0) {
+      const p2Pts = Math.round(st.part2.count * (st.part2.scores[3] || 1) * 100) / 100;
+      parts.push(`${st.part2.count} ĐS (${formatScoreComma(p2Pts)}đ)`);
+    }
+    if (st.part3.enabled && st.part3.count > 0) parts.push(`${st.part3.count} TLN (${formatScoreComma(st.part3.totalPoints)}đ)`);
+    return parts.length ? parts.join(' · ') : 'Chưa bật phần nào';
+  }
+
   function makeNewCreateDraft() {
-    const preset = OMR_PRESETS.ktdk;
+    const first = state.presets[0] || { id: 'ktdk', structure: OMR_PRESETS.ktdk.structure };
     return {
       title: '',
       className: '',
       templateId: 'bgd2025_3d',
-      presetId: 'ktdk',
-      structure: cloneStructure(preset.structure),
+      presetId: first.id,
+      structure: cloneStructure(first.structure),
+      savingPresetInline: false,
+      newPresetName: '',
     };
   }
 
@@ -264,6 +283,9 @@ export function createOmrGraderController({ uiHelpers }) {
     try {
       const res = await api.getOmrExams();
       state.examsSummary = Array.isArray(res.exams) ? res.exams : [];
+      if (Array.isArray(res.presets) && res.presets.length > 0) {
+        state.presets = res.presets;
+      }
       if (autoSelect && state.examsSummary.length > 0) {
         const keep = state.examsSummary.some((e) => e.id === state.activeExamId);
         const targetId = keep ? state.activeExamId : state.examsSummary[0].id;
@@ -631,10 +653,81 @@ export function createOmrGraderController({ uiHelpers }) {
   // =========================================================
   // SHARED SUB-RENDERERS: CREATE FORM, KEY EDITOR, STATS, REVIEW
   // =========================================================
-  function renderCreateFormBody(draft, { isMobile = false } = {}) {
-    const st = cloneStructure(draft.structure);
+  function renderStructurePartsEditorHtml(structure) {
+    const st = cloneStructure(structure);
     const maxPts = getStructureMaxPoints(st);
     const totalQs = getStructureTotalQuestions(st);
+    return `
+      <!-- Phần 1 -->
+      <div class="omr-part-box ${st.part1.enabled ? '' : 'is-off'}" data-omr-part="1">
+        <div class="omr-part-box-head">
+          <strong>Phần 1 — Trắc nghiệm nhiều lựa chọn</strong>
+          <label class="omr-switch toggle-switch">
+            <input type="checkbox" id="chkOmrP1" data-aui-skip="1" ${st.part1.enabled ? 'checked' : ''} />
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="omr-part-collapse">
+          <div class="omr-part-collapse-inner">
+            <div class="omr-part-inputs">
+              <label><span>Số câu (tối đa 40)</span><input type="number" id="inpOmrP1Count" class="input-control" min="0" max="40" value="${st.part1.count}" /></label>
+              <label><span>Tổng điểm</span><input type="number" id="inpOmrP1Pts" class="input-control" min="0" max="10" step="0.25" value="${st.part1.totalPoints}" /></label>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Phần 2 -->
+      <div class="omr-part-box ${st.part2.enabled ? '' : 'is-off'}" data-omr-part="2">
+        <div class="omr-part-box-head">
+          <strong>Phần 2 — Trắc nghiệm Đúng / Sai</strong>
+          <label class="omr-switch toggle-switch">
+            <input type="checkbox" id="chkOmrP2" data-aui-skip="1" ${st.part2.enabled ? 'checked' : ''} />
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="omr-part-collapse">
+          <div class="omr-part-collapse-inner">
+            <div class="omr-part-inputs">
+              <label><span>Số câu (≤8)</span><input type="number" id="inpOmrP2Count" class="input-control" min="0" max="8" value="${st.part2.count}" /></label>
+              <label><span>Đúng 1 ý</span><input type="number" id="inpOmrP2S1" class="input-control" step="0.05" value="${st.part2.scores[0]}" /></label>
+              <label><span>Đúng 2 ý</span><input type="number" id="inpOmrP2S2" class="input-control" step="0.05" value="${st.part2.scores[1]}" /></label>
+              <label><span>Đúng 3 ý</span><input type="number" id="inpOmrP2S3" class="input-control" step="0.05" value="${st.part2.scores[2]}" /></label>
+              <label><span>Đúng 4 ý</span><input type="number" id="inpOmrP2S4" class="input-control" step="0.05" value="${st.part2.scores[3]}" /></label>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Phần 3 -->
+      <div class="omr-part-box ${st.part3.enabled ? '' : 'is-off'}" data-omr-part="3">
+        <div class="omr-part-box-head">
+          <strong>Phần 3 — Trả lời ngắn</strong>
+          <label class="omr-switch toggle-switch">
+            <input type="checkbox" id="chkOmrP3" data-aui-skip="1" ${st.part3.enabled ? 'checked' : ''} />
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="omr-part-collapse">
+          <div class="omr-part-collapse-inner">
+            <div class="omr-part-inputs">
+              <label><span>Số câu (tối đa 6)</span><input type="number" id="inpOmrP3Count" class="input-control" min="0" max="6" value="${st.part3.count}" /></label>
+              <label><span>Tổng điểm</span><input type="number" id="inpOmrP3Pts" class="input-control" min="0" max="10" step="0.25" value="${st.part3.totalPoints}" /></label>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="omr-struct-summary">
+        <span>Tổng số câu: <strong id="omrStructTotalQs">${totalQs}</strong></span>
+        <span>Hệ điểm: <strong id="omrStructMaxPts">${formatScoreComma(maxPts)} điểm</strong></span>
+      </div>
+    `;
+  }
+
+  function renderCreateFormBody(draft, { isMobile = false, showSavePresetBtn = true } = {}) {
+    const presets = state.presets || [];
+    const matchedPreset = presets.some((p) => p.id === draft.presetId) ? draft.presetId : 'custom';
 
     return `
       <div class="omr-create-form ${isMobile ? 'is-mob' : ''}">
@@ -660,91 +753,38 @@ export function createOmrGraderController({ uiHelpers }) {
         </div>
 
         <div class="omr-field-group">
-          <label>Cấu trúc câu hỏi mẫu</label>
-          <div class="omr-preset-row">
-            ${Object.values(OMR_PRESETS)
-              .map(
-                (p) => `
-              <button type="button" class="omr-preset-card ${draft.presetId === p.id ? 'active' : ''}" data-omr-preset="${escapeAttr(p.id)}">
-                <div class="omr-preset-title">${escapeHtml(p.label)}</div>
-                <div class="omr-preset-desc">${escapeHtml(p.shortDesc)}</div>
-              </button>
-            `
-              )
-              .join('')}
+          <div class="omr-preset-label-row">
+            <label for="selOmrPreset" style="margin:0;">Cấu trúc câu hỏi mẫu</label>
+            <button type="button" class="omr-link-btn" id="btnOmrOpenPresetMgrInline">Quản lý mẫu (${presets.length})</button>
           </div>
-        </div>
-
-        <!-- Phần 1 -->
-        <div class="omr-part-box">
-          <div class="omr-part-box-head">
-            <strong>Phần 1 — Trắc nghiệm nhiều lựa chọn</strong>
-            <label class="omr-switch">
-              <input type="checkbox" id="chkOmrP1" ${st.part1.enabled ? 'checked' : ''} />
-              <span></span>
-            </label>
+          <div class="omr-preset-select-row">
+            <select id="selOmrPreset" class="input-control">
+              ${presets
+                .map(
+                  (p) =>
+                    `<option value="${escapeAttr(p.id)}" ${matchedPreset === p.id ? 'selected' : ''}>${escapeHtml(p.name)} — ${escapeHtml(formatStructureBrief(p.structure))}</option>`
+                )
+                .join('')}
+              <option value="custom" ${matchedPreset === 'custom' ? 'selected' : ''}>+ Tùy chỉnh cấu trúc mới...</option>
+            </select>
+            ${
+              showSavePresetBtn
+                ? `<button type="button" class="btn btn-secondary btn-sm omr-save-preset-trigger" id="btnOmrToggleSavePreset" title="Lưu cấu trúc đang chỉnh làm mẫu dùng lại lần sau">Lưu mẫu</button>`
+                : ''
+            }
           </div>
-          ${
-            st.part1.enabled
-              ? `
-            <div class="omr-part-inputs">
-              <label><span>Số câu (tối đa 40)</span><input type="number" id="inpOmrP1Count" class="input-control" min="0" max="40" value="${st.part1.count}" /></label>
-              <label><span>Tổng điểm</span><input type="number" id="inpOmrP1Pts" class="input-control" min="0" max="10" step="0.25" value="${st.part1.totalPoints}" /></label>
+          <div class="omr-inline-save-wrap ${draft.savingPresetInline ? 'is-open' : ''}" id="omrInlineSaveWrap">
+            <div class="omr-inline-save-inner">
+              <div class="omr-inline-save-preset">
+                <input id="inpOmrNewPresetName" class="input-control" type="text" value="${escapeAttr(draft.newPresetName || '')}" placeholder="Nhập tên mẫu mới (VD: KT 15 phút - 10 câu)" autocomplete="off" />
+                <button type="button" class="btn btn-primary btn-sm" id="btnOmrConfirmSavePreset">Lưu</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="btnOmrCancelSavePreset">Hủy</button>
+              </div>
             </div>
-          `
-              : ''
-          }
-        </div>
-
-        <!-- Phần 2 -->
-        <div class="omr-part-box">
-          <div class="omr-part-box-head">
-            <strong>Phần 2 — Trắc nghiệm Đúng / Sai</strong>
-            <label class="omr-switch">
-              <input type="checkbox" id="chkOmrP2" ${st.part2.enabled ? 'checked' : ''} />
-              <span></span>
-            </label>
           </div>
-          ${
-            st.part2.enabled
-              ? `
-            <div class="omr-part-inputs">
-              <label><span>Số câu (tối đa 8)</span><input type="number" id="inpOmrP2Count" class="input-control" min="0" max="8" value="${st.part2.count}" /></label>
-              <label><span>Đúng 1 ý</span><input type="number" id="inpOmrP2S1" class="input-control" step="0.05" value="${st.part2.scores[0]}" /></label>
-              <label><span>Đúng 2 ý</span><input type="number" id="inpOmrP2S2" class="input-control" step="0.05" value="${st.part2.scores[1]}" /></label>
-              <label><span>Đúng 3 ý</span><input type="number" id="inpOmrP2S3" class="input-control" step="0.05" value="${st.part2.scores[2]}" /></label>
-              <label><span>Đúng 4 ý</span><input type="number" id="inpOmrP2S4" class="input-control" step="0.05" value="${st.part2.scores[3]}" /></label>
-            </div>
-          `
-              : ''
-          }
         </div>
 
-        <!-- Phần 3 -->
-        <div class="omr-part-box">
-          <div class="omr-part-box-head">
-            <strong>Phần 3 — Trả lời ngắn</strong>
-            <label class="omr-switch">
-              <input type="checkbox" id="chkOmrP3" ${st.part3.enabled ? 'checked' : ''} />
-              <span></span>
-            </label>
-          </div>
-          ${
-            st.part3.enabled
-              ? `
-            <div class="omr-part-inputs">
-              <label><span>Số câu (tối đa 6)</span><input type="number" id="inpOmrP3Count" class="input-control" min="0" max="6" value="${st.part3.count}" /></label>
-              <label><span>Tổng điểm</span><input type="number" id="inpOmrP3Pts" class="input-control" min="0" max="10" step="0.25" value="${st.part3.totalPoints}" /></label>
-            </div>
-          `
-              : ''
-          }
-        </div>
-
-        <div class="omr-struct-summary">
-          <span>Tổng số câu: <strong>${totalQs}</strong></span>
-          <span>Hệ điểm: <strong>${formatScoreComma(maxPts)} điểm</strong></span>
-        </div>
+        ${renderStructurePartsEditorHtml(draft.structure)}
       </div>
     `;
   }
@@ -1185,8 +1225,7 @@ export function createOmrGraderController({ uiHelpers }) {
       return `
         <div class="omr-empty-box">
           <h4>Chưa có bài chấm nào</h4>
-          <p>Hãy chuyển sang chế độ điện thoại để quét phiếu hoặc chấm thử phiếu mẫu để xem phổ điểm và phân tích câu hỏi.</p>
-          ${!isMobile ? `<button type="button" class="btn btn-primary btn-sm" id="btnOmrQuickSample">Chấm thử 1 phiếu mẫu</button>` : ''}
+          <p>Quét phiếu trên điện thoại hoặc tải ảnh phiếu từ máy để xem phổ điểm và phân tích câu hỏi.</p>
         </div>
       `;
     }
@@ -1318,9 +1357,14 @@ export function createOmrGraderController({ uiHelpers }) {
         <div class="omr-mob-shell">
           <div class="omr-mob-header">
             <span class="omr-mob-title">Chấm phiếu trắc nghiệm</span>
-            <button type="button" class="omr-mob-hdr-btn" id="btnOmrMobRefresh" title="Làm mới" aria-label="Làm mới">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
-            </button>
+            <div style="display:flex;gap:4px;">
+              <button type="button" class="omr-mob-hdr-btn" id="btnOmrManagePresets" title="Quản lý mẫu cấu trúc" aria-label="Quản lý mẫu cấu trúc">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+              </button>
+              <button type="button" class="omr-mob-hdr-btn" id="btnOmrMobRefresh" title="Làm mới" aria-label="Làm mới">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+              </button>
+            </div>
           </div>
           <div class="omr-mob-body">
             ${
@@ -1564,10 +1608,7 @@ export function createOmrGraderController({ uiHelpers }) {
                   <span>Tải ảnh</span>
                 </button>
                 <button type="button" class="omr-cam-shutter" id="btnOmrCamShutter" title="Chụp &amp; chấm ngay" aria-label="Chụp và chấm ngay"></button>
-                <button type="button" class="omr-cam-side-btn" id="btnOmrRunSample">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-                  <span>Chấm thử</span>
-                </button>
+                <span style="min-width:78px;" aria-hidden="true"></span>
               </div>
             </div>
           </div>
@@ -1600,7 +1641,7 @@ export function createOmrGraderController({ uiHelpers }) {
 
             ${
               sheets.length === 0
-                ? `<div class="omr-empty-box"><h4>Chưa có bài chấm nào</h4><p>Vào mục <strong>Chấm bài</strong> để quét phiếu hoặc bấm Chấm thử phiếu mẫu.</p></div>`
+                ? `<div class="omr-empty-box"><h4>Chưa có bài chấm nào</h4><p>Vào mục <strong>Chấm bài</strong> để quét phiếu bằng camera hoặc tải ảnh phiếu lên.</p></div>`
                 : `<div class="omr-mob-sheet-list">
                     ${sheets
                       .map(
@@ -1754,11 +1795,35 @@ export function createOmrGraderController({ uiHelpers }) {
       <div class="omr-desk-shell">
         <div class="omr-desk-topbar">
           <div class="omr-dt-left">
-            <h2 class="omr-dt-title">Chấm phiếu trắc nghiệm (BGD-2025)</h2>
-            <span class="omr-dt-sub">Quản lý đáp án, thống kê &amp; chỉnh sửa trên Laptop · Quét phiếu trên Điện thoại</span>
+            <h2 class="omr-dt-title">CHẤM PHIẾU TRẮC NGHIỆM</h2>
           </div>
           <div class="omr-dt-right">
-            <button type="button" class="btn btn-primary btn-sm" id="btnOmrDeskCreate">+ Tạo bài mới</button>
+            <button
+              type="button"
+              class="omr-icon-btn"
+              id="btnOmrManagePresets"
+              data-tooltip="Mẫu cấu trúc (${state.presets.length})"
+              aria-label="Quản lý mẫu cấu trúc"
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="12 2 2 7 12 12 22 7 12 2"/>
+                <polyline points="2 17 12 22 22 17"/>
+                <polyline points="2 12 12 17 22 12"/>
+              </svg>
+              <span class="omr-icon-badge" id="omrPresetCountBadge">${state.presets.length}</span>
+            </button>
+            <button
+              type="button"
+              class="omr-icon-btn is-primary"
+              id="btnOmrDeskCreate"
+              data-tooltip="Tạo bài chấm phiếu mới"
+              aria-label="Tạo bài chấm phiếu mới"
+            >
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="12" y1="5" x2="12" y2="19"/>
+                <line x1="5" y1="12" x2="19" y2="12"/>
+              </svg>
+            </button>
           </div>
         </div>
 
@@ -1820,11 +1885,66 @@ export function createOmrGraderController({ uiHelpers }) {
                       <span>${(ex.sheets || []).length} bài đã chấm</span>
                     </div>
                   </div>
-                  <div class="omr-dm-tabs">
-                    <button type="button" class="omr-dtab ${state.desktopTab === 'stats' ? 'active' : ''}" data-omr-dtab="stats">Thống kê</button>
-                    <button type="button" class="omr-dtab ${state.desktopTab === 'keys' ? 'active' : ''}" data-omr-dtab="keys">Đáp án (${keyCodes.length})</button>
-                    <button type="button" class="omr-dtab ${state.desktopTab === 'review' ? 'active' : ''}" data-omr-dtab="review">Xem lại &amp; Sửa (${(ex.sheets || []).length})</button>
-                    <button type="button" class="omr-dtab ${state.desktopTab === 'info' ? 'active' : ''}" data-omr-dtab="info">Thông tin</button>
+                  <div class="omr-dm-tabs" id="omrDeskTabs" role="tablist">
+                    <button
+                      type="button"
+                      class="omr-dtab ${state.desktopTab === 'stats' ? 'active' : ''}"
+                      data-omr-dtab="stats"
+                      data-tooltip="Thống kê"
+                      aria-label="Thống kê"
+                    >
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <line x1="18" y1="20" x2="18" y2="10"/>
+                        <line x1="12" y1="20" x2="12" y2="4"/>
+                        <line x1="6" y1="20" x2="6" y2="14"/>
+                      </svg>
+                    </button>
+                    <button
+                      type="button"
+                      class="omr-dtab ${state.desktopTab === 'keys' ? 'active' : ''}"
+                      data-omr-dtab="keys"
+                      data-tooltip="Đáp án (${keyCodes.length} mã đề)"
+                      aria-label="Đáp án"
+                    >
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M9 11l3 3L22 4"/>
+                        <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
+                      </svg>
+                      ${keyCodes.length > 0 ? `<span class="omr-dtab-cnt">${keyCodes.length}</span>` : ''}
+                    </button>
+                    <button
+                      type="button"
+                      class="omr-dtab ${state.desktopTab === 'review' ? 'active' : ''}"
+                      data-omr-dtab="review"
+                      data-tooltip="Xem lại &amp; Sửa (${(ex.sheets || []).length} bài)"
+                      aria-label="Xem lại và sửa bài"
+                    >
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                        <polyline points="14 2 14 8 20 8"/>
+                        <path d="M9 15l2 2 4-4"/>
+                      </svg>
+                      ${(ex.sheets || []).length > 0 ? `<span class="omr-dtab-cnt">${(ex.sheets || []).length}</span>` : ''}
+                    </button>
+                    <button
+                      type="button"
+                      class="omr-dtab ${state.desktopTab === 'info' ? 'active' : ''}"
+                      data-omr-dtab="info"
+                      data-tooltip="Thông tin &amp; Cấu trúc đề"
+                      aria-label="Thông tin bài kiểm tra"
+                    >
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <line x1="4" y1="21" x2="4" y2="14"/>
+                        <line x1="4" y1="10" x2="4" y2="3"/>
+                        <line x1="12" y1="21" x2="12" y2="12"/>
+                        <line x1="12" y1="8" x2="12" y2="3"/>
+                        <line x1="20" y1="21" x2="20" y2="16"/>
+                        <line x1="20" y1="12" x2="20" y2="3"/>
+                        <line x1="1" y1="14" x2="7" y2="14"/>
+                        <line x1="9" y1="8" x2="15" y2="8"/>
+                        <line x1="17" y1="16" x2="23" y2="16"/>
+                      </svg>
+                    </button>
                   </div>
                 </div>
 
@@ -1869,21 +1989,30 @@ export function createOmrGraderController({ uiHelpers }) {
                       <div class="omr-dr-left">
                         <div class="omr-dr-tools">
                           <input id="inpOmrRevSearch" class="input-control" type="search" value="${escapeAttr(state.reviewSearch)}" placeholder="Tìm SBD, mã đề..." />
-                          <select id="selOmrRevSort" class="input-control" style="max-width:136px;">
+                          <select id="selOmrRevSort" class="input-control input-compact" style="max-width:124px;">
                             <option value="newest" ${state.reviewSort === 'newest' ? 'selected' : ''}>Mới nhất</option>
                             <option value="sbd" ${state.reviewSort === 'sbd' ? 'selected' : ''}>SBD</option>
                             <option value="score_desc" ${state.reviewSort === 'score_desc' ? 'selected' : ''}>Điểm cao</option>
                             <option value="score_asc" ${state.reviewSort === 'score_asc' ? 'selected' : ''}>Điểm thấp</option>
                           </select>
-                        </div>
-                        <div class="omr-dr-quick-test">
-                          <button type="button" class="btn btn-secondary btn-sm" id="btnOmrUploadPhoto" style="flex:1;">Tải ảnh phiếu từ máy</button>
-                          <button type="button" class="btn btn-ghost btn-sm" id="btnOmrRunSample">Chấm thử mẫu</button>
+                          <button
+                            type="button"
+                            class="omr-icon-btn"
+                            id="btnOmrUploadPhoto"
+                            data-tooltip="Tải ảnh phiếu từ máy"
+                            aria-label="Tải ảnh phiếu từ máy"
+                          >
+                            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                              <polyline points="17 8 12 3 7 8"/>
+                              <line x1="12" y1="3" x2="12" y2="15"/>
+                            </svg>
+                          </button>
                         </div>
                         <div class="omr-mob-sheet-list">
                           ${
                             sheets.length === 0
-                              ? `<div class="omr-sb-empty">Chưa có bài chấm nào. Quét bằng điện thoại hoặc bấm "Chấm thử mẫu".</div>`
+                              ? `<div class="omr-sb-empty">Chưa có bài chấm nào. Quét bằng điện thoại hoặc tải ảnh phiếu lên.</div>`
                               : sheets
                                   .map(
                                     (sh) => `
@@ -1914,9 +2043,35 @@ export function createOmrGraderController({ uiHelpers }) {
                             : `
                           <div class="omr-dr-detail-bar">
                             <strong>Chi tiết bài làm</strong>
-                            <div style="display:flex;gap:8px;">
-                              <button type="button" class="btn btn-secondary btn-sm" id="btnOmrToggleEditSheet">${state.editingSheet ? 'Đóng sửa' : 'Chỉnh sửa đáp án / SBD'}</button>
-                              <button type="button" class="btn btn-ghost btn-sm" id="btnOmrDeleteSheet" style="color:#dc2626;">Xóa bài</button>
+                            <div style="display:flex;gap:8px;align-items:center;">
+                              <button
+                                type="button"
+                                class="omr-icon-btn ${state.editingSheet ? 'is-active' : ''}"
+                                id="btnOmrToggleEditSheet"
+                                data-tooltip="${state.editingSheet ? 'Đóng chỉnh sửa' : 'Chỉnh sửa đáp án / SBD'}"
+                                aria-label="${state.editingSheet ? 'Đóng chỉnh sửa' : 'Chỉnh sửa đáp án / SBD'}"
+                              >
+                                ${
+                                  state.editingSheet
+                                    ? `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`
+                                    : `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>`
+                                }
+                              </button>
+                              <button
+                                type="button"
+                                class="omr-icon-btn is-danger"
+                                id="btnOmrDeleteSheet"
+                                data-tooltip="Xóa bài này"
+                                aria-label="Xóa bài này"
+                              >
+                                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                  <polyline points="3 6 5 6 21 6"/>
+                                  <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
+                                  <path d="M10 11v6"/>
+                                  <path d="M14 11v6"/>
+                                  <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>
+                                </svg>
+                              </button>
                             </div>
                           </div>
                           ${state.editingSheet ? renderSheetInlineEditor(ex, activeSheet) : renderSheetSummaryCard(activeSheet)}
@@ -1996,70 +2151,414 @@ export function createOmrGraderController({ uiHelpers }) {
     }
   }
 
-  function readCreateFormIntoDraft(containerEl, draft) {
-    if (!containerEl || !draft) return draft;
-    draft.title = (containerEl.querySelector('#inpOmrTitle')?.value || '').trim();
-    draft.className = (containerEl.querySelector('#inpOmrClass')?.value || '').trim();
-    draft.templateId = containerEl.querySelector('#selOmrTemplate')?.value || 'bgd2025_3d';
-    const st = cloneStructure(draft.structure);
+  function readStructureInputsIntoTarget(containerEl, targetStruct) {
+    const st = cloneStructure(targetStruct);
     const p1Chk = containerEl.querySelector('#chkOmrP1');
     if (p1Chk) st.part1.enabled = p1Chk.checked;
-    if (st.part1.enabled) {
-      st.part1.count = Math.max(0, Math.min(40, parseInt(containerEl.querySelector('#inpOmrP1Count')?.value || '12', 10) || 0));
-      st.part1.totalPoints = Math.max(0, parseFloat(containerEl.querySelector('#inpOmrP1Pts')?.value || '3') || 0);
-    }
+    const p1Cnt = containerEl.querySelector('#inpOmrP1Count');
+    if (p1Cnt) st.part1.count = Math.max(0, Math.min(40, parseInt(p1Cnt.value || '0', 10) || 0));
+    const p1Pts = containerEl.querySelector('#inpOmrP1Pts');
+    if (p1Pts) st.part1.totalPoints = Math.max(0, parseFloat(p1Pts.value || '0') || 0);
+
     const p2Chk = containerEl.querySelector('#chkOmrP2');
     if (p2Chk) st.part2.enabled = p2Chk.checked;
-    if (st.part2.enabled) {
-      st.part2.count = Math.max(0, Math.min(8, parseInt(containerEl.querySelector('#inpOmrP2Count')?.value || '2', 10) || 0));
+    const p2Cnt = containerEl.querySelector('#inpOmrP2Count');
+    if (p2Cnt) st.part2.count = Math.max(0, Math.min(8, parseInt(p2Cnt.value || '0', 10) || 0));
+    const p2S1 = containerEl.querySelector('#inpOmrP2S1');
+    if (p2S1) {
       st.part2.scores = [
-        parseFloat(containerEl.querySelector('#inpOmrP2S1')?.value || '0.1') || 0,
-        parseFloat(containerEl.querySelector('#inpOmrP2S2')?.value || '0.25') || 0,
-        parseFloat(containerEl.querySelector('#inpOmrP2S3')?.value || '0.5') || 0,
-        parseFloat(containerEl.querySelector('#inpOmrP2S4')?.value || '1') || 0,
+        parseFloat(p2S1.value || '0') || 0,
+        parseFloat(containerEl.querySelector('#inpOmrP2S2')?.value || '0') || 0,
+        parseFloat(containerEl.querySelector('#inpOmrP2S3')?.value || '0') || 0,
+        parseFloat(containerEl.querySelector('#inpOmrP2S4')?.value || '0') || 0,
       ];
     }
+
     const p3Chk = containerEl.querySelector('#chkOmrP3');
     if (p3Chk) st.part3.enabled = p3Chk.checked;
-    if (st.part3.enabled) {
-      st.part3.count = Math.max(0, Math.min(6, parseInt(containerEl.querySelector('#inpOmrP3Count')?.value || '4', 10) || 0));
-      st.part3.totalPoints = Math.max(0, parseFloat(containerEl.querySelector('#inpOmrP3Pts')?.value || '2') || 0);
-    }
-    draft.structure = st;
+    const p3Cnt = containerEl.querySelector('#inpOmrP3Count');
+    if (p3Cnt) st.part3.count = Math.max(0, Math.min(6, parseInt(p3Cnt.value || '0', 10) || 0));
+    const p3Pts = containerEl.querySelector('#inpOmrP3Pts');
+    if (p3Pts) st.part3.totalPoints = Math.max(0, parseFloat(p3Pts.value || '0') || 0);
+    return st;
+  }
+
+  function readCreateFormIntoDraft(containerEl, draft) {
+    if (!containerEl || !draft) return draft;
+    const titleEl = containerEl.querySelector('#inpOmrTitle');
+    if (titleEl) draft.title = titleEl.value.trim();
+    const clsEl = containerEl.querySelector('#inpOmrClass');
+    if (clsEl) draft.className = clsEl.value.trim();
+    const tplEl = containerEl.querySelector('#selOmrTemplate');
+    if (tplEl) draft.templateId = tplEl.value || 'bgd2025_3d';
+    const npEl = containerEl.querySelector('#inpOmrNewPresetName');
+    if (npEl) draft.newPresetName = npEl.value;
+    draft.structure = readStructureInputsIntoTarget(containerEl, draft.structure);
     return draft;
   }
 
-  function bindCreateFormControls(containerEl, draft, onUpdate) {
-    containerEl.querySelectorAll('[data-omr-preset]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        readCreateFormIntoDraft(containerEl, draft);
-        const pid = btn.dataset.omrPreset;
-        const preset = OMR_PRESETS[pid];
-        if (!preset) return;
-        draft.presetId = pid;
-        draft.structure = cloneStructure(preset.structure);
-        onUpdate();
-      });
+  function syncStructureSummaryDom(containerEl, structure) {
+    if (!containerEl || !structure) return;
+    const st = cloneStructure(structure);
+    const totalEl = containerEl.querySelector('#omrStructTotalQs');
+    const ptsEl = containerEl.querySelector('#omrStructMaxPts');
+    if (totalEl) totalEl.textContent = String(getStructureTotalQuestions(st));
+    if (ptsEl) ptsEl.textContent = `${formatScoreComma(getStructureMaxPoints(st))} điểm`;
+  }
+
+  function applyStructureToDom(containerEl, structure) {
+    if (!containerEl || !structure) return;
+    const st = cloneStructure(structure);
+    const setVal = (sel, val) => {
+      const el = containerEl.querySelector(sel);
+      if (el) el.value = String(val);
+    };
+    const setPart = (num, enabled) => {
+      const chk = containerEl.querySelector(`#chkOmrP${num}`);
+      if (chk) chk.checked = Boolean(enabled);
+      const box = containerEl.querySelector(`[data-omr-part="${num}"]`);
+      if (box) box.classList.toggle('is-off', !enabled);
+    };
+    setPart(1, st.part1.enabled);
+    setPart(2, st.part2.enabled);
+    setPart(3, st.part3.enabled);
+    setVal('#inpOmrP1Count', st.part1.count);
+    setVal('#inpOmrP1Pts', st.part1.totalPoints);
+    setVal('#inpOmrP2Count', st.part2.count);
+    setVal('#inpOmrP2S1', st.part2.scores[0]);
+    setVal('#inpOmrP2S2', st.part2.scores[1]);
+    setVal('#inpOmrP2S3', st.part2.scores[2]);
+    setVal('#inpOmrP2S4', st.part2.scores[3]);
+    setVal('#inpOmrP3Count', st.part3.count);
+    setVal('#inpOmrP3Pts', st.part3.totalPoints);
+    syncStructureSummaryDom(containerEl, st);
+  }
+
+  function syncTopbarPresetBadge() {
+    const cnt = state.presets.length;
+    const mgrBtn = mountEl?.querySelector('#btnOmrManagePresets');
+    if (mgrBtn && !isMobileUiActive()) {
+      mgrBtn.setAttribute('data-tooltip', `Mẫu cấu trúc (${cnt})`);
+      const badge = mgrBtn.querySelector('#omrPresetCountBadge');
+      if (badge) badge.textContent = String(cnt);
+    }
+  }
+
+  function bindCreateFormControls(containerEl, draft, onRebuild, { onMutate = null } = {}) {
+    let syncingPresetSelect = false;
+
+    const setPresetSelectSmooth = (val) => {
+      const sel = containerEl.querySelector('#selOmrPreset');
+      if (!sel || sel.value === val) return;
+      syncingPresetSelect = true;
+      sel.value = val;
+      sel.dispatchEvent(new Event('change'));
+      syncingPresetSelect = false;
+    };
+
+    const syncInlineSaveDrawer = (open) => {
+      draft.savingPresetInline = Boolean(open);
+      const wrap = containerEl.querySelector('#omrInlineSaveWrap');
+      if (wrap) wrap.classList.toggle('is-open', draft.savingPresetInline);
+      if (draft.savingPresetInline) {
+        const inp = containerEl.querySelector('#inpOmrNewPresetName');
+        if (inp) {
+          if (!inp.value.trim()) {
+            const pts = formatScoreComma(getStructureMaxPoints(draft.structure));
+            draft.newPresetName = `Mẫu tùy chỉnh (${pts} điểm)`;
+            inp.value = draft.newPresetName;
+          }
+          setTimeout(() => {
+            inp.focus();
+            inp.select();
+          }, 90);
+        }
+      }
+    };
+
+    containerEl.querySelector('#selOmrPreset')?.addEventListener('change', (e) => {
+      if (syncingPresetSelect) return;
+      readCreateFormIntoDraft(containerEl, draft);
+      const pid = e.target.value;
+      if (pid === 'custom') {
+        draft.presetId = 'custom';
+      } else {
+        const found = state.presets.find((p) => p.id === pid);
+        if (found) {
+          draft.presetId = found.id;
+          draft.structure = cloneStructure(found.structure);
+          applyStructureToDom(containerEl, draft.structure);
+        }
+      }
+      if (onMutate) onMutate(draft);
     });
-    ['#chkOmrP1', '#chkOmrP2', '#chkOmrP3'].forEach((sel) => {
-      containerEl.querySelector(sel)?.addEventListener('change', () => {
+
+    containerEl.querySelector('#btnOmrOpenPresetMgrInline')?.addEventListener('click', () => {
+      readCreateFormIntoDraft(containerEl, draft);
+      openPresetManagerModal({ onDone: () => onRebuild() });
+    });
+
+    containerEl.querySelector('#btnOmrToggleSavePreset')?.addEventListener('click', () => {
+      readCreateFormIntoDraft(containerEl, draft);
+      syncInlineSaveDrawer(!draft.savingPresetInline);
+    });
+
+    containerEl.querySelector('#btnOmrCancelSavePreset')?.addEventListener('click', () => {
+      syncInlineSaveDrawer(false);
+    });
+
+    containerEl.querySelector('#btnOmrConfirmSavePreset')?.addEventListener('click', async () => {
+      readCreateFormIntoDraft(containerEl, draft);
+      const name = String(draft.newPresetName || '').trim();
+      if (!name) {
+        showToast('Vui lòng nhập tên mẫu cấu trúc.', 'warning');
+        containerEl.querySelector('#inpOmrNewPresetName')?.focus();
+        return;
+      }
+      const newPreset = {
+        id: `preset-${Date.now().toString(36)}`,
+        name,
+        builtin: false,
+        structure: cloneStructure(draft.structure),
+      };
+      try {
+        const res = await api.saveOmrPresets([...state.presets, newPreset]);
+        state.presets = res.presets || [...state.presets, newPreset];
+        draft.presetId = newPreset.id;
+        draft.newPresetName = '';
+        const inp = containerEl.querySelector('#inpOmrNewPresetName');
+        if (inp) inp.value = '';
+        syncInlineSaveDrawer(false);
+
+        // Insert new option into #selOmrPreset cleanly in-place so Animate UI Combobox updates smoothly!
+        const sel = containerEl.querySelector('#selOmrPreset');
+        if (sel) {
+          const opt = document.createElement('option');
+          opt.value = newPreset.id;
+          opt.textContent = `${newPreset.name} — ${formatStructureBrief(newPreset.structure)}`;
+          const customOpt = sel.querySelector('option[value="custom"]');
+          if (customOpt) sel.insertBefore(opt, customOpt);
+          else sel.appendChild(opt);
+          setPresetSelectSmooth(newPreset.id);
+        }
+        const mgrInline = containerEl.querySelector('#btnOmrOpenPresetMgrInline');
+        if (mgrInline) mgrInline.textContent = `Quản lý mẫu (${state.presets.length})`;
+        syncTopbarPresetBadge();
+        showToast(`Đã lưu mẫu cấu trúc "${name}".`, 'success');
+        if (onMutate) onMutate(draft);
+      } catch (err) {
+        showToast(err.message || 'Không lưu được mẫu cấu trúc.', 'error');
+      }
+    });
+
+    [1, 2, 3].forEach((partNum) => {
+      const chk = containerEl.querySelector(`#chkOmrP${partNum}`);
+      chk?.addEventListener('change', () => {
+        const box = containerEl.querySelector(`[data-omr-part="${partNum}"]`);
+        if (box) box.classList.toggle('is-off', !chk.checked);
         readCreateFormIntoDraft(containerEl, draft);
         draft.presetId = 'custom';
-        onUpdate();
+        setPresetSelectSmooth('custom');
+        syncStructureSummaryDom(containerEl, draft.structure);
+        if (onMutate) onMutate(draft);
       });
     });
+
     ['#inpOmrP1Count', '#inpOmrP1Pts', '#inpOmrP2Count', '#inpOmrP2S1', '#inpOmrP2S2', '#inpOmrP2S3', '#inpOmrP2S4', '#inpOmrP3Count', '#inpOmrP3Pts'].forEach((sel) => {
-      containerEl.querySelector(sel)?.addEventListener('change', () => {
+      const el = containerEl.querySelector(sel);
+      if (!el) return;
+      const handleNum = () => {
         readCreateFormIntoDraft(containerEl, draft);
         draft.presetId = 'custom';
-        onUpdate();
-      });
+        setPresetSelectSmooth('custom');
+        syncStructureSummaryDom(containerEl, draft.structure);
+        if (onMutate) onMutate(draft);
+      };
+      el.addEventListener('input', handleNum);
+      el.addEventListener('change', handleNum);
     });
+  }
+
+  function openPresetManagerModal({ onDone = null } = {}) {
+    let editingPreset = null; // null | { id, name, builtin, structure, isNew }
+
+    const renderManager = () => {
+      if (editingPreset) {
+        openModal({
+          title: editingPreset.isNew ? 'Thêm mẫu cấu trúc đề mới' : 'Chỉnh sửa mẫu cấu trúc đề',
+          bodyHtml: `
+            <div class="omr-create-form">
+              <div class="omr-field-group">
+                <label for="inpOmrMgrPresetName">Tên mẫu cấu trúc</label>
+                <input id="inpOmrMgrPresetName" class="input-control" type="text" value="${escapeAttr(editingPreset.name)}" placeholder="VD: KT 15 phút (10 P1)" autocomplete="off" />
+              </div>
+              ${renderStructurePartsEditorHtml(editingPreset.structure)}
+            </div>
+          `,
+          footerHtml: `
+            <button type="button" class="btn btn-ghost" id="btnBackPresetList">‹ Quay lại</button>
+            <button type="button" class="btn btn-primary" id="btnSaveMgrPreset">Lưu mẫu cấu trúc</button>
+          `,
+          onMount: (modalEl) => {
+            scanAnimateUiPrimitives(modalEl);
+            const syncLocal = () => {
+              const nm = modalEl.querySelector('#inpOmrMgrPresetName')?.value;
+              if (nm !== undefined) editingPreset.name = nm;
+              editingPreset.structure = readStructureInputsIntoTarget(modalEl, editingPreset.structure);
+              syncStructureSummaryDom(modalEl, editingPreset.structure);
+            };
+            [1, 2, 3].forEach((partNum) => {
+              const chk = modalEl.querySelector(`#chkOmrP${partNum}`);
+              chk?.addEventListener('change', () => {
+                const box = modalEl.querySelector(`[data-omr-part="${partNum}"]`);
+                if (box) box.classList.toggle('is-off', !chk.checked);
+                syncLocal();
+              });
+            });
+            ['#inpOmrP1Count', '#inpOmrP1Pts', '#inpOmrP2Count', '#inpOmrP2S1', '#inpOmrP2S2', '#inpOmrP2S3', '#inpOmrP2S4', '#inpOmrP3Count', '#inpOmrP3Pts'].forEach((sel) => {
+              const el = modalEl.querySelector(sel);
+              if (!el) return;
+              el.addEventListener('input', syncLocal);
+              el.addEventListener('change', syncLocal);
+            });
+            modalEl.querySelector('#btnBackPresetList')?.addEventListener('click', () => {
+              editingPreset = null;
+              renderManager();
+            });
+            modalEl.querySelector('#btnSaveMgrPreset')?.addEventListener('click', async () => {
+              syncLocal();
+              const cleanName = String(editingPreset.name || '').trim();
+              if (!cleanName) {
+                showToast('Vui lòng nhập tên mẫu cấu trúc.', 'warning');
+                modalEl.querySelector('#inpOmrMgrPresetName')?.focus();
+                return;
+              }
+              const nextList = state.presets.map((p) => ({ ...p }));
+              if (editingPreset.isNew) {
+                nextList.push({
+                  id: `preset-${Date.now().toString(36)}`,
+                  name: cleanName,
+                  builtin: false,
+                  structure: cloneStructure(editingPreset.structure),
+                });
+              } else {
+                const idx = nextList.findIndex((p) => p.id === editingPreset.id);
+                if (idx >= 0) {
+                  nextList[idx] = {
+                    ...nextList[idx],
+                    name: cleanName,
+                    structure: cloneStructure(editingPreset.structure),
+                  };
+                }
+              }
+              try {
+                const res = await api.saveOmrPresets(nextList);
+                state.presets = res.presets || nextList;
+                editingPreset = null;
+                showToast(`Đã lưu mẫu "${cleanName}".`, 'success');
+                render();
+                renderManager();
+              } catch (err) {
+                showToast(err.message || 'Không lưu được mẫu cấu trúc.', 'error');
+              }
+            });
+          },
+        });
+        return;
+      }
+
+      openModal({
+        title: `Quản lý mẫu cấu trúc đề (${state.presets.length})`,
+        bodyHtml: `
+          <div class="omr-preset-mgr-list">
+            ${state.presets
+              .map((p) => {
+                const pts = formatScoreComma(getStructureMaxPoints(p.structure));
+                const totalQ = getStructureTotalQuestions(p.structure);
+                return `
+                  <div class="omr-pm-row">
+                    <div class="omr-pm-info">
+                      <div class="omr-pm-title">
+                        <strong>${escapeHtml(p.name)}</strong>
+                        <span class="omr-pm-pts">${pts}đ · ${totalQ} câu</span>
+                      </div>
+                      <div class="omr-pm-desc">${escapeHtml(formatStructureBrief(p.structure))}</div>
+                    </div>
+                    <div class="omr-pm-acts">
+                      <button type="button" class="btn btn-ghost btn-sm" data-pm-edit="${escapeAttr(p.id)}">Sửa</button>
+                      ${
+                        state.presets.length > 1
+                          ? `<button type="button" class="btn btn-ghost btn-sm" style="color:#dc2626;" data-pm-del="${escapeAttr(p.id)}">Xóa</button>`
+                          : ''
+                      }
+                    </div>
+                  </div>
+                `;
+              })
+              .join('')}
+          </div>
+        `,
+        footerHtml: `
+          <button type="button" class="btn btn-secondary" id="btnAddNewPresetMgr">+ Thêm mẫu mới</button>
+          <button type="button" class="btn btn-primary" id="btnClosePresetMgr">Xong</button>
+        `,
+        onMount: (modalEl) => {
+          modalEl.querySelector('#btnClosePresetMgr')?.addEventListener('click', () => {
+            closeModal();
+            if (onDone) onDone();
+            else render();
+          });
+          modalEl.querySelector('#btnAddNewPresetMgr')?.addEventListener('click', () => {
+            editingPreset = {
+              id: '',
+              name: '',
+              builtin: false,
+              isNew: true,
+              structure: cloneStructure(OMR_PRESETS.ktdk.structure),
+            };
+            renderManager();
+          });
+          modalEl.querySelectorAll('[data-pm-edit]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const found = state.presets.find((p) => p.id === btn.dataset.pmEdit);
+              if (!found) return;
+              editingPreset = {
+                id: found.id,
+                name: found.name,
+                builtin: Boolean(found.builtin),
+                isNew: false,
+                structure: cloneStructure(found.structure),
+              };
+              renderManager();
+            });
+          });
+          modalEl.querySelectorAll('[data-pm-del]').forEach((btn) => {
+            btn.addEventListener('click', async () => {
+              const targetId = btn.dataset.pmDel;
+              if (state.presets.length <= 1) return;
+              const nextList = state.presets.filter((p) => p.id !== targetId);
+              try {
+                const res = await api.saveOmrPresets(nextList);
+                state.presets = res.presets || nextList;
+                showToast('Đã xóa mẫu cấu trúc.', 'info');
+                render();
+                renderManager();
+              } catch (err) {
+                showToast(err.message || 'Không xóa được mẫu cấu trúc.', 'error');
+              }
+            });
+          });
+        },
+      });
+    };
+
+    renderManager();
   }
 
   function openDesktopCreateModal() {
     const draft = makeNewCreateDraft();
     const mountModalBody = () => {
+      const prevScroll = document.getElementById('modalBody')?.scrollTop || 0;
       openModal({
         title: 'Tạo bài chấm phiếu mới',
         bodyHtml: renderCreateFormBody(draft, { isMobile: false }),
@@ -2068,6 +2567,9 @@ export function createOmrGraderController({ uiHelpers }) {
           <button type="button" class="btn btn-primary" id="btnSubmitOmrCreateModal">Tạo bài kiểm tra</button>
         `,
         onMount: (modalEl) => {
+          const mb = document.getElementById('modalBody');
+          if (mb && prevScroll > 0) mb.scrollTop = prevScroll;
+          scanAnimateUiPrimitives(modalEl);
           bindCreateFormControls(modalEl, draft, mountModalBody);
           modalEl.querySelector('#btnCancelOmrCreateModal')?.addEventListener('click', closeModal);
           modalEl.querySelector('#btnSubmitOmrCreateModal')?.addEventListener('click', async () => {
@@ -2140,8 +2642,17 @@ export function createOmrGraderController({ uiHelpers }) {
     });
     mountEl.querySelector('#btnOmrDeskCreate')?.addEventListener('click', openDesktopCreateModal);
     mountEl.querySelector('#btnOmrDeskCreateEmpty')?.addEventListener('click', openDesktopCreateModal);
+    mountEl.querySelector('#btnOmrManagePresets')?.addEventListener('click', () => openPresetManagerModal());
 
-    // Desktop tabs
+    // Desktop tabs (Jelly sliding pill from ux-effects.js!)
+    const deskTabsEl = mountEl.querySelector('#omrDeskTabs');
+    if (deskTabsEl) {
+      attachJellyTabs(deskTabsEl, {
+        key: 'omr-desk-tabs',
+        itemSelector: '.omr-dtab',
+        activeClass: 'active',
+      });
+    }
     mountEl.querySelectorAll('[data-omr-dtab]').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.desktopTab = btn.dataset.omrDtab;
@@ -2336,8 +2847,6 @@ export function createOmrGraderController({ uiHelpers }) {
     });
     mountEl.querySelector('#btnOmrCamShutter')?.addEventListener('click', captureCameraFrameNow);
     mountEl.querySelector('#btnOmrUploadPhoto')?.addEventListener('click', triggerSheetPhotoPicker);
-    mountEl.querySelector('#btnOmrRunSample')?.addEventListener('click', runSampleSheetScan);
-    mountEl.querySelector('#btnOmrQuickSample')?.addEventListener('click', runSampleSheetScan);
     mountEl.querySelector('#btnOmrCamNext')?.addEventListener('click', () => {
       state.lastScanResult = null;
       render();
@@ -2465,13 +2974,14 @@ export function createOmrGraderController({ uiHelpers }) {
           presetId: ex.presetId || 'custom',
           structure: cloneStructure(ex.structure),
         };
-        bindCreateFormControls(mountEl, infoDraft, () => {
-          ex.title = infoDraft.title || ex.title;
-          ex.className = infoDraft.className;
-          ex.templateId = infoDraft.templateId;
-          ex.presetId = infoDraft.presetId;
-          ex.structure = cloneStructure(infoDraft.structure);
-          render();
+        bindCreateFormControls(mountEl, infoDraft, () => render(), {
+          onMutate: (d) => {
+            ex.title = d.title || ex.title;
+            ex.className = d.className;
+            ex.templateId = d.templateId;
+            ex.presetId = d.presetId;
+            ex.structure = cloneStructure(d.structure);
+          },
         });
         mountEl.querySelector('#btnOmrSaveExamInfo')?.addEventListener('click', async () => {
           readCreateFormIntoDraft(mountEl, infoDraft);

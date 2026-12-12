@@ -92,6 +92,7 @@ export const api = {
 
   // Admin OMR Grader (Chấm phiếu trắc nghiệm TN Maker)
   getOmrExams: () => request('/api/admin/omr/exams'),
+  saveOmrPresets: (presets) => request('/api/admin/omr/presets', { method: 'PUT', body: { presets } }),
   getOmrExam: (id) => request(`/api/admin/omr/exams/${encodeURIComponent(id)}`),
   createOmrExam: (payload) => request('/api/admin/omr/exams', { method: 'POST', body: payload }),
   updateOmrExam: (id, payload) => request(`/api/admin/omr/exams/${encodeURIComponent(id)}`, { method: 'PUT', body: payload }),

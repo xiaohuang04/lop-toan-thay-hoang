@@ -23088,27 +23088,71 @@ body:has(#panel-review.active) {
   margin-top: 3px;
 }
 .omr-dm-tabs {
+  position: relative;
   display: inline-flex;
-  gap: 4px;
+  align-items: center;
+  gap: 3px;
   background: #f1f5f9;
-  padding: 3px;
-  border-radius: 10px;
+  padding: 4px;
+  border-radius: 12px;
+  border: 1px solid #e2e8f0;
+}
+.omr-dm-tabs.u416-bar .u416-thumb {
+  border-radius: 9px;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.1), 0 0 0 1px rgba(226, 232, 240, 0.7);
 }
 .omr-dtab {
+  position: relative;
+  z-index: 1;
   border: none;
   background: transparent;
   font-family: inherit;
-  font-size: 0.84rem;
-  font-weight: 600;
-  color: #475569;
-  padding: 6px 12px;
-  border-radius: 8px;
+  color: #64748b;
+  width: 40px;
+  height: 34px;
+  padding: 0;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
+  transition: color 0.18s ease, transform 0.15s ease;
+}
+.omr-dtab:hover {
+  color: #1e293b;
+}
+.omr-dtab:active {
+  transform: scale(0.94);
 }
 .omr-dtab.active {
   background: #ffffff;
-  color: #1d4ed8;
+  color: #2563eb;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+.omr-dm-tabs.u416-bar .omr-dtab.active {
+  background: transparent;
+  box-shadow: none;
+}
+.omr-dtab-cnt {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  color: #475569;
+  font-size: 0.62rem;
+  font-weight: 800;
+  line-height: 15px;
+  text-align: center;
+  transition: background-color 0.18s ease, color 0.18s ease;
+}
+.omr-dtab.active .omr-dtab-cnt {
+  background: #dbeafe;
+  color: #1d4ed8;
 }
 .omr-dm-body {
   padding: 16px 18px;
@@ -23188,9 +23232,10 @@ body:has(#panel-review.active) {
 }
 .omr-part-box {
   border: 1px solid #e2e8f0;
-  border-radius: 10px;
-  padding: 10px 12px;
+  border-radius: 11px;
+  padding: 11px 13px;
   background: #f8fafc;
+  transition: background-color 0.26s ease, border-color 0.26s ease, opacity 0.24s ease;
 }
 .omr-part-box-head {
   display: flex;
@@ -23199,11 +23244,49 @@ body:has(#panel-review.active) {
   font-size: 0.84rem;
   color: #0f172a;
 }
+.omr-part-collapse {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  margin-top: 9px;
+  transition:
+    grid-template-rows 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.22s ease,
+    margin-top 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.omr-part-collapse-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+.omr-part-box.is-off .omr-part-collapse {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  margin-top: 0;
+  pointer-events: none;
+}
+.omr-create-form select.input-control {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.omr-field-group > .aui-cb-trigger {
+  width: 100%;
+}
+.omr-preset-select-row > .aui-cb-trigger {
+  flex: 1;
+  min-width: 0;
+}
+.omr-create-form .aui-cb-val-cur,
+.omr-create-form .aui-cb-val-out {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .omr-part-inputs {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(76px, 1fr));
   gap: 8px;
-  margin-top: 9px;
+  padding: 1px 0 2px;
 }
 .omr-part-inputs label {
   display: flex;
@@ -23212,6 +23295,7 @@ body:has(#panel-review.active) {
   font-size: 0.74rem;
   color: #475569;
   font-weight: 600;
+  white-space: nowrap;
 }
 .omr-struct-summary {
   display: flex;
@@ -24702,4 +24786,303 @@ body:has(#panel-review.active) {
   .omr-sheet-meta-inputs {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+/* =========================================================
+   OMR PRESET DROPDOWN, INLINE SAVE & PRESET MANAGER
+   ========================================================= */
+.omr-preset-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.omr-link-btn {
+  border: none;
+  background: transparent;
+  color: #2563eb;
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 2px 4px;
+  cursor: pointer;
+}
+.omr-link-btn:hover {
+  text-decoration: underline;
+}
+.omr-preset-select-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.omr-preset-select-row select {
+  flex: 1;
+  min-width: 0;
+}
+.omr-save-preset-trigger {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.omr-inline-save-wrap {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  margin-top: 0;
+  pointer-events: none;
+  transition:
+    grid-template-rows 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.2s ease,
+    margin-top 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.omr-inline-save-wrap.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  margin-top: 8px;
+  pointer-events: auto;
+}
+.omr-inline-save-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+.omr-inline-save-preset {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 10px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+}
+.omr-inline-save-preset input {
+  flex: 1;
+  min-width: 0;
+}
+
+.omr-part-box.is-off {
+  background: #ffffff;
+  border-color: #edf2f7;
+  opacity: 0.78;
+}
+.omr-switch.toggle-switch {
+  position: relative;
+  display: inline-block;
+  width: 42px;
+  height: 24px;
+  flex-shrink: 0;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.omr-switch.toggle-switch input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+  position: absolute;
+}
+.omr-switch.toggle-switch span.slider {
+  position: absolute;
+  inset: 0;
+  background: #cbd5e1;
+  border-radius: 999px;
+  cursor: pointer;
+  transition:
+    background-color 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.2s ease;
+}
+.omr-switch.toggle-switch span.slider::before {
+  content: '';
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  left: 3px;
+  top: 3px;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.22), 0 0 0 0.5px rgba(15, 23, 42, 0.05);
+  transition:
+    transform 0.34s cubic-bezier(0.34, 1.56, 0.64, 1),
+    width 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.omr-switch.toggle-switch:active span.slider::before {
+  width: 22px;
+}
+.omr-switch.toggle-switch input:checked + span.slider {
+  background: #2563eb;
+}
+.omr-switch.toggle-switch input:checked + span.slider::before {
+  transform: translateX(18px);
+}
+.omr-switch.toggle-switch:active input:checked + span.slider::before {
+  transform: translateX(14px);
+  width: 22px;
+}
+.omr-switch.toggle-switch input:focus-visible + span.slider {
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.2);
+}
+
+/* Modern refined OMR Icon Buttons & Tooltips */
+.omr-dt-title {
+  letter-spacing: 0.02em;
+}
+.omr-icon-btn {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #475569;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition:
+    background-color 0.16s ease,
+    border-color 0.16s ease,
+    color 0.16s ease,
+    transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.16s ease;
+}
+.omr-icon-btn:hover {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+  color: #0f172a;
+  transform: translateY(-1px);
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.06);
+}
+.omr-icon-btn:active {
+  transform: translateY(0) scale(0.95);
+}
+.omr-icon-btn.is-primary {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #ffffff;
+}
+.omr-icon-btn.is-primary:hover {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+  color: #ffffff;
+  box-shadow: 0 5px 14px rgba(37, 99, 235, 0.24);
+}
+.omr-icon-btn.is-active {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+}
+.omr-icon-btn.is-danger {
+  color: #dc2626;
+  border-color: #fecaca;
+  background: #ffffff;
+}
+.omr-icon-btn.is-danger:hover {
+  background: #fef2f2;
+  border-color: #f87171;
+  color: #b91c1c;
+  box-shadow: 0 3px 10px rgba(220, 38, 38, 0.1);
+}
+.omr-icon-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #eff6ff;
+  border: 1.5px solid #ffffff;
+  color: #1d4ed8;
+  font-size: 0.65rem;
+  font-weight: 800;
+  line-height: 14px;
+  text-align: center;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
+}
+
+.omr-icon-btn[data-tooltip]::after,
+.omr-dtab[data-tooltip]::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 8px);
+  transform: translateX(-50%) translateY(3px);
+  padding: 5px 9px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.92);
+  color: #f8fafc;
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.18);
+  transition: opacity 0.14s ease, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: 140;
+}
+.omr-icon-btn[data-tooltip]:hover::after,
+.omr-icon-btn[data-tooltip]:focus-visible::after,
+.omr-dtab[data-tooltip]:hover::after,
+.omr-dtab[data-tooltip]:focus-visible::after {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+.omr-dr-tools {
+  align-items: center;
+}
+.omr-dr-tools .input-control {
+  min-width: 0;
+  height: 36px;
+}
+.omr-dr-tools .aui-cb-trigger {
+  min-width: 108px;
+  max-width: 124px;
+  min-height: 36px;
+  height: 36px;
+}
+
+.omr-preset-mgr-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.omr-pm-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 11px;
+  background: #f8fafc;
+}
+.omr-pm-info {
+  min-width: 0;
+  flex: 1;
+}
+.omr-pm-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 0.9rem;
+  color: #0f172a;
+}
+.omr-pm-pts {
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+.omr-pm-desc {
+  font-size: 0.78rem;
+  color: #64748b;
+  margin-top: 3px;
+}
+.omr-pm-acts {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
 }
