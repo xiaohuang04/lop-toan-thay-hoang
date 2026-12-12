@@ -20,34 +20,41 @@ function getWarpDims(tpl) {
 // =========================================================
 // 1. FAST 4-CORNER FIDUCIAL SQUARE DETECTOR (INTEGRAL IMAGE + BFS)
 // =========================================================
+let _detScratchCanvas = null;
+let _detScratchCtx = null;
+
 export function detectFourCornersFromCanvas(srcCanvas) {
   const srcW = srcCanvas.width;
   const srcH = srcCanvas.height;
   if (srcW < 120 || srcH < 120) return null;
 
-  const targetW = Math.min(480, srcW);
+  const targetW = Math.min(360, srcW);
   const scale = targetW / srcW;
   const w = Math.max(120, Math.round(srcW * scale));
   const h = Math.max(120, Math.round(srcH * scale));
 
-  const tmp = document.createElement('canvas');
-  tmp.width = w;
-  tmp.height = h;
-  const tctx = tmp.getContext('2d', { willReadFrequently: true });
-  tctx.drawImage(srcCanvas, 0, 0, w, h);
-  const img = tctx.getImageData(0, 0, w, h).data;
+  if (!_detScratchCanvas) {
+    _detScratchCanvas = document.createElement('canvas');
+    _detScratchCtx = _detScratchCanvas.getContext('2d', { willReadFrequently: true });
+  }
+  if (_detScratchCanvas.width !== w || _detScratchCanvas.height !== h) {
+    _detScratchCanvas.width = w;
+    _detScratchCanvas.height = h;
+  }
+  _detScratchCtx.drawImage(srcCanvas, 0, 0, w, h);
+  const img = _detScratchCtx.getImageData(0, 0, w, h).data;
 
-  // Grayscale + 2D integral image
+  // Grayscale + 2D integral image (Int32Array is 2x faster than Float64Array)
   const gray = new Uint8Array(w * h);
-  const integ = new Float64Array((w + 1) * (h + 1));
   const stride = w + 1;
+  const integ = new Int32Array(stride * (h + 1));
   for (let y = 0; y < h; y++) {
     let rowSum = 0;
     const rowOff = y * w;
     const iRow = (y + 1) * stride;
     const prevIRow = y * stride;
     for (let x = 0; x < w; x++) {
-      const idx = (rowOff + x) * 4;
+      const idx = (rowOff + x) << 2;
       const g = (img[idx] * 77 + img[idx + 1] * 150 + img[idx + 2] * 29) >> 8;
       gray[rowOff + x] = g;
       rowSum += g;
@@ -56,34 +63,56 @@ export function detectFourCornersFromCanvas(srcCanvas) {
   }
 
   function rectMean(x1, y1, x2, y2) {
-    const ax = Math.max(0, Math.min(w, Math.floor(x1)));
-    const ay = Math.max(0, Math.min(h, Math.floor(y1)));
-    const bx = Math.max(ax + 1, Math.min(w, Math.ceil(x2)));
-    const by = Math.max(ay + 1, Math.min(h, Math.ceil(y2)));
+    const ax = x1 < 0 ? 0 : x1 > w ? w : x1 | 0;
+    const ay = y1 < 0 ? 0 : y1 > h ? h : y1 | 0;
+    let bx = x2 < 0 ? 0 : x2 > w ? w : x2 | 0;
+    let by = y2 < 0 ? 0 : y2 > h ? h : y2 | 0;
+    if (bx <= ax) bx = Math.min(w, ax + 1);
+    if (by <= ay) by = Math.min(h, ay + 1);
     const area = (bx - ax) * (by - ay);
     if (area <= 0) return 255;
     const sum = integ[by * stride + bx] - integ[ay * stride + bx] - integ[by * stride + ax] + integ[ay * stride + ax];
     return sum / area;
   }
 
-  // Adaptive dark binary mask using local 35x35 window
+  // Adaptive dark binary mask — compute ONLY inside the 4 corner bands (skips middle bands!)
   const mask = new Uint8Array(w * h);
-  const halfWin = Math.max(12, Math.round(w * 0.04));
-  for (let y = 0; y < h; y++) {
-    const rowOff = y * w;
-    for (let x = 0; x < w; x++) {
-      const local = rectMean(x - halfWin, y - halfWin, x + halfWin + 1, y + halfWin + 1);
-      const g = gray[rowOff + x];
-      if (g < 145 && g < local - 24) {
-        mask[rowOff + x] = 1;
+  const halfWin = Math.max(10, Math.round(w * 0.04));
+  const yTopEnd = Math.ceil(h * 0.46);
+  const yBotStart = Math.floor(h * 0.54);
+  const xLeftEnd = Math.ceil(w * 0.47);
+  const xRightStart = Math.floor(w * 0.53);
+
+  const fillMaskRect = (rx1, ry1, rx2, ry2) => {
+    for (let y = ry1; y < ry2; y++) {
+      const rowOff = y * w;
+      const ay = y - halfWin < 0 ? 0 : y - halfWin;
+      const by = y + halfWin + 1 > h ? h : y + halfWin + 1;
+      const iAy = ay * stride;
+      const iBy = by * stride;
+      const dh = by - ay;
+      for (let x = rx1; x < rx2; x++) {
+        const g = gray[rowOff + x];
+        if (g >= 145) continue;
+        const ax = x - halfWin < 0 ? 0 : x - halfWin;
+        const bx = x + halfWin + 1 > w ? w : x + halfWin + 1;
+        const sum = integ[iBy + bx] - integ[iAy + bx] - integ[iBy + ax] + integ[iAy + ax];
+        const local = sum / ((bx - ax) * dh);
+        if (g < local - 24) {
+          mask[rowOff + x] = 1;
+        }
       }
     }
-  }
+  };
+  fillMaskRect(0, 0, xLeftEnd, yTopEnd);
+  fillMaskRect(xRightStart, 0, w, yTopEnd);
+  fillMaskRect(0, yBotStart, xLeftEnd, h);
+  fillMaskRect(xRightStart, yBotStart, w, h);
 
   // Search connected dark blobs in the 4 outer corner zones
   const visited = new Uint8Array(w * h);
-  const minSide = Math.max(5, w * 0.013);
-  const maxSide = Math.max(26, w * 0.085);
+  const minSide = Math.max(4, w * 0.013);
+  const maxSide = Math.max(22, w * 0.085);
   const qx = new Int32Array(w * h);
   const qy = new Int32Array(w * h);
 
@@ -174,7 +203,7 @@ export function detectFourCornersFromCanvas(srcCanvas) {
       }
     }
     cands.sort((a, b) => b.score - a.score);
-    return cands.slice(0, 12);
+    return cands.slice(0, 8);
   }
 
   const tlList = findCandidatesInZone(0, 0, w * 0.46, h * 0.45, 0, 0);
@@ -318,55 +347,37 @@ export function warpSheetToCanvas(srcCanvas, corners, tpl) {
   const srcW = srcCanvas.width;
   const srcH = srcCanvas.height;
   const sctx = srcCanvas.getContext('2d', { willReadFrequently: true });
-  const srcData = sctx.getImageData(0, 0, srcW, srcH).data;
+  const srcImg = sctx.getImageData(0, 0, srcW, srcH);
+  const src32 = new Uint32Array(srcImg.data.buffer);
 
   const outCanvas = document.createElement('canvas');
   outCanvas.width = outW;
   outCanvas.height = outH;
   const octx = outCanvas.getContext('2d', { willReadFrequently: true });
   const outImg = octx.createImageData(outW, outH);
-  const dstData = outImg.data;
+  const dst32 = new Uint32Array(outImg.data.buffer);
 
   const h0 = H[0], h1 = H[1], h2 = H[2];
   const h3 = H[3], h4 = H[4], h5 = H[5];
   const h6 = H[6], h7 = H[7];
+  const bgPixel = 0xfffaf8f8; // RGBA(248, 248, 250, 255) little-endian
+  const maxX = srcW - 1;
+  const maxY = srcH - 1;
 
   for (let y = 0; y < outH; y++) {
-    const rowOff = y * outW * 4;
+    const rowOff = y * outW;
     const h1y = h1 * y + h2;
     const h4y = h4 * y + h5;
     const h7y = h7 * y + 1;
     for (let x = 0; x < outW; x++) {
-      const denom = h6 * x + h7y;
-      const sx = (h0 * x + h1y) / denom;
-      const sy = (h3 * x + h4y) / denom;
-      const di = rowOff + x * 4;
-
-      const x0 = Math.floor(sx);
-      const y0 = Math.floor(sy);
-      if (x0 < 0 || y0 < 0 || x0 >= srcW - 1 || y0 >= srcH - 1) {
-        dstData[di] = 248;
-        dstData[di + 1] = 248;
-        dstData[di + 2] = 250;
-        dstData[di + 3] = 255;
-        continue;
+      const invDenom = 1 / (h6 * x + h7y);
+      const sx = ((h0 * x + h1y) * invDenom + 0.5) | 0;
+      const sy = ((h3 * x + h4y) * invDenom + 0.5) | 0;
+      if (sx < 0 || sy < 0 || sx > maxX || sy > maxY) {
+        dst32[rowOff + x] = bgPixel;
+      } else {
+        dst32[rowOff + x] = src32[sy * srcW + sx];
       }
-      const fx = sx - x0;
-      const fy = sy - y0;
-      const w00 = (1 - fx) * (1 - fy);
-      const w10 = fx * (1 - fy);
-      const w01 = (1 - fx) * fy;
-      const w11 = fx * fy;
-
-      const i00 = (y0 * srcW + x0) * 4;
-      const i10 = i00 + 4;
-      const i01 = i00 + srcW * 4;
-      const i11 = i01 + 4;
-
-      dstData[di] = srcData[i00] * w00 + srcData[i10] * w10 + srcData[i01] * w01 + srcData[i11] * w11;
-      dstData[di + 1] = srcData[i00 + 1] * w00 + srcData[i10 + 1] * w10 + srcData[i01 + 1] * w01 + srcData[i11 + 1] * w11;
-      dstData[di + 2] = srcData[i00 + 2] * w00 + srcData[i10 + 2] * w10 + srcData[i01 + 2] * w01 + srcData[i11 + 2] * w11;
-      dstData[di + 3] = 255;
     }
   }
   octx.putImageData(outImg, 0, 0);
@@ -743,9 +754,9 @@ export function renderAnnotatedSheetCanvas(baseWarpedCanvas, tpl, structure, det
   return canvas;
 }
 
-export function scanImageCanvas(srcCanvas, templateId, structure, answerKeys = {}) {
+export function scanImageCanvas(srcCanvas, templateId, structure, answerKeys = {}, { preDetectedCorners = null } = {}) {
   const tpl = OMR_TEMPLATES[templateId] || OMR_TEMPLATES.bgd2025_3d;
-  const corners = detectFourCornersFromCanvas(srcCanvas);
+  const corners = preDetectedCorners || detectFourCornersFromCanvas(srcCanvas);
   if (!corners) {
     return {
       ok: false,

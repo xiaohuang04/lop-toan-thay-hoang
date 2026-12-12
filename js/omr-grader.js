@@ -16,7 +16,7 @@ import {
   detectFourCornersFromCanvas,
   scanImageCanvas,
   generateSampleFilledSheetCanvas,
-} from './omr-engine.js?v=20261212f';
+} from './omr-engine.js?v=20261212g';
 
 function fileToBase64(file) {
   return new Promise((resolve, reject) => {
@@ -190,7 +190,24 @@ export function createOmrGraderController({ uiHelpers }) {
   let mountEl = null;
   let cameraStream = null;
   let scanTimerId = 0;
+  let autoAdvanceTimerId = 0;
+  let detectLoopCanvas = null;
+  let pendingSavePromise = null;
+  let isScanningNow = false;
   let resizeHandler = null;
+
+  function loadSavedAdvanceDelay() {
+    try {
+      const v = localStorage.getItem('omr_scan_advance_delay');
+      if (v === 'manual' || v === '1' || v === '3' || v === '5') return v;
+    } catch {}
+    return '3';
+  }
+
+  function formatDelayShortLabel(delayVal) {
+    if (delayVal === 'manual') return 'Tự chuyển';
+    return `${delayVal} giây`;
+  }
 
   const state = {
     loading: false,
@@ -223,6 +240,8 @@ export function createOmrGraderController({ uiHelpers }) {
     cameraError: '',
     cameraLocked: false,
     cameraAutoSnap: true,
+    scanAdvanceDelay: loadSavedAdvanceDelay(), // 'manual' | '1' | '3' | '5'
+    cameraSettingsOpen: false,
     lockStreak: 0,
     lastScanResult: null,
     sampleCounter: 0,
@@ -262,7 +281,15 @@ export function createOmrGraderController({ uiHelpers }) {
     };
   }
 
+  function clearAutoAdvanceTimer() {
+    if (autoAdvanceTimerId) {
+      clearTimeout(autoAdvanceTimerId);
+      autoAdvanceTimerId = 0;
+    }
+  }
+
   function stopCamera() {
+    clearAutoAdvanceTimer();
     if (scanTimerId) {
       clearTimeout(scanTimerId);
       scanTimerId = 0;
@@ -275,6 +302,8 @@ export function createOmrGraderController({ uiHelpers }) {
     }
     state.cameraLocked = false;
     state.lockStreak = 0;
+    state.cameraSettingsOpen = false;
+    isScanningNow = false;
   }
 
   async function loadExamList({ autoSelect = true } = {}) {
@@ -491,40 +520,166 @@ export function createOmrGraderController({ uiHelpers }) {
     showToast(`Đã xuất bảng điểm (${sheets.length} bài) ra file Excel (.csv).`, 'success');
   }
 
-  async function processScannedCanvas(srcCanvas) {
-    const ex = state.activeExam;
-    if (!ex) return null;
-    const res = scanImageCanvas(srcCanvas, ex.templateId, ex.structure, ex.answerKeys || {});
-    if (!res.ok) {
-      showToast(res.error || 'Chưa nhận diện được phiếu.', 'warning');
-      return null;
+  function renderCameraResultCardHtml(last) {
+    if (!last) return '';
+    const isManual = state.scanAdvanceDelay === 'manual';
+    const delaySec = isManual ? 0 : Number(state.scanAdvanceDelay) || 3;
+    const saveStateText = last._saving ? 'Đang lưu...' : 'Đã lưu ✓';
+    return `
+      <div class="omr-cam-result-toast" data-scan-uid="${escapeAttr(last._uid || last.id || '')}">
+        <div class="omr-crt-info">
+          ${last.nameStripDataUrl ? `<img src="${escapeAttr(last.nameStripDataUrl)}" class="omr-crt-nameimg" alt="Tên HS" />` : ''}
+          <div style="flex:1;min-width:0;">
+            <div class="omr-crt-top-line">
+              <span class="omr-crt-sbd">SBD ${escapeHtml(last.sbd)} · MĐ ${escapeHtml(last.examCode)}</span>
+              <span class="omr-crt-save-badge ${last._saving ? 'is-saving' : 'is-saved'}" id="omrCrtSaveBadge">${saveStateText}</span>
+            </div>
+            <div class="omr-crt-score">${formatScoreComma(last.grading?.totalScore || 0)} điểm</div>
+          </div>
+        </div>
+        ${
+          !isManual
+            ? `<div class="omr-cam-countdown-track"><div class="omr-cam-countdown-bar" style="animation-duration:${delaySec}s;"></div></div>`
+            : ''
+        }
+        <div class="omr-crt-acts">
+          <button type="button" class="btn btn-sm btn-secondary" id="btnOmrCamViewLast">Xem bài</button>
+          <button type="button" class="btn btn-sm btn-primary" id="btnOmrCamNext">${isManual ? 'Chấm tiếp' : `Chấm ngay (${delaySec}s)`}</button>
+        </div>
+      </div>
+    `;
+  }
+
+  function updateCameraResultSlotInPlace() {
+    const slot = mountEl?.querySelector('#omrCamResultSlot');
+    if (!slot) return;
+    slot.innerHTML = renderCameraResultCardHtml(state.lastScanResult);
+    slot.querySelector('#btnOmrCamNext')?.addEventListener('click', dismissScanResultAndResume);
+    slot.querySelector('#btnOmrCamViewLast')?.addEventListener('click', openLastScannedSheetDetail);
+  }
+
+  function dismissScanResultAndResume() {
+    clearAutoAdvanceTimer();
+    state.lastScanResult = null;
+    state.cameraLocked = false;
+    state.lockStreak = 0;
+    updateCameraResultSlotInPlace();
+    updateCameraStatusDom();
+    if (cameraStream && !scanTimerId) {
+      scheduleCameraDetectLoop();
     }
+  }
+
+  async function openLastScannedSheetDetail() {
+    clearAutoAdvanceTimer();
+    if (pendingSavePromise) {
+      try {
+        await pendingSavePromise;
+      } catch {}
+    }
+    const targetId = state.lastScanResult?.id || state.selectedSheetId;
+    if (targetId) {
+      state.selectedSheetId = targetId;
+      state.lastScanResult = null;
+      state.mobileScreen = 'review-detail';
+      render();
+    }
+  }
+
+  async function processScannedCanvas(srcCanvas, { preDetectedCorners = null } = {}) {
+    const ex = state.activeExam;
+    if (!ex || isScanningNow) return null;
+    isScanningNow = true;
+    const isLiveCamScreen = isMobileUiActive() && state.mobileScreen === 'scan';
     try {
-      const saved = await api.saveOmrSheet(ex.id, {
+      const res = scanImageCanvas(srcCanvas, ex.templateId, ex.structure, ex.answerKeys || {}, { preDetectedCorners });
+      if (!res.ok) {
+        showToast(res.error || 'Chưa nhận diện được phiếu.', 'warning');
+        return null;
+      }
+
+      playScanBeep();
+      try {
+        navigator.vibrate?.(55);
+      } catch {}
+
+      const payload = {
         sbd: res.sbd,
         examCode: res.examCode,
         detected: res.detected,
         grading: res.grading,
         nameStripDataUrl: res.nameStripDataUrl,
         annotatedImageDataUrl: res.annotatedImageDataUrl,
-      });
-      state.activeExam = saved.exam;
-      state.selectedSheetId = saved.sheet?.id || '';
-      state.lastScanResult = saved.sheet;
-      syncSummaryFromActiveExam();
-      playScanBeep();
+      };
+
+      // Fast path on mobile live camera: show score INSTANTLY in-place without restarting camera or blocking on network!
+      if (isLiveCamScreen) {
+        const uid = `scan-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+        const optimistic = { ...payload, id: '', _uid: uid, _saving: true };
+        state.lastScanResult = optimistic;
+        state.cameraSettingsOpen = false;
+        const setSheet = mountEl?.querySelector('#omrCamSettingsSheet');
+        if (setSheet) setSheet.classList.remove('is-open');
+        updateCameraResultSlotInPlace();
+
+        clearAutoAdvanceTimer();
+        if (state.scanAdvanceDelay !== 'manual') {
+          const delayMs = Math.max(1, Number(state.scanAdvanceDelay) || 3) * 1000;
+          autoAdvanceTimerId = setTimeout(() => {
+            autoAdvanceTimerId = 0;
+            if (state.mobileScreen === 'scan' && state.lastScanResult?._uid === uid) {
+              dismissScanResultAndResume();
+            }
+          }, delayMs);
+        }
+
+        const saveReq = api
+          .saveOmrSheet(ex.id, payload)
+          .then((saved) => {
+            state.activeExam = saved.exam;
+            state.selectedSheetId = saved.sheet?.id || state.selectedSheetId;
+            syncSummaryFromActiveExam();
+            if (state.lastScanResult && state.lastScanResult._uid === uid) {
+              state.lastScanResult = { ...saved.sheet, _uid: uid, _saving: false };
+              const badge = mountEl?.querySelector('#omrCrtSaveBadge');
+              if (badge) {
+                badge.textContent = 'Đã lưu ✓';
+                badge.classList.remove('is-saving');
+                badge.classList.add('is-saved');
+              }
+            }
+            return saved.sheet;
+          })
+          .catch((err) => {
+            showToast(err.message || 'Không lưu được kết quả chấm.', 'error');
+            return null;
+          })
+          .finally(() => {
+            if (pendingSavePromise === saveReq) pendingSavePromise = null;
+          });
+        pendingSavePromise = saveReq;
+        return optimistic;
+      }
+
+      // Desktop / non-camera upload path
       try {
-        navigator.vibrate?.(60);
-      } catch {}
-      showToast(
-        `Đã chấm: SBD ${res.sbd} · MĐ ${res.examCode} · ${formatScoreComma(res.grading.totalScore)} điểm`,
-        'success'
-      );
-      render();
-      return saved.sheet;
-    } catch (err) {
-      showToast(err.message || 'Không lưu được kết quả chấm.', 'error');
-      return null;
+        const saved = await api.saveOmrSheet(ex.id, payload);
+        state.activeExam = saved.exam;
+        state.selectedSheetId = saved.sheet?.id || '';
+        state.lastScanResult = saved.sheet;
+        syncSummaryFromActiveExam();
+        showToast(
+          `Đã chấm: SBD ${res.sbd} · MĐ ${res.examCode} · ${formatScoreComma(res.grading.totalScore)} điểm`,
+          'success'
+        );
+        render();
+        return saved.sheet;
+      } catch (err) {
+        showToast(err.message || 'Không lưu được kết quả chấm.', 'error');
+        return null;
+      }
+    } finally {
+      isScanningNow = false;
     }
   }
 
@@ -569,7 +724,7 @@ export function createOmrGraderController({ uiHelpers }) {
     }
   }
 
-  function captureVisibleVideoCanvas(videoEl) {
+  function captureVisibleVideoCanvas(videoEl, maxWidth = 900, reuseCanvas = null) {
     const vw = videoEl?.videoWidth || 0;
     const vh = videoEl?.videoHeight || 0;
     if (!vw || !vh) return null;
@@ -589,10 +744,15 @@ export function createOmrGraderController({ uiHelpers }) {
       sh = Math.round(vw / dispRatio);
       sy = Math.round((vh - sh) / 2);
     }
-    const c = document.createElement('canvas');
-    c.width = Math.max(1, sw);
-    c.height = Math.max(1, sh);
-    c.getContext('2d').drawImage(videoEl, sx, sy, sw, sh, 0, 0, c.width, c.height);
+    const outScale = maxWidth && sw > maxWidth ? maxWidth / sw : 1;
+    const outW = Math.max(1, Math.round(sw * outScale));
+    const outH = Math.max(1, Math.round(sh * outScale));
+    const c = reuseCanvas || document.createElement('canvas');
+    if (c.width !== outW || c.height !== outH) {
+      c.width = outW;
+      c.height = outH;
+    }
+    c.getContext('2d', { willReadFrequently: true }).drawImage(videoEl, sx, sy, sw, sh, 0, 0, outW, outH);
     return c;
   }
 
@@ -616,26 +776,49 @@ export function createOmrGraderController({ uiHelpers }) {
 
   function scheduleCameraDetectLoop() {
     if (!cameraStream) return;
+    if (scanTimerId) {
+      clearTimeout(scanTimerId);
+      scanTimerId = 0;
+    }
     scanTimerId = setTimeout(async () => {
+      scanTimerId = 0;
       const videoEl = mountEl?.querySelector('#omrCamVideo');
       if (!videoEl || !cameraStream || videoEl.readyState < 2 || !videoEl.videoWidth) {
         scheduleCameraDetectLoop();
         return;
       }
-      const c = captureVisibleVideoCanvas(videoEl);
-      if (!c) {
+      // Pause detection while showing last result card or settings sheet
+      if (state.lastScanResult || state.cameraSettingsOpen || isScanningNow) {
+        return;
+      }
+      if (!detectLoopCanvas) detectLoopCanvas = document.createElement('canvas');
+      const smallC = captureVisibleVideoCanvas(videoEl, 320, detectLoopCanvas);
+      if (!smallC) {
         scheduleCameraDetectLoop();
         return;
       }
-      const corners = detectFourCornersFromCanvas(c);
+      const corners = detectFourCornersFromCanvas(smallC);
       if (corners) {
         state.cameraLocked = true;
         state.lockStreak += 1;
         updateCameraStatusDom();
         if (state.cameraAutoSnap && state.lockStreak >= 2 && !state.lastScanResult) {
           state.lockStreak = 0;
-          await processScannedCanvas(c);
-          return;
+          // Capture crisp 900px frame and scale already-detected corners -> skip 2nd corner search!
+          const fullC = captureVisibleVideoCanvas(videoEl, 900);
+          if (fullC) {
+            const sx = fullC.width / smallC.width;
+            const sy = fullC.height / smallC.height;
+            const scaledCorners = {
+              tl: { x: corners.tl.x * sx, y: corners.tl.y * sy },
+              tr: { x: corners.tr.x * sx, y: corners.tr.y * sy },
+              bl: { x: corners.bl.x * sx, y: corners.bl.y * sy },
+              br: { x: corners.br.x * sx, y: corners.br.y * sy },
+              confidence: corners.confidence,
+            };
+            await processScannedCanvas(fullC, { preDetectedCorners: scaledCorners });
+            if (state.lastScanResult) return;
+          }
         }
       } else {
         state.cameraLocked = false;
@@ -643,16 +826,20 @@ export function createOmrGraderController({ uiHelpers }) {
         updateCameraStatusDom();
       }
       scheduleCameraDetectLoop();
-    }, 240);
+    }, 105);
   }
 
   async function captureCameraFrameNow() {
+    if (state.lastScanResult) {
+      dismissScanResultAndResume();
+      return;
+    }
     const videoEl = mountEl?.querySelector('#omrCamVideo');
     if (!videoEl || !videoEl.videoWidth) {
       showToast('Camera chưa sẵn sàng. Hãy dùng nút "Tải ảnh".', 'warning');
       return;
     }
-    const c = captureVisibleVideoCanvas(videoEl);
+    const c = captureVisibleVideoCanvas(videoEl, 900);
     if (!c) return;
     await processScannedCanvas(c);
   }
@@ -1612,25 +1799,30 @@ export function createOmrGraderController({ uiHelpers }) {
                 </div>
               </div>
 
-              ${
-                last
-                  ? `
-                <div class="omr-cam-result-toast">
-                  <div class="omr-crt-info">
-                    ${last.nameStripDataUrl ? `<img src="${escapeAttr(last.nameStripDataUrl)}" class="omr-crt-nameimg" alt="Tên HS" />` : ''}
-                    <div>
-                      <div class="omr-crt-sbd">SBD ${escapeHtml(last.sbd)} · MĐ ${escapeHtml(last.examCode)}</div>
-                      <div class="omr-crt-score">${formatScoreComma(last.grading?.totalScore || 0)} điểm</div>
-                    </div>
-                  </div>
-                  <div class="omr-crt-acts">
-                    <button type="button" class="btn btn-sm btn-secondary" id="btnOmrCamViewLast">Xem bài</button>
-                    <button type="button" class="btn btn-sm btn-primary" id="btnOmrCamNext">Chấm tiếp</button>
-                  </div>
+              <div id="omrCamResultSlot">${renderCameraResultCardHtml(last)}</div>
+
+              <div class="omr-cam-settings-sheet ${state.cameraSettingsOpen ? 'is-open' : ''}" id="omrCamSettingsSheet">
+                <div class="omr-cs-head">
+                  <strong>Thời gian chuyển giữa các bài</strong>
+                  <button type="button" class="omr-cs-close" id="btnOmrCloseCamSettings" aria-label="Đóng">✕</button>
                 </div>
-              `
-                  : ''
-              }
+                <div class="omr-cam-delay-pills">
+                  ${[
+                    { val: 'manual', label: 'Tự chuyển' },
+                    { val: '1', label: '1 giây' },
+                    { val: '3', label: '3 giây' },
+                    { val: '5', label: '5 giây' },
+                  ]
+                    .map(
+                      (opt) => `
+                    <button type="button" class="omr-delay-pill ${state.scanAdvanceDelay === opt.val ? 'active' : ''}" data-omr-delay="${opt.val}">
+                      ${opt.label}
+                    </button>
+                  `
+                    )
+                    .join('')}
+                </div>
+              </div>
 
               <div class="omr-cam-bottom-bar">
                 <button type="button" class="omr-cam-side-btn" id="btnOmrUploadPhoto">
@@ -1638,7 +1830,13 @@ export function createOmrGraderController({ uiHelpers }) {
                   <span>Tải ảnh</span>
                 </button>
                 <button type="button" class="omr-cam-shutter" id="btnOmrCamShutter" title="Chụp &amp; chấm ngay" aria-label="Chụp và chấm ngay"></button>
-                <span style="min-width:78px;" aria-hidden="true"></span>
+                <button type="button" class="omr-cam-side-btn ${state.cameraSettingsOpen ? 'is-active' : ''}" id="btnOmrCamSettings" aria-label="Cài đặt tốc độ chấm">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="3"/>
+                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+                  </svg>
+                  <span id="omrCamDelayLbl">${formatDelayShortLabel(state.scanAdvanceDelay)}</span>
+                </button>
               </div>
             </div>
           </div>
@@ -2870,24 +3068,55 @@ export function createOmrGraderController({ uiHelpers }) {
       }
     });
 
-    // Camera & Photo Scan controls
-    mountEl.querySelector('#btnOmrToggleAutoSnap')?.addEventListener('click', () => {
+    // Camera & Photo Scan controls (all in-place to avoid restarting camera stream!)
+    mountEl.querySelector('#btnOmrToggleAutoSnap')?.addEventListener('click', (e) => {
       state.cameraAutoSnap = !state.cameraAutoSnap;
-      render();
+      const btn = e.currentTarget;
+      btn.classList.toggle('is-on', state.cameraAutoSnap);
+      btn.textContent = state.cameraAutoSnap ? 'Tự chụp: Bật' : 'Tự chụp: Tắt';
+      if (state.cameraAutoSnap && cameraStream && !state.lastScanResult && !state.cameraSettingsOpen && !scanTimerId) {
+        scheduleCameraDetectLoop();
+      }
     });
     mountEl.querySelector('#btnOmrCamShutter')?.addEventListener('click', captureCameraFrameNow);
     mountEl.querySelector('#btnOmrUploadPhoto')?.addEventListener('click', triggerSheetPhotoPicker);
-    mountEl.querySelector('#btnOmrCamNext')?.addEventListener('click', () => {
-      state.lastScanResult = null;
-      render();
-    });
-    mountEl.querySelector('#btnOmrCamViewLast')?.addEventListener('click', () => {
-      if (state.lastScanResult?.id) {
-        state.selectedSheetId = state.lastScanResult.id;
-        state.lastScanResult = null;
-        state.mobileScreen = 'review-detail';
-        render();
+    mountEl.querySelector('#btnOmrCamNext')?.addEventListener('click', dismissScanResultAndResume);
+    mountEl.querySelector('#btnOmrCamViewLast')?.addEventListener('click', openLastScannedSheetDetail);
+
+    const syncCamSettingsSheet = (open) => {
+      state.cameraSettingsOpen = Boolean(open);
+      const sheet = mountEl?.querySelector('#omrCamSettingsSheet');
+      const gearBtn = mountEl?.querySelector('#btnOmrCamSettings');
+      if (sheet) sheet.classList.toggle('is-open', state.cameraSettingsOpen);
+      if (gearBtn) gearBtn.classList.toggle('is-active', state.cameraSettingsOpen);
+      if (!state.cameraSettingsOpen && cameraStream && !state.lastScanResult && !scanTimerId) {
+        scheduleCameraDetectLoop();
       }
+    };
+    mountEl.querySelector('#btnOmrCamSettings')?.addEventListener('click', () => {
+      syncCamSettingsSheet(!state.cameraSettingsOpen);
+    });
+    mountEl.querySelector('#btnOmrCloseCamSettings')?.addEventListener('click', () => {
+      syncCamSettingsSheet(false);
+    });
+    mountEl.querySelectorAll('[data-omr-delay]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const val = btn.dataset.omrDelay || '3';
+        state.scanAdvanceDelay = val;
+        try {
+          localStorage.setItem('omr_scan_advance_delay', val);
+        } catch {}
+        mountEl.querySelectorAll('[data-omr-delay]').forEach((b) => {
+          b.classList.toggle('active', b.dataset.omrDelay === val);
+        });
+        const lbl = mountEl.querySelector('#omrCamDelayLbl');
+        if (lbl) lbl.textContent = formatDelayShortLabel(val);
+        syncCamSettingsSheet(false);
+        showToast(
+          val === 'manual' ? 'Đã đặt: Tự bấm chuyển bài tiếp theo.' : `Đã đặt: Tự động sang bài tiếp sau ${val} giây.`,
+          'info'
+        );
+      });
     });
 
     // Review list & detail
