@@ -440,22 +440,90 @@ const mobileNavSheet = document.getElementById('mobileNavSheet');
 const mobileNavGrid = document.getElementById('mobileNavGrid');
 const btnCloseMobileNav = document.getElementById('btnCloseMobileNav');
 
-// Prevent pinch-to-zoom & double-tap-to-zoom on mobile touch devices (iOS Safari + Android)
+// Mobile native-app feel guards (iOS Safari + Android Chrome):
+// - Prevent pinch-to-zoom & double-tap-to-zoom
+// - Prevent iOS edge-swipe Back/Forward navigation (left/right 28px edge)
+// - Prevent accidental horizontal page dragging outside explicit wide data tables
 (() => {
-  const preventMulti = (e) => {
-    if (e.touches && e.touches.length > 1) {
-      e.preventDefault();
-    }
-  };
-  document.addEventListener('touchstart', preventMulti, { passive: false });
-  document.addEventListener('touchmove', preventMulti, { passive: false });
+  const EDGE_PX = 28;
+  const HORIZ_SCROLL_ALLOW =
+    '.table-wrap, .omr-table-scroll, .gb-table-wrap, .tl-table-wrap, .katex-display, input[type="range"], canvas, .omr-cam-stage';
+  const INTERACTIVE_SEL = 'button, a, input, select, textarea, label, [role="button"], [role="tab"]';
+
+  let touchStartX = 0;
+  let touchStartY = 0;
+  let touchMoved = false;
+  let edgeBlockedTarget = null;
+  let allowHorizontal = false;
+  let lastTouchEnd = 0;
+
+  document.addEventListener(
+    'touchstart',
+    (e) => {
+      if (!e.touches) return;
+      if (e.touches.length > 1) {
+        edgeBlockedTarget = null;
+        e.preventDefault();
+        return;
+      }
+      const t = e.touches[0];
+      touchStartX = t.clientX;
+      touchStartY = t.clientY;
+      touchMoved = false;
+      edgeBlockedTarget = null;
+      allowHorizontal = Boolean(e.target?.closest?.(HORIZ_SCROLL_ALLOW));
+
+      const vw = window.innerWidth || document.documentElement.clientWidth || 390;
+      const nearEdge = t.clientX <= EDGE_PX || t.clientX >= vw - EDGE_PX;
+      if (nearEdge && !allowHorizontal) {
+        // Must preventDefault at touchstart to stop iOS Safari native edge-swipe Back/Forward
+        const interactive = e.target?.closest?.(INTERACTIVE_SEL);
+        if (interactive && (interactive.tagName === 'INPUT' || interactive.tagName === 'TEXTAREA' || interactive.tagName === 'SELECT')) {
+          return;
+        }
+        edgeBlockedTarget = interactive || null;
+        e.preventDefault();
+      }
+    },
+    { passive: false }
+  );
+
+  document.addEventListener(
+    'touchmove',
+    (e) => {
+      if (!e.touches) return;
+      if (e.touches.length > 1) {
+        e.preventDefault();
+        return;
+      }
+      const t = e.touches[0];
+      const dx = t.clientX - touchStartX;
+      const dy = t.clientY - touchStartY;
+      if (Math.abs(dx) > 10 || Math.abs(dy) > 10) {
+        touchMoved = true;
+      }
+      if (!allowHorizontal && Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 6) {
+        e.preventDefault();
+      }
+    },
+    { passive: false }
+  );
+
   ['gesturestart', 'gesturechange', 'gestureend'].forEach((ev) => {
     document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
   });
-  let lastTouchEnd = 0;
+
   document.addEventListener(
     'touchend',
     (e) => {
+      if (edgeBlockedTarget) {
+        const targetToTap = !touchMoved ? edgeBlockedTarget : null;
+        edgeBlockedTarget = null;
+        if (targetToTap) {
+          targetToTap.click();
+          return;
+        }
+      }
       const now = Date.now();
       if (now - lastTouchEnd <= 300) {
         const tag = e.target?.tagName;
@@ -467,6 +535,7 @@ const btnCloseMobileNav = document.getElementById('btnCloseMobileNav');
     },
     { passive: false }
   );
+
   if (window.matchMedia?.('(pointer: coarse)').matches) {
     document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
   }
@@ -905,6 +974,10 @@ function updateUserHeader() {
   const mainTabsNav = document.querySelector('.main-tabs');
   if (mainTabsNav) {
     mainTabsNav.classList.toggle('is-icon-expand', isAdmin);
+  }
+  document.querySelector('.app-header')?.classList.toggle('is-mob-compact-nav', isAdmin);
+  if (!isAdmin) {
+    closeMobileNavSheet();
   }
   if (menuItemSwitchDemo) {
     menuItemSwitchDemo.classList.toggle('hidden', !isAdmin);
@@ -1855,6 +1928,8 @@ function enterGuestReviewMode(routeOpts = null, { updateUrl = true } = {}) {
   tabBtnLiveGame?.classList.add('hidden');
   tabBtnReview?.classList.remove('hidden');
   document.querySelector('.main-tabs')?.classList.remove('is-icon-expand');
+  document.querySelector('.app-header')?.classList.remove('is-mob-compact-nav');
+  closeMobileNavSheet();
   switchTab('review', { updateUrl, replaceUrl: true, routeOpts });
 }
 
