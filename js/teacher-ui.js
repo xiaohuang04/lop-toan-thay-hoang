@@ -1,4 +1,4 @@
-import { api } from './api.js?v=20261209a';
+import { api } from './api.js?v=20261213f';
 import {
   extractTextFromPdfFile,
   renderPdfBase64ToPngDataUrl,
@@ -88,6 +88,11 @@ import {
   renderTutoringAdminSection,
   bindTutoringAdminEvents,
 } from './tutoring-admin.js?v=20261209b';
+import {
+  getK12DefaultMonthKey,
+  renderK12ProgressAdminSection,
+  bindK12ProgressAdminEvents,
+} from './k12-progress-admin.js?v=20261213i';
 import { mountAnimatedDropzone } from './ux-dropzone.js?v=20261124z2';
 import { attachJellyTabs, createSaveProgressBar } from './ux-effects.js?v=20261201a';
 import {
@@ -146,7 +151,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
   const { showToast, openModal, closeModal, renderMath, setHeaderStatus } = uiHelpers;
 
   const state = {
-    subTab: 'feed', // 'feed' | 'exams' | 'tuition' | 'tutoring' | 'assignments' | 'analytics' | 'notifications' | 'students'
+    subTab: 'feed', // 'feed' | 'exams' | 'tuition' | 'tutoring' | 'k12-progress' | 'assignments' | 'analytics' | 'notifications' | 'students'
     data: {
       user: null,
       exams: [],
@@ -156,6 +161,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
       posts: [],
       tuition: null,
       tutoring: null,
+      k12Progress: null,
       analytics: null,
       modelsSummary: [],
     },
@@ -170,6 +176,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
     tuitionStatus: 'all',
     tutoringMonth: getTutoringCurrentMonthKey(),
     tutoringStudentId: '',
+    k12Month: '',
     analyticsRange: 'all',
     analyticsView: 'students',
     analyticsClass: 'all',
@@ -190,9 +197,13 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
         posts: res.posts || [],
         tuition: res.tuition || null,
         tutoring: res.tutoring || { students: [] },
+        k12Progress: res.k12Progress || null,
         analytics: res.analytics || null,
         modelsSummary: res.modelsSummary || [],
       };
+      if (!state.k12Month) {
+        state.k12Month = getK12DefaultMonthKey(state.data.k12Progress);
+      }
       onExamsLoaded?.(state.data.exams);
       if (!state.inRunner) render();
     } catch (err) {
@@ -256,6 +267,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
       pushStats = null,
       tuition,
       tutoring,
+      k12Progress,
       analytics,
       modelsSummary,
       storageMode,
@@ -370,6 +382,23 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
           </button>
 
           <button
+            class="subtab-btn ${state.subTab === 'k12-progress' ? 'active' : ''}"
+            data-subtab="k12-progress"
+            data-tooltip="Tiến độ K12"
+            aria-label="Tiến độ K12"
+          >
+            <span class="subtab-ico">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="9"/>
+                <circle cx="12" cy="12" r="5"/>
+                <circle cx="12" cy="12" r="1.5" fill="currentColor"/>
+              </svg>
+            </span>
+            <span class="subtab-lbl">Tiến độ K12</span>
+            <span class="badge badge-p1 subtab-count">K12</span>
+          </button>
+
+          <button
             class="subtab-btn ${state.subTab === 'analytics' ? 'active' : ''}"
             data-subtab="analytics"
             data-tooltip="Thống kê"
@@ -423,6 +452,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
         ${state.subTab === 'exams' ? renderExamsSection() : ''}
         ${state.subTab === 'tuition' ? renderTuitionAdminSection({ students, classes: getKnownClasses(), tuition, state }) : ''}
         ${state.subTab === 'tutoring' ? renderTutoringAdminSection({ tutoring, state }) : ''}
+        ${state.subTab === 'k12-progress' ? renderK12ProgressAdminSection({ k12Progress, state }) : ''}
         ${state.subTab === 'assignments' ? renderMergedHomeworkSection() : ''}
         ${state.subTab === 'analytics' ? renderAnalyticsAdminSection({ students, classes: getKnownClasses(), modelsSummary, analytics, state }) : ''}
         ${state.subTab === 'notifications' ? renderNotificationsAdminSection({ notifications, notificationSettings, posts, assignments, classes: getKnownClasses(), pushStats, state }) : ''}
@@ -3107,6 +3137,29 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
           }
         },
         onReRender: () => render(),
+      });
+    }
+
+    // K12 Teaching Progress & KPI tab events
+    if (state.subTab === 'k12-progress') {
+      bindK12ProgressAdminEvents({
+        rootEl,
+        k12Progress: state.data.k12Progress,
+        state,
+        onSaveK12Progress: async (nextPayload, successMsg) => {
+          try {
+            const res = await api.saveK12Progress(nextPayload);
+            state.data.k12Progress = res.k12Progress;
+            if (successMsg) showToast(successMsg, 'success');
+            render();
+          } catch (err) {
+            showToast(err.message || 'Không thể lưu tiến độ Khối 12.', 'error');
+          }
+        },
+        onChangeView: () => render(),
+        openModal,
+        closeModal,
+        showToast,
       });
     }
 

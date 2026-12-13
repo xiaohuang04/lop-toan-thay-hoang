@@ -27132,3 +27132,460 @@ body:has(#panel-review.active) {
   gap: 4px;
   flex-shrink: 0;
 }
+
+
+/* =========================================================
+   K12 TEACHING SCHEDULE — UNIFIED WITH HỌCKÈM CALENDAR UI
+   ========================================================= */
+.k12-head-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.k12-grade-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #2563eb;
+  color: #ffffff;
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+}
+.k12-head-title {
+  margin: 0;
+  font-size: 1.02rem;
+  font-weight: 800;
+  color: #0f172a;
+}
+.k12-boost-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #475569;
+  border: 1px solid #e2e8f0;
+  font-size: 0.73rem;
+  font-weight: 700;
+}
+.k12-boost-tag.is-active {
+  background: #ecfdf5;
+  color: #047857;
+  border-color: #a7f3d0;
+}
+.k12-def-color-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  color: #475569;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+.k12-def-color-chip i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.k12-def-color-chip strong {
+  color: #0f172a;
+  font-weight: 700;
+}
+.k12-actions-zone {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.k12-actions-zone .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.k12-empty-month-bar {
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 14px;
+  padding: 14px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.k12-empty-month-bar strong {
+  display: block;
+  font-size: 0.9rem;
+  color: #1e3a8a;
+  margin-bottom: 2px;
+}
+.k12-empty-month-bar p {
+  margin: 0;
+  font-size: 0.8rem;
+  color: #3b5586;
+}
+
+.k12-month-pick-lbl {
+  position: relative;
+  cursor: pointer;
+  border-radius: 8px;
+  padding: 4px 8px;
+  transition: background-color 0.14s ease;
+}
+.k12-month-pick-lbl:hover {
+  background: #f1f5f9;
+}
+.k12-month-pick-lbl input[type='month'] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+  width: 100%;
+  height: 100%;
+}
+.k12-cal-hint {
+  font-size: 0.78rem;
+  color: #64748b;
+}
+
+/* Weekday Headers (Unified with .tut-cal-weekdays, with optional fixed time) */
+.k12-cal-wday {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  text-transform: none;
+  letter-spacing: 0.01em;
+}
+.k12-wday-time {
+  font-style: normal;
+  font-size: 0.7rem;
+  font-weight: 800;
+  color: #dc2626;
+}
+
+/* Day Tiles (Unified with .tut-day rounded card grid) */
+.k12-day {
+  min-height: 108px;
+  justify-content: flex-start;
+  gap: 6px;
+}
+.k12-day.is-outside {
+  min-height: 108px;
+}
+.k12-day-plus {
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.72);
+  color: #64748b;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+}
+.k12-day:hover .k12-day-plus,
+.k12-day-plus:focus-visible {
+  opacity: 1;
+}
+.k12-day-plus:hover {
+  background: #ffffff;
+  color: #2563eb;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.12);
+}
+
+.k12-single-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 3px;
+  padding: 2px 2px 6px;
+}
+.k12-time-txt {
+  font-size: 0.73rem;
+  font-weight: 800;
+  color: #dc2626;
+  line-height: 1.2;
+}
+.k12-title-txt {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #0f172a;
+  line-height: 1.3;
+  word-break: break-word;
+}
+.k12-note-txt {
+  font-size: 0.7rem;
+  color: #475569;
+  line-height: 1.25;
+}
+
+.k12-day.is-multi {
+  padding: 7px;
+  background: #ffffff;
+  cursor: default;
+}
+.k12-multi-stack {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.k12-sub-card {
+  border-radius: 7px;
+  border: 1px solid #cbd5e1;
+  padding: 5px 6px;
+  text-align: center;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  transition: filter 0.14s ease, transform 0.12s ease;
+}
+.k12-sub-card:hover {
+  filter: brightness(0.97);
+  transform: translateY(-1px);
+}
+.k12-sub-card .k12-title-txt {
+  font-size: 0.77rem;
+}
+
+.k12-empty-cue {
+  margin-top: auto;
+  text-align: center;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #94a3b8;
+  border: 1px dashed #cbd5e1;
+  border-radius: 6px;
+  padding: 5px 4px;
+}
+.k12-day.is-fixed-empty:hover .k12-empty-cue {
+  border-color: #93c5fd;
+  color: #2563eb;
+  background: #eff6ff;
+}
+
+/* 6 Curated Modern Color Presets */
+.k12-c-blue {
+  background: #eff6ff !important;
+  border-color: #93c5fd !important;
+}
+.k12-c-blue:hover {
+  background: #dbeafe !important;
+  border-color: #60a5fa !important;
+}
+.k12-c-emerald {
+  background: #ecfdf5 !important;
+  border-color: #6ee7b7 !important;
+}
+.k12-c-emerald:hover {
+  background: #d1fae5 !important;
+  border-color: #34d399 !important;
+}
+.k12-c-violet {
+  background: #f5f3ff !important;
+  border-color: #c4b5fd !important;
+}
+.k12-c-violet:hover {
+  background: #ede9fe !important;
+  border-color: #a78bfa !important;
+}
+.k12-c-amber {
+  background: #fff7ed !important;
+  border-color: #fdba74 !important;
+}
+.k12-c-amber:hover {
+  background: #ffedd5 !important;
+  border-color: #fb923c !important;
+}
+.k12-c-rose {
+  background: #fff1f2 !important;
+  border-color: #fda4af !important;
+}
+.k12-c-rose:hover {
+  background: #ffe4e6 !important;
+  border-color: #fb7185 !important;
+}
+.k12-c-slate {
+  background: #f1f5f9 !important;
+  border-color: #cbd5e1 !important;
+}
+.k12-c-slate:hover {
+  background: #e2e8f0 !important;
+  border-color: #94a3b8 !important;
+}
+
+/* 6-Color Swatch Picker inside Modals */
+.k12-cswatch-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.form-group label.k12-cswatch,
+label.k12-cswatch {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 7px;
+  margin: 0 !important;
+  padding: 6px 11px;
+  border-radius: 10px;
+  border: 1.5px solid #e2e8f0;
+  background: #ffffff;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #334155;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease, box-shadow 0.14s ease;
+}
+label.k12-cswatch input {
+  display: none;
+}
+label.k12-cswatch:hover {
+  border-color: #cbd5e1;
+  background: #f8fafc;
+}
+label.k12-cswatch.is-picked {
+  border-color: #2563eb;
+  background: #eff6ff;
+  color: #1d4ed8;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.14);
+}
+.k12-cswatch-dot {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14);
+}
+
+/* Modal Form Controls */
+.k12-modal-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.k12-hint-inline {
+  font-weight: 500;
+  color: #64748b;
+  font-size: 0.75rem;
+}
+.k12-quick-times {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: -6px;
+}
+.k12-qt-chip {
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  color: #334155;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-family: inherit;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.k12-qt-chip:hover {
+  border-color: #93c5fd;
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+.k12-qt-chip.is-clear {
+  color: #64748b;
+}
+
+.k12-settings-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.k12-set-sec-title {
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: #0f172a;
+  margin-bottom: 10px;
+}
+.k12-dow-time-inp {
+  width: 158px !important;
+  font-family: inherit !important;
+  font-size: 0.82rem !important;
+}
+
+/* Mobile Unified 7-Column Calendar (Matches Học kèm mobile layout) */
+@media (max-width: 768px) {
+  .k12-actions-zone {
+    width: 100%;
+  }
+  .k12-actions-zone .btn {
+    flex: 1;
+    justify-content: center;
+  }
+  .k12-cal-hint {
+    display: none;
+  }
+  .k12-cal-wday span {
+    font-size: 0.66rem;
+  }
+  .k12-wday-time {
+    font-size: 0.56rem;
+    line-height: 1.1;
+  }
+  .k12-day,
+  .k12-day.is-outside {
+    min-height: 74px;
+    padding: 4px 2px;
+    gap: 3px;
+  }
+  .k12-day.is-multi {
+    padding: 3px 2px;
+  }
+  .k12-day-plus {
+    display: none;
+  }
+  .k12-single-body {
+    padding: 1px 1px 2px;
+    gap: 1px;
+  }
+  .k12-time-txt {
+    font-size: 0.56rem;
+    line-height: 1.1;
+  }
+  .k12-title-txt,
+  .k12-sub-card .k12-title-txt {
+    font-size: 0.62rem;
+    line-height: 1.16;
+  }
+  .k12-note-txt {
+    display: none;
+  }
+  .k12-sub-card {
+    padding: 3px 2px;
+    border-radius: 5px;
+  }
+  .k12-empty-cue {
+    font-size: 0.56rem;
+    padding: 2px;
+  }
+  .k12-fixed-row {
+    grid-template-columns: 1fr 1fr;
+  }
+}

@@ -90,6 +90,9 @@ export const api = {
   // Admin 1-on-1 Tutoring Management (Quản lý HS học kèm)
   saveTutoring: (tutoring) => request('/api/admin/tutoring', { method: 'PUT', body: tutoring }),
 
+  // Admin Grade 12 Teaching Progress & KPI (Quản lý tiến độ dạy Khối 12)
+  saveK12Progress: (payload) => request('/api/admin/k12-progress', { method: 'PUT', body: payload }),
+
   // Admin OMR Grader (Chấm phiếu trắc nghiệm TN Maker)
   getOmrExams: () => request('/api/admin/omr/exams'),
   saveOmrPresets: (presets) => request('/api/admin/omr/presets', { method: 'PUT', body: { presets } }),

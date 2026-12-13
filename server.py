@@ -950,6 +950,155 @@ def ensure_tutoring(db: dict) -> dict:
     return tut
 
 
+K12_PRESET_COLORS = {"blue", "emerald", "violet", "amber", "rose", "slate"}
+
+
+def build_default_k12_progress() -> dict:
+    """Default K12 teaching schedule with seeded January 2026 sample (no KPI, 6 preset colors)."""
+    return {
+        "defaultColor": "blue",
+        "fixedSchedule": [
+            {"dow": 2, "time": "", "color": "default", "defaultTitle": "Sửa đề"},
+            {"dow": 4, "time": "", "color": "default", "defaultTitle": "Sửa đề"},
+            {"dow": 6, "time": "", "color": "default", "defaultTitle": "Sửa đề"},
+            {"dow": 0, "time": "Sáng 7h30", "color": "violet", "defaultTitle": "Sửa VD-VDC"},
+        ],
+        "boostStartMonth": 3,
+        "months": {
+            "2026-01": {
+                "sessions": [
+                    {"id": "k12s-01", "date": "2026-01-03", "title": "Sửa Đề 16", "time": "", "color": "default", "note": ""},
+                    {"id": "k12s-02", "date": "2026-01-04", "title": "Sửa VD-VDC", "time": "", "color": "violet", "note": ""},
+                    {"id": "k12s-03", "date": "2026-01-06", "title": "Sửa Đề 17", "time": "", "color": "default", "note": ""},
+                    {"id": "k12s-04", "date": "2026-01-08", "title": "Sửa Đề 18", "time": "", "color": "default", "note": ""},
+                    {"id": "k12s-05", "date": "2026-01-10", "title": "Thi thử + Sửa", "time": "Sáng 9h-11h", "color": "emerald", "note": ""},
+                    {"id": "k12s-06", "date": "2026-01-10", "title": "Sửa Đề 19", "time": "", "color": "default", "note": ""},
+                    {"id": "k12s-07", "date": "2026-01-11", "title": "Sửa VD-VDC", "time": "", "color": "violet", "note": ""},
+                    {"id": "k12s-08", "date": "2026-01-13", "title": "Sửa Đề 20", "time": "", "color": "default", "note": ""},
+                    {"id": "k12s-09", "date": "2026-01-15", "title": "Sửa Đề 21", "time": "", "color": "default", "note": ""},
+                    {"id": "k12s-10", "date": "2026-01-17", "title": "Thi thử + Sửa", "time": "Sáng 9h-11h", "color": "emerald", "note": ""},
+                    {"id": "k12s-11", "date": "2026-01-17", "title": "Sửa Đề 22", "time": "", "color": "default", "note": ""},
+                    {"id": "k12s-12", "date": "2026-01-18", "title": "Sửa VD-VDC", "time": "", "color": "violet", "note": ""},
+                    {"id": "k12s-13", "date": "2026-01-20", "title": "Sửa Đề 23", "time": "", "color": "default", "note": ""},
+                    {"id": "k12s-14", "date": "2026-01-21", "title": "Thi thử + Sửa", "time": "Sáng 7h30-9h30", "color": "emerald", "note": ""},
+                    {"id": "k12s-15", "date": "2026-01-22", "title": "Sửa Đề 24", "time": "", "color": "default", "note": ""},
+                    {"id": "k12s-16", "date": "2026-01-24", "title": "Sửa VD-VDC", "time": "", "color": "violet", "note": ""},
+                    {"id": "k12s-17", "date": "2026-01-25", "title": "Sửa VD-VDC", "time": "", "color": "violet", "note": ""},
+                    {"id": "k12s-18", "date": "2026-01-27", "title": "Sửa Đề 25", "time": "", "color": "default", "note": ""},
+                    {"id": "k12s-19", "date": "2026-01-28", "title": "Thi thử + Sửa", "time": "Sáng 7h30-9h30", "color": "emerald", "note": ""},
+                    {"id": "k12s-20", "date": "2026-01-29", "title": "Sửa Đề Nghệ An L3", "time": "", "color": "default", "note": ""},
+                    {"id": "k12s-21", "date": "2026-01-31", "title": "Thi thử", "time": "Sáng 9h-11h", "color": "emerald", "note": ""},
+                    {"id": "k12s-22", "date": "2026-01-31", "title": "Sửa Đề thi thử + VD-VDC", "time": "", "color": "violet", "note": ""},
+                ],
+            }
+        },
+    }
+
+
+def _norm_k12_color(val, allow_default: bool = True, legacy_type: str = "") -> str:
+    c = str(val or "").strip().lower()
+    if allow_default and c == "default":
+        return "default"
+    if c in K12_PRESET_COLORS:
+        return c
+    if legacy_type == "boost":
+        return "emerald"
+    if legacy_type == "vdc":
+        return "violet"
+    return "default" if allow_default else "blue"
+
+
+def sanitize_k12_progress_payload(raw: dict) -> dict:
+    default_color = _norm_k12_color(raw.get("defaultColor"), allow_default=False)
+    sched_in = raw.get("fixedSchedule") if isinstance(raw.get("fixedSchedule"), list) else []
+    clean_sched = []
+    seen_dows = set()
+    for item in sched_in:
+        if not isinstance(item, dict):
+            continue
+        try:
+            dow = int(item.get("dow"))
+        except (TypeError, ValueError):
+            continue
+        if dow < 0 or dow > 6 or dow in seen_dows:
+            continue
+        seen_dows.add(dow)
+        color_val = _norm_k12_color(item.get("color"), allow_default=True, legacy_type=str(item.get("type") or ""))
+        clean_sched.append({
+            "dow": dow,
+            "time": str(item.get("time") or "").strip()[:40],
+            "color": color_val,
+            "defaultTitle": str(item.get("defaultTitle") or "Bài dạy").strip()[:100],
+        })
+    clean_sched.sort(key=lambda x: (7 if x["dow"] == 0 else x["dow"]))
+
+    try:
+        boost_start = int(raw.get("boostStartMonth", 3))
+    except (TypeError, ValueError):
+        boost_start = 3
+    boost_start = max(1, min(12, boost_start))
+
+    months_in = raw.get("months") if isinstance(raw.get("months"), dict) else {}
+    clean_months = {}
+    for mk, mdata in months_in.items():
+        mkey = str(mk or "").strip()[:7]
+        if not re.match(r"^\d{4}-\d{2}$", mkey) or not isinstance(mdata, dict):
+            continue
+        sess_in = mdata.get("sessions") if isinstance(mdata.get("sessions"), list) else []
+        clean_sess = []
+        seen_sids = set()
+        for s_idx, s in enumerate(sess_in):
+            if not isinstance(s, dict):
+                continue
+            s_date = str(s.get("date") or "").strip()[:10]
+            if not re.match(r"^\d{4}-\d{2}-\d{2}$", s_date):
+                continue
+            title = str(s.get("title") or "").strip()[:160]
+            if not title:
+                continue
+            sid = str(s.get("id") or f"k12s-{s_idx + 1}").strip()[:60]
+            if not sid or sid in seen_sids:
+                sid = f"k12s-{uuid.uuid4().hex[:8]}"
+            seen_sids.add(sid)
+            color_val = _norm_k12_color(s.get("color"), allow_default=True, legacy_type=str(s.get("type") or ""))
+            clean_sess.append({
+                "id": sid,
+                "date": s_date,
+                "title": title,
+                "time": str(s.get("time") or "").strip()[:48],
+                "color": color_val,
+                "note": str(s.get("note") or "").strip()[:300],
+            })
+        # Sort by date, timed sessions first (e.g. morning extra session above regular session)
+        clean_sess.sort(key=lambda x: (x["date"], 0 if x["time"] else 1, x["time"]))
+
+        clean_months[mkey] = {
+            "sessions": clean_sess,
+        }
+
+    return {
+        "defaultColor": default_color,
+        "fixedSchedule": clean_sched,
+        "boostStartMonth": boost_start,
+        "months": clean_months,
+    }
+
+
+def ensure_k12_progress(db: dict) -> dict:
+    kp = db.get("k12_progress")
+    if not isinstance(kp, dict) or not isinstance(kp.get("months"), dict):
+        kp = build_default_k12_progress()
+        db["k12_progress"] = kp
+        save_db(db, keys=["k12_progress"])
+        return kp
+    # Auto-upgrade v1 (KPI/type-based) structure to clean v2 (6-color) structure
+    if not kp.get("defaultColor"):
+        kp = sanitize_k12_progress_payload(kp)
+        db["k12_progress"] = kp
+        save_db(db, keys=["k12_progress"])
+    return kp
+
+
 def build_default_omr_presets() -> list:
     return [
         {
@@ -3013,6 +3162,7 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                     "pushStats": get_push_stats(db),
                     "tuition": ensure_tuition(db),
                     "tutoring": ensure_tutoring(db),
+                    "k12Progress": ensure_k12_progress(db),
                     "analytics": ensure_analytics(db),
                     "modelsSummary": models_summary,
                 })
@@ -4471,6 +4621,14 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 db["tutoring"] = clean_tutoring
                 save_db(db, keys=["tutoring"])
                 return self.send_json(200, {"tutoring": clean_tutoring})
+
+            if path == "/api/admin/k12-progress":
+                if not isinstance(body, dict):
+                    return self.send_json(400, {"error": "Dữ liệu tiến độ Khối 12 không hợp lệ."})
+                clean_k12 = sanitize_k12_progress_payload(body)
+                db["k12_progress"] = clean_k12
+                save_db(db, keys=["k12_progress"])
+                return self.send_json(200, {"k12Progress": clean_k12})
 
             if path.startswith("/api/admin/study-games/") and path.endswith("/stats"):
                 if user["role"] != "admin":
