@@ -92,7 +92,7 @@ import {
   getK12DefaultMonthKey,
   renderK12ProgressAdminSection,
   bindK12ProgressAdminEvents,
-} from './k12-progress-admin.js?v=20261213j';
+} from './k12-progress-admin.js?v=20261213k';
 import { mountAnimatedDropzone } from './ux-dropzone.js?v=20261124z2';
 import { attachJellyTabs, createSaveProgressBar } from './ux-effects.js?v=20261201a';
 import {

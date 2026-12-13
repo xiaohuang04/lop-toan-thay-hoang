@@ -161,22 +161,27 @@ export function renderK12ProgressAdminSection({ k12Progress, state }) {
         </button>
       `;
 
-      // Single session — tint whole day tile
+      // Single session — tint whole day tile (stays colored even if title is still blank)
       if (daySessions.length === 1) {
         const s = daySessions[0];
         const colId = resolveColorId(s.color, data.defaultColor);
         const showTime = Boolean(s.time) && !(fixedRule && fixedRule.time === s.time);
+        const hasBody = Boolean(showTime || s.title || s.note);
         return `
           <div class="tut-day k12-day is-single k12-c-${colId} ${cell.isToday ? 'is-today' : ''}" data-k12-edit-sess="${escapeAttr(s.id)}">
             <div class="tut-day-top">
               ${numHtml}
               ${addBtnHtml}
             </div>
-            <div class="k12-single-body">
-              ${showTime ? `<div class="k12-time-txt">${escapeHtml(s.time)}</div>` : ''}
-              <div class="k12-title-txt">${escapeHtml(s.title)}</div>
-              ${s.note ? `<div class="k12-note-txt">${escapeHtml(s.note)}</div>` : ''}
-            </div>
+            ${
+              hasBody
+                ? `<div class="k12-single-body">
+                    ${showTime ? `<div class="k12-time-txt">${escapeHtml(s.time)}</div>` : ''}
+                    ${s.title ? `<div class="k12-title-txt">${escapeHtml(s.title)}</div>` : ''}
+                    ${s.note ? `<div class="k12-note-txt">${escapeHtml(s.note)}</div>` : ''}
+                  </div>`
+                : `<div class="k12-single-body is-blank"></div>`
+            }
           </div>
         `;
       }
@@ -190,7 +195,7 @@ export function renderK12ProgressAdminSection({ k12Progress, state }) {
             return `
               <div class="k12-sub-card k12-c-${colId}" data-k12-edit-sess="${escapeAttr(s.id)}">
                 ${showTime ? `<div class="k12-time-txt">${escapeHtml(s.time)}</div>` : ''}
-                <div class="k12-title-txt">${escapeHtml(s.title)}</div>
+                ${s.title ? `<div class="k12-title-txt">${escapeHtml(s.title)}</div>` : ''}
                 ${s.note ? `<div class="k12-note-txt">${escapeHtml(s.note)}</div>` : ''}
               </div>
             `;
@@ -283,6 +288,15 @@ export function renderK12ProgressAdminSection({ k12Progress, state }) {
                 : ''
             }
           </div>
+
+          <button type="button" class="btn btn-secondary btn-sm k12-gen-month-btn" id="btnK12GenerateMonth">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/>
+              <line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
+              <line x1="12" y1="13" x2="12" y2="19"/><line x1="9" y1="16" x2="15" y2="16"/>
+            </svg>
+            Tạo buổi cố định tháng này
+          </button>
         </div>
 
         <div class="tut-cal-weekdays k12-cal-weekdays">
@@ -377,7 +391,7 @@ export function bindK12ProgressAdminEvents({
 
           <div class="form-group">
             <label for="k12SessTitle">Nội dung bài dạy</label>
-            <input id="k12SessTitle" type="text" class="input-control" value="${escapeAttr(initTitle)}" placeholder="VD: Sửa Đề 17, Thi thử + Sửa..." maxlength="160" required />
+            <input id="k12SessTitle" type="text" class="input-control" value="${escapeAttr(initTitle)}" placeholder="VD: Sửa Đề 17, Thi thử + Sửa..." maxlength="160" />
           </div>
 
           <div class="form-group">
@@ -433,11 +447,6 @@ export function bindK12ProgressAdminEvents({
 
           if (!/^\d{4}-\d{2}-\d{2}$/.test(dateVal)) {
             showToast('Vui lòng chọn ngày dạy hợp lệ.', 'error');
-            return;
-          }
-          if (!titleVal) {
-            showToast('Vui lòng nhập nội dung bài dạy.', 'error');
-            titleInp?.focus();
             return;
           }
 
@@ -584,6 +593,41 @@ export function bindK12ProgressAdminEvents({
     const today = getTodayIso();
     const defaultDate = today.startsWith(`${monthKey}-`) ? today : `${monthKey}-01`;
     openSessionModal({ defaultDate });
+  });
+
+  // Generate fixed-schedule sessions for the active month (untitled sessions stay colored)
+  rootEl.querySelector('#btnK12GenerateMonth')?.addEventListener('click', async () => {
+    if (!data.fixedSchedule.length) {
+      showToast('Hãy cài đặt lịch cố định trước khi tạo buổi cho tháng.', 'info');
+      openSettingsModal();
+      return;
+    }
+    const draft = cloneK12Data(k12Progress);
+    const mRec = ensureMonthObj(draft, monthKey);
+    const { year, month, daysInMonth } = buildCalendarCells(monthKey, getTodayIso());
+    const fixedDows = new Set(draft.fixedSchedule.map((f) => Number(f.dow)));
+    const existingDates = new Set(mRec.sessions.map((s) => s.date));
+
+    let added = 0;
+    for (let day = 1; day <= daysInMonth; day++) {
+      const iso = `${year}-${pad2(month)}-${pad2(day)}`;
+      const dow = new Date(year, month - 1, day).getDay();
+      if (!fixedDows.has(dow) || existingDates.has(iso)) continue;
+      added += 1;
+      mRec.sessions.push({
+        id: `k12s-${monthKey}-${pad2(day)}-${Date.now().toString(36).slice(-4)}-${added}`,
+        date: iso,
+        title: '',
+        time: '',
+        color: 'default',
+        note: '',
+      });
+    }
+    if (added === 0) {
+      showToast(`${formatMonthLabel(monthKey)} đã có đủ các buổi cố định.`, 'info');
+      return;
+    }
+    await onSaveK12Progress(draft, `Đã tạo ${added} buổi cố định cho ${formatMonthLabel(monthKey)}.`);
   });
 
   // Add session on specific date (+ button or empty day click)

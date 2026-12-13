@@ -27345,7 +27345,13 @@ body:has(#panel-review.active) {
   flex-direction: column;
   gap: 5px;
 }
+.k12-gen-month-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
 .k12-sub-card {
+  min-height: 28px;
   border-radius: 7px;
   border: 1px solid #cbd5e1;
   padding: 5px 6px;

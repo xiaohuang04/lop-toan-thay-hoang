@@ -1014,8 +1014,6 @@ def sanitize_k12_progress_payload(raw: dict) -> dict:
             if not re.match(r"^\d{4}-\d{2}-\d{2}$", s_date):
                 continue
             title = str(s.get("title") or "").strip()[:160]
-            if not title:
-                continue
             sid = str(s.get("id") or f"k12s-{s_idx + 1}").strip()[:60]
             if not sid or sid in seen_sids:
                 sid = f"k12s-{uuid.uuid4().hex[:8]}"
