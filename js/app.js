@@ -1,6 +1,6 @@
 import { api, setToken } from './api.js?v=20261213f';
 import { createExamRunner } from './exam-runner.js?v=20261204i';
-import { createTeacherController } from './teacher-ui.js?v=20261213i';
+import { createTeacherController } from './teacher-ui.js?v=20261213j';
 import { createStudentController } from './student-ui.js?v=20261205a';
 import {
   registerPwaServiceWorker,

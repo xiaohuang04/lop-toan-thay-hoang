@@ -27,16 +27,9 @@ function pad2(n) {
   return String(n).padStart(2, '0');
 }
 
-export function getK12DefaultMonthKey(k12Progress) {
+export function getK12DefaultMonthKey() {
   const now = new Date();
-  const curKey = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}`;
-  const months = k12Progress && typeof k12Progress.months === 'object' ? k12Progress.months : {};
-  if (months[curKey] && Array.isArray(months[curKey].sessions) && months[curKey].sessions.length > 0) {
-    return curKey;
-  }
-  if (months['2026-01']) return '2026-01';
-  const keys = Object.keys(months).sort();
-  return keys[0] || '2026-01';
+  return `${now.getFullYear()}-${pad2(now.getMonth() + 1)}`;
 }
 
 function getTodayIso() {
