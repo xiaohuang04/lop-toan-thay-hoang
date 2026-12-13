@@ -21471,10 +21471,10 @@ body:has(#panel-review.active) {
   .gh-qe-mcq-grid { grid-template-columns: 1fr; }
 }
 
-/* Kho game — Modern 3-icon card footer & Full-screen Game Editor */
+/* Kho game — Modern 4-icon card footer & Full-screen Game Editor */
 .gh-card-foot.is-icon-bar {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 8px;
 }
 .gh-icon-act {
@@ -21503,10 +21503,1645 @@ body:has(#panel-review.active) {
   border-color: #f59e0b;
   color: #b45309;
 }
+.gh-icon-act.is-stats:hover {
+  background: #ecfdf5;
+  border-color: #10b981;
+  color: #047857;
+}
 .gh-icon-act.is-vis:hover {
   background: #eff6ff;
   border-color: #2563eb;
   color: #1d4ed8;
+}
+
+/* =========================================================
+   KHO GAME — TOP 3 BẢNG VÀNG & THỐNG KÊ TIẾN ĐỘ / CHÍNH XÁC
+   ========================================================= */
+.gh-hof-strip {
+  margin-top: 12px;
+  padding: 9px 11px;
+  border-radius: 11px;
+  border: 1px solid #fde68a;
+  background: #fffdf5;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: pointer;
+  text-align: left;
+  width: 100%;
+  font-family: inherit;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.gh-hof-strip:hover {
+  border-color: #f59e0b;
+  background: #fffbeb;
+}
+.gh-hof-strip.is-empty {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  border-color: #e2e8f0;
+  background: #f8fafc;
+  color: #64748b;
+  font-size: 0.76rem;
+  padding: 8px 10px;
+}
+.gh-hof-strip.is-empty:hover {
+  border-color: #cbd5e1;
+  background: #f1f5f9;
+}
+.gh-hof-empty-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  line-height: 1.35;
+}
+.gh-hof-empty-left svg {
+  color: #d97706;
+  flex-shrink: 0;
+}
+.gh-hof-empty-left strong {
+  color: #334155;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.gh-hof-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.gh-hof-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: #b45309;
+  letter-spacing: 0.01em;
+}
+.gh-hof-more {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #92400e;
+}
+.gh-hof-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.gh-hof-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  color: #1e293b;
+}
+.gh-hof-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gh-hof-cls {
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  color: #64748b;
+  flex-shrink: 0;
+}
+.gh-hof-acc {
+  font-size: 0.73rem;
+  font-weight: 700;
+  color: #047857;
+  flex-shrink: 0;
+}
+.gh-hof-pts {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #b45309;
+  min-width: 44px;
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.gh-medal {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.7rem;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+.gh-medal.is-1 {
+  background: #f59e0b;
+  color: #ffffff;
+}
+.gh-medal.is-2 {
+  background: #94a3b8;
+  color: #ffffff;
+}
+.gh-medal.is-3 {
+  background: #c27803;
+  color: #ffffff;
+}
+.gh-rank-num {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #475569;
+}
+.gh-rank-dash {
+  color: #cbd5e1;
+  font-weight: 700;
+}
+
+.gh-modal-loading {
+  padding: 36px 16px;
+  text-align: center;
+  color: #64748b;
+  font-size: 0.9rem;
+}
+.gh-lb-modal-body,
+.gh-stats-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.gh-stats-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.gh-kpi-box {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 11px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.gh-kpi-box.is-amber {
+  background: #fffbeb;
+  border-color: #fde68a;
+}
+.gh-kpi-box.is-green {
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+}
+.gh-kpi-box.is-blue {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+.gh-kpi-lbl {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #64748b;
+}
+.gh-kpi-val {
+  font-family: var(--font-mono);
+  font-size: 1.32rem;
+  font-weight: 800;
+  color: #0f172a;
+}
+.gh-kpi-val span {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.gh-stats-sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.86rem;
+  color: #0f172a;
+}
+.gh-stats-sec-head span {
+  font-size: 0.76rem;
+  color: #64748b;
+}
+
+.gh-podium-empty {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px dashed #cbd5e1;
+  background: #f8fafc;
+  color: #475569;
+}
+.gh-podium-empty svg {
+  color: #d97706;
+  flex-shrink: 0;
+}
+.gh-podium-empty > div > strong {
+  display: block;
+  font-size: 0.88rem;
+  color: #0f172a;
+}
+.gh-podium-empty p {
+  margin: 2px 0 0;
+  font-size: 0.8rem;
+}
+
+.gh-podium-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 10px;
+  align-items: end;
+}
+.gh-podium-card {
+  border: 1.5px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 13px 12px;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 5px;
+}
+.gh-podium-card.is-rank-1 {
+  border-color: #f59e0b;
+  background: #fffdf5;
+  padding-top: 17px;
+  padding-bottom: 15px;
+}
+.gh-podium-card.is-rank-2 {
+  border-color: #cbd5e1;
+  background: #f8fafc;
+}
+.gh-podium-card.is-rank-3 {
+  border-color: #f3c892;
+  background: #fffaf5;
+}
+.gh-podium-top {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 2px;
+}
+.gh-podium-rank-lbl {
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: #475569;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+.gh-podium-card.is-rank-1 .gh-podium-rank-lbl {
+  color: #b45309;
+}
+.gh-podium-av {
+  margin: 2px 0;
+}
+.gh-podium-av .gh-av-img,
+.gh-podium-av .gh-av-init {
+  width: 42px;
+  height: 42px;
+  font-size: 0.92rem;
+}
+.gh-podium-name {
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: #0f172a;
+}
+.gh-podium-cls {
+  font-size: 0.74rem;
+  color: #64748b;
+  font-weight: 600;
+}
+.gh-podium-score {
+  font-family: var(--font-mono);
+  font-size: 1.28rem;
+  font-weight: 800;
+  color: #1d4ed8;
+  margin-top: 2px;
+}
+.gh-podium-card.is-rank-1 .gh-podium-score {
+  color: #b45309;
+}
+.gh-podium-score span {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: #64748b;
+}
+.gh-podium-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  font-size: 0.74rem;
+  color: #475569;
+  margin-top: 2px;
+}
+
+.gh-my-lb-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid #bfdbfe;
+  background: #eff6ff;
+}
+.gh-my-lb-banner.is-pending {
+  border-color: #fde68a;
+  background: #fffbeb;
+}
+.gh-my-lb-banner strong {
+  display: block;
+  font-size: 0.88rem;
+  color: #0f172a;
+}
+.gh-my-lb-banner span {
+  display: block;
+  font-size: 0.78rem;
+  color: #475569;
+  margin-top: 2px;
+}
+.gh-my-lb-score,
+.gh-my-lb-prog {
+  font-family: var(--font-mono);
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: #1d4ed8;
+  flex-shrink: 0;
+}
+.gh-my-lb-score span {
+  display: inline;
+  font-size: 0.78rem;
+  color: #64748b;
+}
+
+.gh-stats-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.gh-stats-toolbar input[type='search'] {
+  flex: 1 1 180px;
+  min-width: 150px;
+}
+.gh-stats-count {
+  margin-left: auto;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #64748b;
+}
+
+.gh-stats-table-wrap {
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  overflow-x: auto;
+  background: #ffffff;
+}
+.gh-stats-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+}
+.gh-stats-table th,
+.gh-stats-table td {
+  padding: 9px 11px;
+  border-bottom: 1px solid #f1f5f9;
+  text-align: left;
+  vertical-align: middle;
+}
+.gh-stats-table th {
+  background: #f8fafc;
+  color: #64748b;
+  font-size: 0.74rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.gh-stats-table tbody tr:last-child td {
+  border-bottom: none;
+}
+.gh-stats-table tbody tr.is-me-row {
+  background: #eff6ff;
+}
+.gh-stats-empty-cell {
+  text-align: center !important;
+  color: #64748b;
+  padding: 24px !important;
+}
+
+.gh-st-user {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.gh-av-img,
+.gh-av-init {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.gh-av-img {
+  object-fit: cover;
+  border: 1px solid #e2e8f0;
+}
+.gh-av-init {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #e0e7ff;
+  color: #3730a3;
+  font-size: 0.74rem;
+  font-weight: 800;
+}
+.gh-st-name {
+  font-weight: 700;
+  color: #0f172a;
+}
+.gh-st-cls {
+  font-size: 0.74rem;
+  color: #64748b;
+}
+.gh-me-tag {
+  font-size: 0.68rem;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #2563eb;
+  color: #ffffff;
+  margin-left: 4px;
+}
+
+.gh-st-prog-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.gh-st-bar {
+  width: 78px;
+  height: 7px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.gh-st-bar i {
+  display: block;
+  height: 100%;
+  background: #2563eb;
+  border-radius: 999px;
+}
+.gh-st-parts {
+  font-size: 0.72rem;
+  color: #64748b;
+  margin-top: 2px;
+  white-space: nowrap;
+}
+
+.gh-acc-pill {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+.gh-acc-pill.is-high {
+  background: #dcfce7;
+  color: #15803d;
+}
+.gh-acc-pill.is-mid {
+  background: #fef3c7;
+  color: #b45309;
+}
+.gh-acc-pill.is-low {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+.gh-honor-val {
+  font-family: var(--font-mono);
+  font-size: 0.96rem;
+  font-weight: 800;
+  color: #1d4ed8;
+}
+.gh-honor-den {
+  font-size: 0.74rem;
+  color: #64748b;
+}
+.gh-pending-tag {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: #92400e;
+  white-space: nowrap;
+}
+.gh-muted-tag {
+  font-size: 0.74rem;
+  color: #94a3b8;
+  font-weight: 600;
+}
+
+.gh-formula-note {
+  padding: 10px 13px;
+  border-radius: 10px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  font-size: 0.78rem;
+  line-height: 1.5;
+  color: #475569;
+}
+.gh-formula-note strong {
+  color: #0f172a;
+}
+
+@media (max-width: 720px) {
+  .gh-stats-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .gh-podium-grid {
+    grid-template-columns: 1fr;
+  }
+  .gh-podium-card.is-rank-1 {
+    order: -1;
+  }
+}
+
+/* =========================================================
+   KHO GAME — SUB-TAB BAR, COMPACT GAME PICKER & TROPHY STAGE
+   ========================================================= */
+.gh-subtabs-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.gh-subtabs {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 13px;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+}
+.gh-subtabs.u416-bar .u416-thumb {
+  border-radius: 10px;
+  background: #ffffff;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.09), 0 0 0 1px rgba(226, 232, 240, 0.65);
+}
+.gh-subtab {
+  position: relative;
+  z-index: 1;
+  border: none;
+  background: transparent;
+  font-family: inherit;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: #64748b;
+  padding: 8px 15px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  transition: color 0.16s ease;
+}
+.gh-subtab:hover {
+  color: #1e293b;
+}
+.gh-subtab.active {
+  color: #1d4ed8;
+}
+.gh-subtab[data-gh-subtab='hof'].active {
+  color: #b45309;
+}
+.gh-subtab[data-gh-subtab='hof'].active svg {
+  color: #d97706;
+}
+
+/* Compact Spring Dropdown Picker for switching games in Hall of Fame */
+.gh-hof-picker-slot {
+  display: flex;
+  align-items: center;
+}
+.gh-hof-picker-slot.hidden {
+  display: none;
+}
+.gh-hof-picker {
+  position: relative;
+  min-width: 268px;
+  max-width: 400px;
+}
+.gh-hof-picker-btn {
+  width: 100%;
+  appearance: none;
+  font-family: inherit;
+  border: 1.5px solid #e2e8f0;
+  background: #ffffff;
+  color: #0f172a;
+  border-radius: 13px;
+  padding: 7px 12px 7px 13px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  text-align: left;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+}
+.gh-hof-picker-btn:hover {
+  border-color: #cbd5e1;
+  background: #f8fafc;
+}
+.gh-hof-picker.is-open .gh-hof-picker-btn {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.13);
+  background: #ffffff;
+}
+.gh-hof-picker-txt {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.gh-hof-picker-txt strong {
+  font-size: 0.83rem;
+  font-weight: 800;
+  color: #0f172a;
+  line-height: 1.24;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gh-hof-picker-txt span {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: #64748b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gh-hof-picker-chev {
+  flex-shrink: 0;
+  color: #64748b;
+  transition: transform 0.28s cubic-bezier(0.34, 1.45, 0.64, 1), color 0.18s ease;
+}
+.gh-hof-picker.is-open .gh-hof-picker-chev {
+  transform: rotate(180deg);
+  color: #2563eb;
+}
+
+.gh-hof-picker-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  min-width: 100%;
+  width: 360px;
+  max-width: min(92vw, 400px);
+  max-height: 360px;
+  overflow-y: auto;
+  padding: 6px;
+  border-radius: 16px;
+  background: #ffffff;
+  box-shadow:
+    inset 0 0 0 1px rgba(15, 23, 42, 0.08),
+    0 20px 40px -14px rgba(15, 23, 42, 0.22),
+    0 4px 12px -4px rgba(15, 23, 42, 0.08);
+  z-index: 65;
+  transform-origin: top right;
+  transform: translateY(-6px) scale(0.94);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.16s ease, visibility 0s 0.22s;
+}
+.gh-hof-picker.is-open .gh-hof-picker-menu {
+  transform: translateY(0) scale(1);
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: transform 0.42s cubic-bezier(0.34, 1.38, 0.64, 1), opacity 0.16s ease, visibility 0s;
+}
+.gh-hof-opt {
+  width: 100%;
+  appearance: none;
+  border: none;
+  background: transparent;
+  font-family: inherit;
+  padding: 9px 10px;
+  border-radius: 11px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  cursor: pointer;
+  color: #1e293b;
+  opacity: 0;
+  transform: translateY(-3px);
+  transition: background-color 0.14s ease, opacity 0.13s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.gh-hof-picker.is-open .gh-hof-opt {
+  opacity: 1;
+  transform: translateY(0);
+  transition-delay: calc(8ms + var(--i, 0) * 10ms);
+}
+.gh-hof-opt:hover {
+  background: #f1f5f9;
+}
+.gh-hof-opt.is-selected {
+  background: #eff6ff;
+}
+.gh-hof-opt-txt {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.gh-hof-opt-txt strong {
+  font-size: 0.82rem;
+  font-weight: 750;
+  color: #0f172a;
+  line-height: 1.25;
+}
+.gh-hof-opt.is-selected .gh-hof-opt-txt strong {
+  color: #1d4ed8;
+}
+.gh-hof-opt-txt span {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: #64748b;
+}
+.gh-hof-opt-badge {
+  font-size: 0.68rem;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: #b45309;
+  flex-shrink: 0;
+}
+.gh-hof-opt-check {
+  color: #2563eb;
+  flex-shrink: 0;
+}
+
+.gh-hgp-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #cbd5e1;
+  flex-shrink: 0;
+}
+.gh-hgp-dot.is-live {
+  background: #f59e0b;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.22);
+}
+
+.gh-hof-page,
+.gh-hof-details {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* Refined Royal Midnight Sapphire & Champagne Gold Podium Theater Stage */
+.gh-hof-stage {
+  position: relative;
+  overflow: hidden;
+  border-radius: 22px;
+  background:
+    radial-gradient(ellipse 88% 64% at 50% 6%, #1e40af 0%, #152b63 42%, #0b1636 80%, #070e24 100%);
+  padding: 26px 24px 0;
+  min-height: 540px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  box-shadow:
+    inset 0 1px 0 rgba(147, 197, 253, 0.22),
+    0 20px 44px -18px rgba(7, 14, 36, 0.55);
+  color: #ffffff;
+}
+
+/* Soft horizon rim light beneath the 3 pillars */
+.gh-stage-floor-glow {
+  position: absolute;
+  left: 50%;
+  bottom: -48px;
+  width: 78%;
+  height: 150px;
+  transform: translateX(-50%);
+  background: radial-gradient(ellipse at center, rgba(59, 130, 246, 0.34) 0%, rgba(251, 191, 36, 0.14) 45%, transparent 72%);
+  pointer-events: none;
+}
+
+/* Continuous sweeping ambient auditorium spotlights */
+.gh-stage-beam {
+  position: absolute;
+  top: -18%;
+  width: 44%;
+  height: 138%;
+  pointer-events: none;
+  opacity: 0.24;
+  filter: blur(3px);
+  transform-origin: top center;
+}
+.gh-stage-beam.is-left {
+  left: 5%;
+  background: linear-gradient(180deg, rgba(254, 243, 199, 0.44) 0%, rgba(96, 165, 250, 0.14) 52%, transparent 100%);
+  clip-path: polygon(43% 0%, 57% 0%, 100% 100%, 0% 100%);
+  animation: ghBeamLeft 7.2s ease-in-out infinite alternate;
+}
+.gh-stage-beam.is-right {
+  right: 5%;
+  background: linear-gradient(180deg, rgba(147, 197, 253, 0.46) 0%, rgba(253, 224, 71, 0.12) 52%, transparent 100%);
+  clip-path: polygon(43% 0%, 57% 0%, 100% 100%, 0% 100%);
+  animation: ghBeamRight 8.4s ease-in-out infinite alternate;
+}
+@keyframes ghBeamLeft {
+  0% { transform: rotate(-15deg); opacity: 0.14; }
+  100% { transform: rotate(9deg); opacity: 0.28; }
+}
+@keyframes ghBeamRight {
+  0% { transform: rotate(15deg); opacity: 0.16; }
+  100% { transform: rotate(-9deg); opacity: 0.28; }
+}
+
+/* Rising ambient gold & ice starlight bokeh */
+.gh-stage-sparkles {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.gh-stage-sparkle {
+  position: absolute;
+  bottom: -14px;
+  border-radius: 50%;
+  animation-name: ghSparkleRise;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+.gh-stage-sparkle.is-gold {
+  background: radial-gradient(circle, #fef08a 0%, rgba(251, 191, 36, 0.25) 70%, transparent 100%);
+}
+.gh-stage-sparkle.is-ice {
+  background: radial-gradient(circle, #dbeafe 0%, rgba(96, 165, 250, 0.25) 70%, transparent 100%);
+}
+@keyframes ghSparkleRise {
+  0% { transform: translateY(0) translateX(0) scale(0.5); opacity: 0; }
+  20% { opacity: 0.9; }
+  55% { transform: translateY(-250px) translateX(8px) scale(1.2); opacity: 0.7; }
+  100% { transform: translateY(-500px) translateX(-6px) scale(0.35); opacity: 0; }
+}
+
+/* Stage Title Plaque */
+.gh-stage-banner {
+  position: relative;
+  z-index: 2;
+  background: rgba(7, 14, 36, 0.56);
+  border: 1px solid rgba(191, 219, 254, 0.2);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border-radius: 14px;
+  padding: 10px 24px;
+  text-align: center;
+  margin-bottom: 14px;
+  max-width: 92%;
+  box-shadow: 0 8px 20px rgba(4, 10, 28, 0.3);
+}
+.gh-stage-eyebrow {
+  display: block;
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #fde68a;
+  margin-bottom: 2px;
+}
+.gh-stage-title {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: #ffffff;
+  letter-spacing: 0.015em;
+}
+
+.gh-stage-empty {
+  position: relative;
+  z-index: 2;
+  text-align: center;
+  padding: 36px 20px 68px;
+  max-width: 420px;
+}
+.gh-stage-empty-cup {
+  width: 86px;
+  margin: 0 auto 14px;
+  animation: ghCupLive1 3.2s ease-in-out infinite;
+}
+.gh-stage-empty h3 {
+  margin: 0 0 6px;
+  font-size: 1.08rem;
+  color: #ffffff;
+}
+.gh-stage-empty p {
+  margin: 0;
+  font-size: 0.86rem;
+  color: #bfdbfe;
+  line-height: 1.5;
+}
+
+/* 3-Pillar Stepped Podium */
+.gh-stage-podium {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  max-width: 740px;
+  display: grid;
+  grid-template-columns: 1fr 1.14fr 1fr;
+  align-items: end;
+  gap: 14px;
+  padding-top: 26px;
+}
+.gh-pillar-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+}
+
+/* Winner Hero (Avatar + Name) & Animated Trophy Cup Stack */
+.gh-winner-crown-wrap {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-bottom: -4px;
+  z-index: 3;
+}
+
+/* Entrance choreography for Student Avatar + Name */
+.gh-winner-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  width: 100%;
+  animation: ghHeroReveal 0.65s cubic-bezier(0.34, 1.48, 0.64, 1) both;
+}
+.gh-winner-hero.is-rank-3 { animation-delay: 0.30s; }
+.gh-winner-hero.is-rank-2 { animation-delay: 0.42s; }
+.gh-winner-hero.is-rank-1 { animation-delay: 0.56s; }
+@keyframes ghHeroReveal {
+  0% { opacity: 0; transform: translateY(22px) scale(0.76); }
+  70% { opacity: 1; transform: translateY(-4px) scale(1.04); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* Continuous lively bob & joyful tilt on Student Avatar */
+.gh-winner-avatar-bob {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  will-change: transform;
+}
+.gh-winner-avatar-bob.is-rank-1 {
+  animation: ghAvBob1 3.1s ease-in-out 0.9s infinite;
+}
+.gh-winner-avatar-bob.is-rank-2 {
+  animation: ghAvBob2 3.7s ease-in-out 0.7s infinite;
+}
+.gh-winner-avatar-bob.is-rank-3 {
+  animation: ghAvBob3 4.1s ease-in-out 0.5s infinite;
+}
+@keyframes ghAvBob1 {
+  0%, 100% { transform: translateY(0) rotate(0deg) scale(1); }
+  25% { transform: translateY(-6px) rotate(-2.2deg) scale(1.03); }
+  50% { transform: translateY(-9px) rotate(0deg) scale(1.045); }
+  75% { transform: translateY(-5px) rotate(2.2deg) scale(1.025); }
+}
+@keyframes ghAvBob2 {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  50% { transform: translateY(-6px) rotate(-1.8deg); }
+}
+@keyframes ghAvBob3 {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  50% { transform: translateY(-5px) rotate(1.8deg); }
+}
+
+/* #1 Crown entrance drop + continuous float */
+.gh-crown-drop {
+  animation: ghCrownDrop 0.58s cubic-bezier(0.34, 1.56, 0.64, 1) 0.74s both;
+  margin-bottom: -2px;
+  z-index: 4;
+}
+@keyframes ghCrownDrop {
+  0% { opacity: 0; transform: translateY(-28px) scale(0.55) rotate(-16deg); }
+  100% { opacity: 1; transform: translateY(0) scale(1) rotate(0deg); }
+}
+.gh-crown-svg {
+  width: 36px;
+  height: 24px;
+  display: block;
+  filter: drop-shadow(0 0 10px rgba(251, 191, 36, 0.7));
+  animation: ghCrownTilt 2.8s ease-in-out 1.3s infinite;
+}
+@keyframes ghCrownTilt {
+  0%, 100% { transform: translateY(0) rotate(-5deg) scale(1); }
+  50% { transform: translateY(-4px) rotate(5deg) scale(1.1); }
+}
+
+/* Metallic Avatar Rings + Rotating Golden Halo + Orbiting Glints */
+.gh-winner-av-ring {
+  position: relative;
+  border-radius: 50%;
+  padding: 3.5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 7px;
+}
+.gh-winner-av-ring.is-rank-1 {
+  background: linear-gradient(135deg, #fef9c3 0%, #fbbf24 52%, #b45309 100%);
+  box-shadow: 0 0 26px rgba(251, 191, 36, 0.62), 0 6px 16px rgba(0, 0, 0, 0.35);
+}
+.gh-winner-av-ring.is-rank-2 {
+  background: linear-gradient(135deg, #ffffff 0%, #cbd5e1 58%, #64748b 100%);
+  box-shadow: 0 0 18px rgba(226, 232, 240, 0.42), 0 5px 14px rgba(0, 0, 0, 0.3);
+}
+.gh-winner-av-ring.is-rank-3 {
+  background: linear-gradient(135deg, #ffedd5 0%, #f97316 58%, #7c2d12 100%);
+  box-shadow: 0 0 18px rgba(249, 115, 22, 0.42), 0 5px 14px rgba(0, 0, 0, 0.3);
+}
+.gh-winner-aura {
+  position: absolute;
+  inset: -8px;
+  border-radius: 50%;
+  background: conic-gradient(from 0deg, rgba(254, 240, 138, 0.78), transparent 28%, rgba(251, 191, 36, 0.72) 52%, transparent 78%, rgba(254, 240, 138, 0.78));
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px));
+  animation: ghAuraSpin 6.5s linear infinite;
+  pointer-events: none;
+}
+.gh-winner-orbit {
+  position: absolute;
+  inset: -11px;
+  border-radius: 50%;
+  animation: ghAuraSpin 8s linear infinite reverse;
+  pointer-events: none;
+}
+.gh-winner-orbit i {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #fef9c3;
+  box-shadow: 0 0 8px #fde047, 0 0 14px #f59e0b;
+}
+.gh-winner-orbit i:first-child {
+  top: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.gh-winner-orbit i:last-child {
+  bottom: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 4px;
+  height: 4px;
+}
+.gh-winner-ring-glow {
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.25);
+  animation: ghRingPulse 3.2s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes ghRingPulse {
+  0%, 100% { transform: scale(0.96); opacity: 0.35; }
+  50% { transform: scale(1.07); opacity: 0.85; }
+}
+@keyframes ghAuraSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+.gh-winner-av-ring .gh-av-img,
+.gh-winner-av-ring .gh-av-init {
+  width: 60px;
+  height: 60px;
+  border: 2.5px solid #0b1636;
+  background: #ffffff;
+  font-size: 1.05rem;
+}
+.gh-winner-av-ring.is-rank-1 .gh-av-img,
+.gh-winner-av-ring.is-rank-1 .gh-av-init {
+  width: 74px;
+  height: 74px;
+  font-size: 1.25rem;
+}
+
+.gh-winner-name {
+  font-size: 0.94rem;
+  font-weight: 800;
+  color: #f8fafc;
+  line-height: 1.22;
+  text-shadow: 0 2px 10px rgba(4, 10, 28, 0.65);
+  max-width: 100%;
+  padding: 0 4px;
+}
+.gh-pillar-slot.is-rank-1 .gh-winner-name {
+  font-size: 1.04rem;
+  color: #fef3c7;
+}
+.gh-winner-cls {
+  font-size: 0.69rem;
+  font-weight: 700;
+  color: #dbeafe;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  padding: 1px 9px;
+  border-radius: 999px;
+  margin-top: 3px;
+}
+
+/* Trophy Cup Entrance Bounce + Metallic Sheen + Pedestal Aura + Twinkling Stars */
+.gh-winner-cup-stand {
+  position: relative;
+  margin-top: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  animation: ghCupDropIn 0.64s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+.gh-winner-cup-stand.is-rank-3 { animation-delay: 0.18s; }
+.gh-winner-cup-stand.is-rank-2 { animation-delay: 0.30s; }
+.gh-winner-cup-stand.is-rank-1 { animation-delay: 0.42s; }
+@keyframes ghCupDropIn {
+  0% { opacity: 0; transform: translateY(-24px) scale(0.55) rotate(-8deg); }
+  65% { opacity: 1; transform: translateY(3px) scale(1.08) rotate(2deg); }
+  100% { opacity: 1; transform: translateY(0) scale(1) rotate(0deg); }
+}
+
+.gh-cup-burst {
+  position: absolute;
+  bottom: 4px;
+  left: 50%;
+  width: 52px;
+  height: 16px;
+  border-radius: 50%;
+  transform: translateX(-50%) scale(0.4);
+  border: 2px solid rgba(254, 240, 138, 0.8);
+  opacity: 0;
+  pointer-events: none;
+  animation: ghCupBurst 0.9s ease-out both;
+}
+.gh-cup-burst.is-rank-2 { border-color: rgba(226, 232, 240, 0.78); animation-delay: 0.42s; }
+.gh-cup-burst.is-rank-3 { border-color: rgba(253, 186, 116, 0.78); animation-delay: 0.30s; }
+.gh-cup-burst.is-rank-1 { border-color: rgba(254, 240, 138, 0.92); animation-delay: 0.56s; }
+@keyframes ghCupBurst {
+  0% { transform: translateX(-50%) scale(0.4); opacity: 0.9; }
+  100% { transform: translateX(-50%) scale(2.1); opacity: 0; }
+}
+
+.gh-cup-glow {
+  position: absolute;
+  bottom: 2px;
+  left: 50%;
+  width: 72px;
+  height: 22px;
+  border-radius: 50%;
+  transform: translateX(-50%);
+  filter: blur(8px);
+  pointer-events: none;
+  animation: ghCupGlowPulse 2.8s ease-in-out infinite;
+}
+.gh-cup-glow.is-rank-1 {
+  width: 92px;
+  background: rgba(251, 191, 36, 0.65);
+}
+.gh-cup-glow.is-rank-2 {
+  background: rgba(203, 213, 225, 0.45);
+  animation-delay: 0.5s;
+}
+.gh-cup-glow.is-rank-3 {
+  background: rgba(249, 115, 22, 0.45);
+  animation-delay: 0.9s;
+}
+@keyframes ghCupGlowPulse {
+  0%, 100% { opacity: 0.45; transform: translateX(-50%) scale(0.92); }
+  50% { opacity: 0.92; transform: translateX(-50%) scale(1.16); }
+}
+
+/* Continuous rhythmic trophy lift + gentle joyful rock */
+.gh-cup-live {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  will-change: transform;
+}
+.gh-cup-live.is-rank-1 {
+  animation: ghCupLive1 3.0s ease-in-out 1.05s infinite;
+}
+.gh-cup-live.is-rank-2 {
+  animation: ghCupLive2 3.5s ease-in-out 0.9s infinite;
+}
+.gh-cup-live.is-rank-3 {
+  animation: ghCupLive3 3.9s ease-in-out 0.8s infinite;
+}
+@keyframes ghCupLive1 {
+  0%, 100% { transform: translateY(0) rotate(0deg) scale(1); }
+  25% { transform: translateY(-6px) rotate(3.2deg) scale(1.045); }
+  50% { transform: translateY(-9px) rotate(0deg) scale(1.06); }
+  75% { transform: translateY(-5px) rotate(-3.2deg) scale(1.04); }
+}
+@keyframes ghCupLive2 {
+  0%, 100% { transform: translateY(0) rotate(0deg) scale(1); }
+  50% { transform: translateY(-6px) rotate(2.6deg) scale(1.035); }
+}
+@keyframes ghCupLive3 {
+  0%, 100% { transform: translateY(0) rotate(0deg) scale(1); }
+  50% { transform: translateY(-5px) rotate(-2.6deg) scale(1.03); }
+}
+
+/* Sweeping diagonal metallic light shimmer across trophy */
+.gh-cup-glint-wrap {
+  position: relative;
+  display: inline-flex;
+  overflow: hidden;
+  border-radius: 12px;
+}
+.gh-cup-glint-wrap::after {
+  content: '';
+  position: absolute;
+  top: -15%;
+  left: -95%;
+  width: 55%;
+  height: 130%;
+  background: linear-gradient(108deg, transparent 20%, rgba(255, 255, 255, 0.62) 50%, transparent 80%);
+  transform: skewX(-18deg);
+  pointer-events: none;
+  animation: ghCupShimmer 3.2s ease-in-out infinite;
+}
+.gh-cup-glint-wrap.is-rank-2::after { animation-delay: 0.7s; }
+.gh-cup-glint-wrap.is-rank-3::after { animation-delay: 1.4s; }
+@keyframes ghCupShimmer {
+  0%, 52% { left: -95%; opacity: 0; }
+  62% { opacity: 0.9; }
+  88% { left: 145%; opacity: 0; }
+  100% { left: 145%; opacity: 0; }
+}
+
+/* Twinkling 4-point sparkle stars popping around the cups */
+.gh-cup-star {
+  position: absolute;
+  color: #fef08a;
+  font-size: 0.78rem;
+  line-height: 1;
+  pointer-events: none;
+  text-shadow: 0 0 8px rgba(254, 240, 138, 0.9);
+  animation: ghStarTwinkle 2.4s ease-in-out infinite;
+}
+.gh-cup-star.s1 { top: 2px; right: -8px; animation-delay: 0.2s; }
+.gh-cup-star.s2 { top: 18px; left: -10px; font-size: 0.7rem; animation-delay: 1.0s; }
+.gh-cup-star.s3 { top: -8px; left: 8px; font-size: 0.66rem; color: #dbeafe; animation-delay: 1.7s; }
+@keyframes ghStarTwinkle {
+  0%, 100% { opacity: 0; transform: scale(0.4) rotate(0deg); }
+  45% { opacity: 1; transform: scale(1.25) rotate(35deg); }
+  75% { opacity: 0.25; transform: scale(0.75) rotate(60deg); }
+}
+
+.gh-trophy-svg {
+  width: 68px;
+  height: 60px;
+  filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.4));
+}
+.gh-trophy-svg.is-rank-1 {
+  width: 84px;
+  height: 74px;
+  filter: drop-shadow(0 0 18px rgba(251, 191, 36, 0.5)) drop-shadow(0 8px 16px rgba(0, 0, 0, 0.42));
+}
+
+.gh-vacant-cup {
+  opacity: 0.28;
+  filter: grayscale(0.75);
+}
+.gh-vacant-lbl {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #93c5fd;
+  margin: 4px 0 8px;
+}
+
+/* Distinct Metallic Frosted-Glass Podium Pillars */
+.gh-pillar-col {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  border-radius: 18px 18px 0 0;
+  border: 1px solid rgba(191, 219, 254, 0.2);
+  border-bottom: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 18px 10px 20px;
+  text-align: center;
+  transform-origin: bottom center;
+  animation: ghPillarRise 0.56s cubic-bezier(0.22, 1, 0.36, 1) both;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+.gh-pillar-col::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3.5px;
+  border-radius: 18px 18px 0 0;
+}
+.gh-pillar-col.is-rank-1 {
+  min-height: 204px;
+  background: linear-gradient(180deg, rgba(251, 191, 36, 0.28) 0%, rgba(30, 64, 175, 0.72) 42%, rgba(11, 22, 54, 0.92) 100%);
+  border-color: rgba(253, 224, 71, 0.36);
+  box-shadow: 0 -10px 30px rgba(251, 191, 36, 0.16), 0 -4px 18px rgba(4, 10, 28, 0.42);
+  animation-delay: 0.24s;
+}
+.gh-pillar-col.is-rank-1::before {
+  background: linear-gradient(90deg, #f59e0b 0%, #fef08a 50%, #f59e0b 100%);
+}
+.gh-pillar-col.is-rank-2 {
+  min-height: 162px;
+  background: linear-gradient(180deg, rgba(226, 232, 240, 0.22) 0%, rgba(30, 58, 138, 0.66) 44%, rgba(11, 22, 54, 0.90) 100%);
+  border-color: rgba(226, 232, 240, 0.3);
+  box-shadow: 0 -6px 22px rgba(4, 10, 28, 0.36);
+  animation-delay: 0.14s;
+}
+.gh-pillar-col.is-rank-2::before {
+  background: linear-gradient(90deg, #94a3b8 0%, #f8fafc 50%, #94a3b8 100%);
+}
+.gh-pillar-col.is-rank-3 {
+  min-height: 132px;
+  background: linear-gradient(180deg, rgba(251, 146, 60, 0.22) 0%, rgba(28, 52, 118, 0.66) 44%, rgba(11, 22, 54, 0.90) 100%);
+  border-color: rgba(253, 186, 116, 0.3);
+  box-shadow: 0 -6px 20px rgba(4, 10, 28, 0.36);
+  animation-delay: 0.04s;
+}
+.gh-pillar-col.is-rank-3::before {
+  background: linear-gradient(90deg, #c2410c 0%, #fed7aa 50%, #c2410c 100%);
+}
+@keyframes ghPillarRise {
+  from { transform: translateY(48px) scaleY(0.84); opacity: 0; }
+  to { transform: translateY(0) scaleY(1); opacity: 1; }
+}
+
+/* Subtle glossy highlight sweep across pillar glass */
+.gh-pillar-sheen {
+  position: absolute;
+  top: 0;
+  left: -120%;
+  width: 65%;
+  height: 100%;
+  background: linear-gradient(105deg, transparent 20%, rgba(255, 255, 255, 0.11) 50%, transparent 80%);
+  pointer-events: none;
+  animation: ghPillarSheen 5.2s ease-in-out infinite;
+}
+.gh-pillar-col.is-rank-2 .gh-pillar-sheen { animation-delay: 1.2s; }
+.gh-pillar-col.is-rank-3 .gh-pillar-sheen { animation-delay: 2.4s; }
+@keyframes ghPillarSheen {
+  0%, 60% { left: -120%; }
+  100% { left: 160%; }
+}
+
+/* Pentagon Rank Crest with gentle metallic shine */
+.gh-pent-crest {
+  position: relative;
+  width: 52px;
+  height: 50px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 10px;
+  filter: drop-shadow(0 4px 10px rgba(4, 10, 28, 0.42));
+}
+.gh-pent-crest.is-rank-1 {
+  width: 60px;
+  height: 58px;
+  animation: ghCrestPulse 2.8s ease-in-out infinite;
+}
+@keyframes ghCrestPulse {
+  0%, 100% { transform: scale(1); filter: drop-shadow(0 4px 10px rgba(251, 191, 36, 0.42)); }
+  50% { transform: scale(1.07); filter: drop-shadow(0 0 18px rgba(254, 240, 138, 0.78)); }
+}
+.gh-pent-crest svg {
+  width: 100%;
+  height: 100%;
+}
+.gh-pent-crest span {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-top: 3px;
+  font-family: var(--font-mono);
+  font-size: 1.4rem;
+  font-weight: 800;
+  color: #ffffff;
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.35);
+}
+.gh-pent-crest.is-rank-1 span {
+  font-size: 1.62rem;
+}
+
+.gh-pillar-score {
+  font-family: var(--font-mono);
+  font-size: 1.42rem;
+  font-weight: 800;
+  color: #ffffff;
+  line-height: 1.15;
+}
+.gh-pillar-col.is-rank-1 .gh-pillar-score {
+  font-size: 1.68rem;
+  color: #fef08a;
+}
+.gh-pillar-score span {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.68);
+}
+.gh-pillar-acc {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #dbeafe;
+  margin-top: 5px;
+}
+.gh-pillar-acc strong {
+  color: #ffffff;
+  font-weight: 800;
+}
+.gh-pillar-vacant-txt {
+  font-size: 0.78rem;
+  color: rgba(191, 219, 254, 0.65);
+  font-weight: 600;
+}
+
+.gh-hof-table-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.gh-hof-table-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 0.92rem;
+  color: #0f172a;
+}
+
+@media (max-width: 680px) {
+  .gh-subtabs-row {
+    align-items: stretch;
+  }
+  .gh-hof-picker-slot,
+  .gh-hof-picker {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+  }
+  .gh-hof-picker-menu {
+    left: 0;
+    right: 0;
+    width: 100%;
+    transform-origin: top center;
+  }
+  .gh-hof-stage {
+    padding: 18px 10px 0;
+    min-height: 445px;
+    border-radius: 16px;
+  }
+  .gh-stage-banner {
+    padding: 8px 14px;
+    margin-bottom: 10px;
+  }
+  .gh-stage-title {
+    font-size: 0.94rem;
+  }
+  .gh-stage-podium {
+    gap: 7px;
+    padding-top: 18px;
+  }
+  .gh-winner-av-ring .gh-av-img,
+  .gh-winner-av-ring .gh-av-init {
+    width: 44px;
+    height: 44px;
+    font-size: 0.84rem;
+  }
+  .gh-winner-av-ring.is-rank-1 .gh-av-img,
+  .gh-winner-av-ring.is-rank-1 .gh-av-init {
+    width: 56px;
+    height: 56px;
+    font-size: 1rem;
+  }
+  .gh-crown-svg {
+    width: 26px;
+    height: 18px;
+  }
+  .gh-winner-name {
+    font-size: 0.76rem;
+  }
+  .gh-pillar-slot.is-rank-1 .gh-winner-name {
+    font-size: 0.84rem;
+  }
+  .gh-trophy-svg {
+    width: 48px;
+    height: 42px;
+  }
+  .gh-trophy-svg.is-rank-1 {
+    width: 60px;
+    height: 52px;
+  }
+  .gh-pillar-col {
+    padding: 12px 5px 14px;
+    border-radius: 13px 13px 0 0;
+  }
+  .gh-pillar-col.is-rank-1 {
+    min-height: 168px;
+  }
+  .gh-pillar-col.is-rank-2 {
+    min-height: 136px;
+  }
+  .gh-pillar-col.is-rank-3 {
+    min-height: 114px;
+  }
+  .gh-pent-crest {
+    width: 38px;
+    height: 36px;
+    margin-bottom: 6px;
+  }
+  .gh-pent-crest.is-rank-1 {
+    width: 44px;
+    height: 42px;
+  }
+  .gh-pent-crest span {
+    font-size: 1.08rem;
+  }
+  .gh-pillar-score {
+    font-size: 1.06rem;
+  }
+  .gh-pillar-col.is-rank-1 .gh-pillar-score {
+    font-size: 1.22rem;
+  }
+  .gh-pillar-acc {
+    font-size: 0.66rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gh-stage-beam,
+  .gh-stage-sparkle,
+  .gh-winner-hero,
+  .gh-winner-avatar-bob,
+  .gh-crown-drop,
+  .gh-crown-svg,
+  .gh-winner-aura,
+  .gh-winner-orbit,
+  .gh-winner-ring-glow,
+  .gh-winner-cup-stand,
+  .gh-cup-burst,
+  .gh-cup-glow,
+  .gh-cup-live,
+  .gh-cup-glint-wrap::after,
+  .gh-cup-star,
+  .gh-pillar-sheen,
+  .gh-pent-crest,
+  .gh-pillar-col {
+    animation: none !important;
+  }
 }
 .gh-header-vis-btn {
   width: 42px;

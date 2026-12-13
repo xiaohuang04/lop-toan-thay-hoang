@@ -1,4 +1,4 @@
-import { api, setToken } from './api.js?v=20261212b';
+import { api, setToken } from './api.js?v=20261213b';
 import { createExamRunner } from './exam-runner.js?v=20261204i';
 import { createTeacherController } from './teacher-ui.js?v=20261209b';
 import { createStudentController } from './student-ui.js?v=20261205a';
@@ -7,7 +7,7 @@ import {
   createStudentNotificationBell,
 } from './notifications-client.js?v=20261205a';
 import { createHtmlLabController } from './html-lab.js?v=20261127u';
-import { createGameHubController } from './game-hub.js?v=20261206ac';
+import { createGameHubController } from './game-hub.js?v=20261213e';
 import { createTeachingLogController } from './teaching-log.js?v=20261125h';
 import { createGradebookController } from './gradebook.js?v=20261127u';
 import { createLectureSlidesController } from './lecture-slides.js?v=20261210f';

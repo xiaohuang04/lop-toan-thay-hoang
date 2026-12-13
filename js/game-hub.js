@@ -10,6 +10,7 @@
  *    + Vào chơi toàn màn hình ngay trong ứng dụng (tự lưu kết quả từng câu)
  */
 import { escapeHtml, escapeAttr, formatDateTimeVN, getDeadlineStatus } from './exam-engine.js?v=20261127p';
+import { attachJellyTabs } from './ux-effects.js?v=20261125l';
 
 const GAME_SHELLS = [
   {
@@ -680,6 +681,11 @@ export function createGameHubController({ rootEl, uiHelpers, api, getUser, getTe
     reviewingGame: null,
     reviewPartFilter: 'all', // 'all' | 'mcq' | 'true_false' | 'short_answer'
     reviewShowSolutions: true,
+    activeSubTab: 'games', // 'games' | 'hof'
+    hofGameId: '',
+    hofPickerOpen: false,
+    hofLoading: false,
+    hofCache: {}, // { [gameId]: leaderboardResponse }
   };
 
   function isAdmin() {
@@ -697,9 +703,13 @@ export function createGameHubController({ rootEl, uiHelpers, api, getUser, getTe
     }
     try {
       const res = await api.getStudyGames();
+      const nextUid = String(res.userId || getUser()?.id || '');
+      if (state.userId && nextUid && state.userId !== nextUid) {
+        state.hofCache = {};
+      }
       state.games = Array.isArray(res.games) ? res.games : [];
       state.classes = Array.isArray(res.classes) ? res.classes : [];
-      state.userId = String(res.userId || getUser()?.id || '');
+      state.userId = nextUid;
       state.studentGrade = res.studentGrade || null;
       state.studentClass = res.studentClass || '';
       state.loadedOnce = true;
@@ -707,7 +717,14 @@ export function createGameHubController({ rootEl, uiHelpers, api, getUser, getTe
       uiHelpers.showToast(err.message || 'Không thể tải danh sách Kho game.', 'error');
     } finally {
       state.loading = false;
-      render();
+      if (rootEl?.querySelector('#ghSubTabs') && !state.editingGame && !state.reviewingGame) {
+        syncSubTabUiInPlace({ forceHofStage: state.activeSubTab === 'hof' && !rootEl.querySelector('#ghHofStage') });
+        if (state.activeSubTab === 'hof' && state.hofGameId) {
+          ensureHofDataLoaded(state.hofGameId, { force: false });
+        }
+      } else {
+        render();
+      }
     }
   }
 
@@ -2115,6 +2132,993 @@ export function createGameHubController({ rootEl, uiHelpers, api, getUser, getTe
     });
   }
 
+  function formatNumVN(val, digits = 1) {
+    if (val === null || val === undefined || !Number.isFinite(Number(val))) return '—';
+    const n = Number(val);
+    const s = Number.isInteger(n) ? String(n) : n.toFixed(digits).replace(/\.0+$/, '');
+    return s.replace('.', ',');
+  }
+
+  function getInitials(name) {
+    const parts = String(name || 'HS').trim().split(/\s+/).filter(Boolean);
+    if (!parts.length) return 'HS';
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+  }
+
+  function renderAvatarMini(avatar, fullName) {
+    if (avatar) {
+      return `<img class="gh-av-img" src="${escapeAttr(avatar)}" alt="${escapeAttr(fullName)}" />`;
+    }
+    return `<span class="gh-av-init">${escapeHtml(getInitials(fullName))}</span>`;
+  }
+
+  function renderMedalBadge(rank) {
+    if (rank === 1) return `<span class="gh-medal is-1" title="Hạng 1">1</span>`;
+    if (rank === 2) return `<span class="gh-medal is-2" title="Hạng 2">2</span>`;
+    if (rank === 3) return `<span class="gh-medal is-3" title="Hạng 3">3</span>`;
+    if (rank) return `<span class="gh-rank-num">#${rank}</span>`;
+    return `<span class="gh-rank-dash">—</span>`;
+  }
+
+  function renderTop3PodiumHtml(top3) {
+    if (!Array.isArray(top3) || top3.length === 0) {
+      return `
+        <div class="gh-podium-empty">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/>
+            <path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/>
+            <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/>
+            <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>
+          </svg>
+          <div>
+            <strong>Chưa có học sinh ghi danh Bảng vàng</strong>
+            <p>Học sinh cần hoàn thành hết <strong>Phần I &amp; Phần II</strong> để bắt đầu xét xếp hạng Top 3.</p>
+          </div>
+        </div>
+      `;
+    }
+    // Order visually on podium: #2 (left), #1 (center), #3 (right) when >= 2 entries
+    const ordered = top3.length >= 2 ? [top3[1], top3[0], top3[2]].filter(Boolean) : [top3[0]];
+    return `
+      <div class="gh-podium-grid">
+        ${ordered
+          .map((item) => {
+            const r = item.rank;
+            return `
+              <div class="gh-podium-card is-rank-${r}">
+                <div class="gh-podium-top">
+                  ${renderMedalBadge(r)}
+                  <span class="gh-podium-rank-lbl">Hạng ${r}</span>
+                </div>
+                <div class="gh-podium-av">${renderAvatarMini(item.avatar, item.fullName)}</div>
+                <div class="gh-podium-name">${escapeHtml(item.fullName)}</div>
+                ${item.className ? `<div class="gh-podium-cls">Lớp ${escapeHtml(item.className)}</div>` : ''}
+                <div class="gh-podium-score">${formatNumVN(item.honorScore, 1)}<span>/100</span></div>
+                <div class="gh-podium-meta">
+                  <span>Chính xác: <strong>${formatNumVN(item.accuracyPct, 1)}%</strong></span>
+                  <span>Tiến độ: <strong>${item.solvedCount}/${item.totalQuestions}</strong></span>
+                </div>
+              </div>
+            `;
+          })
+          .join('')}
+      </div>
+    `;
+  }
+
+  function renderFormulaNoteHtml(hasPart3) {
+    if (!hasPart3) {
+      return `
+        <div class="gh-formula-note">
+          <strong>Quy tắc Bảng vàng:</strong> Hoàn thành hết <strong>Phần I &amp; II</strong> để xếp hạng. Thang 100 điểm tính theo <strong>độ chính xác lần đầu</strong>.
+        </div>
+      `;
+    }
+    return `
+      <div class="gh-formula-note">
+        <strong>Quy tắc Bảng vàng:</strong> Hoàn thành hết <strong>Phần I &amp; II</strong> để xếp hạng. Thang 100 điểm = <strong>70đ Phần I &amp; II</strong> (chính xác lần đầu) + tối đa <strong>30đ Phần III</strong> (tiến độ &amp; chính xác lần đầu).
+      </div>
+    `;
+  }
+
+  function renderCardHofStripHtml(game) {
+    const top3 = Array.isArray(game.top3) ? game.top3 : [];
+    const trophySvg = `
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/>
+        <path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/>
+        <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/>
+        <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>
+      </svg>
+    `;
+    if (top3.length === 0) {
+      return `
+        <button type="button" class="gh-hof-strip is-empty" data-leaderboard-game="${escapeAttr(game.id)}">
+          <span class="gh-hof-empty-left">${trophySvg} <strong>Bảng vàng</strong> · Hoàn thành Phần I &amp; II để vào Top 3</span>
+          <span class="gh-hof-more">›</span>
+        </button>
+      `;
+    }
+    return `
+      <div class="gh-hof-strip" role="button" tabindex="0" data-leaderboard-game="${escapeAttr(game.id)}" title="Xem Bảng vàng & chi tiết xếp hạng">
+        <div class="gh-hof-head">
+          <span class="gh-hof-title">${trophySvg} Bảng vàng Top 3</span>
+          <span class="gh-hof-more">Xem chi tiết ›</span>
+        </div>
+        <div class="gh-hof-list">
+          ${top3
+            .map(
+              (item) => `
+            <div class="gh-hof-row">
+              ${renderMedalBadge(item.rank)}
+              <span class="gh-hof-name">${escapeHtml(item.fullName)}</span>
+              ${item.className ? `<span class="gh-hof-cls">${escapeHtml(item.className)}</span>` : ''}
+              <span class="gh-hof-acc" title="Độ chính xác lần đầu">${formatNumVN(item.accuracyPct, 0)}%</span>
+              <strong class="gh-hof-pts" title="Điểm Bảng vàng /100">${formatNumVN(item.honorScore, 1)}đ</strong>
+            </div>
+          `
+            )
+            .join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  async function openGameLeaderboardModal(gameId) {
+    const cached = state.games.find((x) => x.id === gameId);
+    uiHelpers.openModal({
+      title: `Bảng vàng — ${cached?.title || 'Kho game ôn tập'}`,
+      wide: true,
+      bodyHtml: `<div class="gh-modal-loading">Đang tải Bảng vàng vinh danh...</div>`,
+      footerHtml: `<button type="button" class="btn btn-primary" id="btnCloseGhLb">Đóng</button>`,
+      onMount: (m) => {
+        m.querySelector('#btnCloseGhLb')?.addEventListener('click', uiHelpers.closeModal);
+      },
+    });
+    try {
+      const data = await api.getStudyGameLeaderboard(gameId);
+      const lb = Array.isArray(data.leaderboard) ? data.leaderboard : [];
+      const top3 = Array.isArray(data.top3) ? data.top3 : [];
+      const hasPart3 = Number(data.game?.counts?.short_answer || 0) > 0;
+      const myM = data.myMetrics || null;
+      const adminMode = isAdmin();
+
+      let myBannerHtml = '';
+      if (!adminMode && myM) {
+        if (data.myRank) {
+          myBannerHtml = `
+            <div class="gh-my-lb-banner is-qual">
+              <div>
+                <strong>Hạng hiện tại của em: #${data.myRank}</strong>
+                <span>Chính xác lần đầu: <b>${formatNumVN(myM.accuracyPct, 1)}%</b> · Tiến độ: <b>${myM.solvedCount}/${myM.totalQuestions} câu</b></span>
+              </div>
+              <div class="gh-my-lb-score">${formatNumVN(myM.honorScore, 1)}<span>/100</span></div>
+            </div>
+          `;
+        } else {
+          const miss = [];
+          if (myM.p1?.total > 0 && myM.p1.solved < myM.p1.total) miss.push(`còn ${myM.p1.total - myM.p1.solved} câu Phần I`);
+          if (myM.p2?.total > 0 && myM.p2.solved < myM.p2.total) miss.push(`còn ${myM.p2.total - myM.p2.solved} câu Phần II`);
+          const missTxt = miss.length ? `Em ${miss.join(' và ')} để ghi danh Bảng vàng.` : 'Hoàn thành Phần I & II để ghi danh Bảng vàng.';
+          myBannerHtml = `
+            <div class="gh-my-lb-banner is-pending">
+              <div>
+                <strong>Chưa vào Bảng vàng</strong>
+                <span>${escapeHtml(missTxt)}${myM.accuracyPct !== null ? ` Chính xác lần đầu hiện tại: <b>${formatNumVN(myM.accuracyPct, 1)}%</b>.` : ''}</span>
+              </div>
+              <div class="gh-my-lb-prog">${myM.solvedCount}/${myM.totalQuestions}</div>
+            </div>
+          `;
+        }
+      }
+
+      const tableHtml =
+        lb.length > 0
+          ? `
+        <div class="table-wrap gh-stats-table-wrap">
+          <table class="gh-stats-table">
+            <thead>
+              <tr>
+                <th style="width:52px;">Hạng</th>
+                <th>Học sinh</th>
+                <th>Tiến độ (P1 · P2${hasPart3 ? ' · P3' : ''})</th>
+                <th>Chính xác lần đầu</th>
+                <th style="text-align:right;">Điểm Bảng vàng</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${lb
+                .map((row) => {
+                  const isMe = !adminMode && row.userId === currentUserId();
+                  const accTone = row.accuracyPct >= 80 ? 'is-high' : row.accuracyPct >= 55 ? 'is-mid' : 'is-low';
+                  const partBits = [];
+                  if (row.p1?.total > 0) partBits.push(`P1 ${row.p1.solved}/${row.p1.total}`);
+                  if (row.p2?.total > 0) partBits.push(`P2 ${row.p2.solved}/${row.p2.total}`);
+                  if (row.p3?.total > 0) partBits.push(`P3 ${row.p3.solved}/${row.p3.total}`);
+                  return `
+                    <tr class="${isMe ? 'is-me-row' : ''}">
+                      <td>${renderMedalBadge(row.rank)}</td>
+                      <td>
+                        <div class="gh-st-user">
+                          ${renderAvatarMini(row.avatar, row.fullName)}
+                          <div>
+                            <div class="gh-st-name">${escapeHtml(row.fullName)}${isMe ? ' <span class="gh-me-tag">Em</span>' : ''}</div>
+                            ${row.className ? `<div class="gh-st-cls">Lớp ${escapeHtml(row.className)}</div>` : ''}
+                          </div>
+                        </div>
+                      </td>
+                      <td>
+                        <div class="gh-st-prog-line">
+                          <div class="gh-st-bar"><i style="width:${row.progressPct}%;"></i></div>
+                          <strong>${row.solvedCount}/${row.totalQuestions}</strong>
+                        </div>
+                        <div class="gh-st-parts">${escapeHtml(partBits.join(' · '))}</div>
+                      </td>
+                      <td>
+                        <span class="gh-acc-pill ${accTone}">${formatNumVN(row.accuracyPct, 1)}%</span>
+                        <div class="gh-st-parts">${formatNumVN(row.firstEarned, 2)}/${formatNumVN(row.attemptedMax, 2)}đ</div>
+                      </td>
+                      <td style="text-align:right;">
+                        <strong class="gh-honor-val">${formatNumVN(row.honorScore, 1)}</strong><span class="gh-honor-den">/100</span>
+                      </td>
+                    </tr>
+                  `;
+                })
+                .join('')}
+            </tbody>
+          </table>
+        </div>
+      `
+          : '';
+
+      uiHelpers.openModal({
+        title: `Bảng vàng — ${data.game?.title || cached?.title || ''}`,
+        wide: true,
+        bodyHtml: `
+          <div class="gh-lb-modal-body">
+            ${myBannerHtml}
+            ${renderTop3PodiumHtml(top3)}
+            ${tableHtml}
+            ${renderFormulaNoteHtml(hasPart3)}
+          </div>
+        `,
+        footerHtml: `<button type="button" class="btn btn-primary" id="btnCloseGhLb">Đóng</button>`,
+        onMount: (m) => {
+          m.querySelector('#btnCloseGhLb')?.addEventListener('click', uiHelpers.closeModal);
+        },
+      });
+    } catch (err) {
+      uiHelpers.closeModal();
+      uiHelpers.showToast(err.message || 'Không tải được Bảng vàng.', 'error');
+    }
+  }
+
+  async function openGameStatsModal(gameId) {
+    const cached = state.games.find((x) => x.id === gameId);
+    uiHelpers.openModal({
+      title: `Thống kê HS — ${cached?.title || 'Kho game ôn tập'}`,
+      xl: true,
+      bodyHtml: `<div class="gh-modal-loading">Đang tổng hợp tiến độ và độ chính xác lần đầu của học sinh...</div>`,
+      footerHtml: `<button type="button" class="btn btn-primary" id="btnCloseGhStats">Đóng</button>`,
+      onMount: (m) => {
+        m.querySelector('#btnCloseGhStats')?.addEventListener('click', uiHelpers.closeModal);
+      },
+    });
+    try {
+      const data = await api.getAdminStudyGameStats(gameId);
+      const allStudents = Array.isArray(data.students) ? data.students : [];
+      const classes = Array.isArray(data.classes) ? data.classes : [];
+      const top3 = Array.isArray(data.top3) ? data.top3 : [];
+      const sum = data.summary || {};
+      const hasPart3 = Number(data.game?.counts?.short_answer || 0) > 0;
+
+      const filterState = {
+        cls: 'all',
+        status: 'all', // 'all' | 'started' | 'qualified' | 'not_started'
+        sort: 'honor', // 'honor' | 'accuracy' | 'progress' | 'name'
+        q: '',
+      };
+
+      const renderFilteredRows = (modalEl) => {
+        const qNorm = filterState.q.trim().toLowerCase();
+        const rows = allStudents.filter((s) => {
+          if (filterState.cls !== 'all' && s.className !== filterState.cls) return false;
+          if (filterState.status === 'started' && !s.started) return false;
+          if (filterState.status === 'qualified' && !s.qualified) return false;
+          if (filterState.status === 'not_started' && s.started) return false;
+          if (qNorm && !`${s.fullName} ${s.className} ${s.username}`.toLowerCase().includes(qNorm)) return false;
+          return true;
+        });
+
+        rows.sort((a, b) => {
+          if (filterState.sort === 'accuracy') {
+            const aa = a.accuracyPct ?? -1;
+            const bb = b.accuracyPct ?? -1;
+            if (bb !== aa) return bb - aa;
+            return b.progressPct - a.progressPct;
+          }
+          if (filterState.sort === 'progress') {
+            if (b.progressPct !== a.progressPct) return b.progressPct - a.progressPct;
+            return (b.accuracyPct ?? -1) - (a.accuracyPct ?? -1);
+          }
+          if (filterState.sort === 'name') {
+            return a.fullName.localeCompare(b.fullName, 'vi');
+          }
+          // Default: 'honor'
+          const ha = a.honorScore ?? -1;
+          const hb = b.honorScore ?? -1;
+          if (hb !== ha) return hb - ha;
+          if (b.progressPct !== a.progressPct) return b.progressPct - a.progressPct;
+          return (b.accuracyPct ?? -1) - (a.accuracyPct ?? -1);
+        });
+
+        const tbody = modalEl.querySelector('#ghStatsTbody');
+        const countEl = modalEl.querySelector('#ghStatsRowCount');
+        if (countEl) countEl.textContent = `${rows.length}/${allStudents.length} học sinh`;
+        if (!tbody) return;
+        if (rows.length === 0) {
+          tbody.innerHTML = `<tr><td colspan="5" class="gh-stats-empty-cell">Không có học sinh nào khớp bộ lọc.</td></tr>`;
+          return;
+        }
+        tbody.innerHTML = rows
+          .map((s) => {
+            const partBits = [];
+            if (s.p1?.total > 0) partBits.push(`P1 ${s.p1.solved}/${s.p1.total}`);
+            if (s.p2?.total > 0) partBits.push(`P2 ${s.p2.solved}/${s.p2.total}`);
+            if (s.p3?.total > 0) partBits.push(`P3 ${s.p3.solved}/${s.p3.total}`);
+            const accHtml =
+              s.accuracyPct !== null
+                ? `<span class="gh-acc-pill ${s.accuracyPct >= 80 ? 'is-high' : s.accuracyPct >= 55 ? 'is-mid' : 'is-low'}">${formatNumVN(s.accuracyPct, 1)}%</span>
+                   <div class="gh-st-parts">${formatNumVN(s.firstEarned, 2)}/${formatNumVN(s.attemptedMax, 2)}đ</div>`
+                : `<span class="gh-muted-tag">Chưa làm</span>`;
+            const honorHtml = s.qualified
+              ? `<strong class="gh-honor-val">${formatNumVN(s.honorScore, 1)}</strong><span class="gh-honor-den">/100</span>
+                 <div class="gh-st-parts">${hasPart3 ? `Nền ${formatNumVN(s.p12BasePts, 1)} + TLN ${formatNumVN(s.p3BonusPts, 1)}` : 'Đủ ĐK Bảng vàng'}</div>`
+              : s.started
+                ? `<span class="gh-pending-tag">Chưa xong P1+P2</span>`
+                : `<span class="gh-muted-tag">Chưa tham gia</span>`;
+            return `
+              <tr>
+                <td>${renderMedalBadge(s.rank)}</td>
+                <td>
+                  <div class="gh-st-user">
+                    ${renderAvatarMini(s.avatar, s.fullName)}
+                    <div>
+                      <div class="gh-st-name">${escapeHtml(s.fullName)}</div>
+                      <div class="gh-st-cls">${s.className ? `Lớp ${escapeHtml(s.className)}` : escapeHtml(s.username)}</div>
+                    </div>
+                  </div>
+                </td>
+                <td>
+                  <div class="gh-st-prog-line">
+                    <div class="gh-st-bar"><i style="width:${s.progressPct}%;"></i></div>
+                    <strong>${s.solvedCount}/${s.totalQuestions} (${formatNumVN(s.progressPct, 0)}%)</strong>
+                  </div>
+                  <div class="gh-st-parts">${escapeHtml(partBits.join(' · '))}</div>
+                </td>
+                <td>${accHtml}</td>
+                <td style="text-align:right;">${honorHtml}</td>
+              </tr>
+            `;
+          })
+          .join('');
+      };
+
+      uiHelpers.openModal({
+        title: `Thống kê tiến độ & độ chính xác — ${data.game?.title || cached?.title || ''}`,
+        xl: true,
+        bodyHtml: `
+          <div class="gh-stats-modal-body">
+            <div class="gh-stats-kpis">
+              <div class="gh-kpi-box">
+                <span class="gh-kpi-lbl">HS tham gia</span>
+                <strong class="gh-kpi-val">${sum.participantCount || 0}<span>/${sum.audienceCount || 0}</span></strong>
+              </div>
+              <div class="gh-kpi-box is-amber">
+                <span class="gh-kpi-lbl">Đủ ĐK Bảng vàng</span>
+                <strong class="gh-kpi-val">${sum.qualifiedCount || 0}</strong>
+              </div>
+              <div class="gh-kpi-box is-green">
+                <span class="gh-kpi-lbl">Hoàn thành 100%</span>
+                <strong class="gh-kpi-val">${sum.completedCount || 0}</strong>
+              </div>
+              <div class="gh-kpi-box is-blue">
+                <span class="gh-kpi-lbl">Chính xác lần đầu TB</span>
+                <strong class="gh-kpi-val">${sum.avgAccuracyPct !== null && sum.avgAccuracyPct !== undefined ? `${formatNumVN(sum.avgAccuracyPct, 1)}%` : '—'}</strong>
+              </div>
+            </div>
+
+            <div class="gh-stats-sec-head">
+              <strong>Bảng vàng Top 3</strong>
+              <span>Yêu cầu hoàn thành Phần I &amp; II</span>
+            </div>
+            ${renderTop3PodiumHtml(top3)}
+
+            <div class="gh-stats-toolbar">
+              <input id="ghStatsSearch" class="input-control input-compact" type="search" placeholder="Tìm tên học sinh, lớp..." />
+              <select id="ghStatsClass" class="input-control input-compact">
+                <option value="all">Tất cả lớp</option>
+                ${classes.map((c) => `<option value="${escapeAttr(c)}">Lớp ${escapeHtml(c)}</option>`).join('')}
+              </select>
+              <select id="ghStatsStatus" class="input-control input-compact">
+                <option value="all">Tất cả trạng thái</option>
+                <option value="started">Đã tham gia</option>
+                <option value="qualified">Đủ ĐK Bảng vàng</option>
+                <option value="not_started">Chưa làm</option>
+              </select>
+              <select id="ghStatsSort" class="input-control input-compact">
+                <option value="honor">Sắp xếp: Điểm Bảng vàng</option>
+                <option value="accuracy">Chính xác lần đầu cao</option>
+                <option value="progress">Tiến độ làm bài</option>
+                <option value="name">Tên A → Z</option>
+              </select>
+              <span class="gh-stats-count" id="ghStatsRowCount"></span>
+            </div>
+
+            <div class="table-wrap gh-stats-table-wrap">
+              <table class="gh-stats-table">
+                <thead>
+                  <tr>
+                    <th style="width:52px;">Hạng</th>
+                    <th>Học sinh</th>
+                    <th>Tiến độ làm bài</th>
+                    <th>Chính xác lần đầu</th>
+                    <th style="text-align:right;">Điểm Bảng vàng</th>
+                  </tr>
+                </thead>
+                <tbody id="ghStatsTbody"></tbody>
+              </table>
+            </div>
+
+            ${renderFormulaNoteHtml(hasPart3)}
+          </div>
+        `,
+        footerHtml: `<button type="button" class="btn btn-primary" id="btnCloseGhStats">Đóng</button>`,
+        onMount: (m) => {
+          m.querySelector('#btnCloseGhStats')?.addEventListener('click', uiHelpers.closeModal);
+          m.querySelector('#ghStatsSearch')?.addEventListener('input', (e) => {
+            filterState.q = e.target.value;
+            renderFilteredRows(m);
+          });
+          m.querySelector('#ghStatsClass')?.addEventListener('change', (e) => {
+            filterState.cls = e.target.value;
+            renderFilteredRows(m);
+          });
+          m.querySelector('#ghStatsStatus')?.addEventListener('change', (e) => {
+            filterState.status = e.target.value;
+            renderFilteredRows(m);
+          });
+          m.querySelector('#ghStatsSort')?.addEventListener('change', (e) => {
+            filterState.sort = e.target.value;
+            renderFilteredRows(m);
+          });
+          renderFilteredRows(m);
+        },
+      });
+    } catch (err) {
+      uiHelpers.closeModal();
+      uiHelpers.showToast(err.message || 'Không tải được thống kê game.', 'error');
+    }
+  }
+
+  function renderChampionshipTrophySvg(rank) {
+    const pal =
+      rank === 1
+        ? {
+            id: 'gold',
+            bowlTop: '#fef9c3',
+            bowlMid: '#fbbf24',
+            bowlDeep: '#b45309',
+            rim: '#fde047',
+            handle: '#fcd34d',
+            baseTop: '#d97706',
+            baseBot: '#78350f',
+            star: '#ffffff',
+          }
+        : rank === 2
+          ? {
+              id: 'silver',
+              bowlTop: '#ffffff',
+              bowlMid: '#cbd5e1',
+              bowlDeep: '#64748b',
+              rim: '#f1f5f9',
+              handle: '#e2e8f0',
+              baseTop: '#94a3b8',
+              baseBot: '#334155',
+              star: '#ffffff',
+            }
+          : {
+              id: 'bronze',
+              bowlTop: '#ffedd5',
+              bowlMid: '#ea580c',
+              bowlDeep: '#7c2d12',
+              rim: '#fdba74',
+              handle: '#fb923c',
+              baseTop: '#c2410c',
+              baseBot: '#431407',
+              star: '#fff7ed',
+            };
+    const gid = `ghCupGrad_${pal.id}_${rank}`;
+    return `
+      <svg class="gh-trophy-svg is-rank-${rank}" viewBox="0 0 96 86" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <defs>
+          <linearGradient id="${gid}" x1="16" y1="8" x2="80" y2="62" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="${pal.bowlTop}"/>
+            <stop offset="48%" stop-color="${pal.bowlMid}"/>
+            <stop offset="100%" stop-color="${pal.bowlDeep}"/>
+          </linearGradient>
+        </defs>
+        <path d="M24 20 C11 20 10 38 22 43 C26 44.5 29 43 31 40" stroke="${pal.handle}" stroke-width="5.2" stroke-linecap="round" fill="none"/>
+        <path d="M72 20 C85 20 86 38 74 43 C70 44.5 67 43 65 40" stroke="${pal.handle}" stroke-width="5.2" stroke-linecap="round" fill="none"/>
+        <path d="M24 12 H72 V30 C72 47 61 57 48 57 C35 57 24 47 24 30 V12 Z" fill="url(#${gid})" stroke="${pal.rim}" stroke-width="1.8"/>
+        <ellipse cx="48" cy="12" rx="24" ry="4.5" fill="${pal.bowlTop}" stroke="${pal.rim}" stroke-width="1.4"/>
+        <path d="M32 18 C32 34 36 45 41 50" stroke="rgba(255,255,255,0.62)" stroke-width="3.2" stroke-linecap="round"/>
+        <polygon points="48,23 50.6,29.5 57.5,30 52.2,34.4 53.9,41.2 48,37.4 42.1,41.2 43.8,34.4 38.5,30 45.4,29.5" fill="${pal.star}" fill-opacity="0.95"/>
+        <rect x="43" y="56" width="10" height="11" rx="2" fill="url(#${gid})"/>
+        <path d="M33 67 H63 L66 74 H30 L33 67 Z" fill="${pal.baseTop}" stroke="${pal.rim}" stroke-width="1.2"/>
+        <rect x="26" y="74" width="44" height="8" rx="3" fill="${pal.baseBot}"/>
+      </svg>
+    `;
+  }
+
+  function renderPentagonCrestSvg(rank) {
+    const pal =
+      rank === 1
+        ? { fill: '#d97706', top: '#fef08a', stroke: '#fef9c3' }
+        : rank === 2
+          ? { fill: '#64748b', top: '#f1f5f9', stroke: '#ffffff' }
+          : { fill: '#9a3412', top: '#fdba74', stroke: '#ffedd5' };
+    const gid = `ghPent_${rank}`;
+    return `
+      <div class="gh-pent-crest is-rank-${rank}">
+        <svg viewBox="0 0 64 62" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <defs>
+            <linearGradient id="${gid}" x1="12" y1="4" x2="52" y2="58" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="${pal.top}"/>
+              <stop offset="100%" stop-color="${pal.fill}"/>
+            </linearGradient>
+          </defs>
+          <polygon points="32,3 60,23 49,57 15,57 4,23" fill="url(#${gid})" stroke="${pal.stroke}" stroke-width="2.6" stroke-linejoin="round"/>
+        </svg>
+        <span>${rank}</span>
+      </div>
+    `;
+  }
+
+  function renderCrownSvg() {
+    return `
+      <svg class="gh-crown-svg" viewBox="0 0 40 26" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <path d="M4 21 L2 7 L12 13 L20 3 L28 13 L38 7 L36 21 Z" fill="#fbbf24" stroke="#fef9c3" stroke-width="1.8" stroke-linejoin="round"/>
+        <circle cx="20" cy="3" r="2.2" fill="#fef9c3"/>
+        <circle cx="2" cy="7" r="1.9" fill="#fef9c3"/>
+        <circle cx="38" cy="7" r="1.9" fill="#fef9c3"/>
+        <rect x="4" y="21" width="32" height="3.5" rx="1.6" fill="#d97706"/>
+      </svg>
+    `;
+  }
+
+  function resolveDefaultHofGameId() {
+    if (state.hofGameId && state.games.some((g) => g.id === state.hofGameId)) {
+      return state.hofGameId;
+    }
+    const withTop = state.games.find((g) => Array.isArray(g.top3) && g.top3.length > 0);
+    return withTop?.id || state.games[0]?.id || '';
+  }
+
+  function top3Signature(list) {
+    if (!Array.isArray(list)) return '';
+    return list
+      .map((x) => `${x.rank}:${x.userId}:${x.honorScore}:${x.accuracyPct}:${x.avatar || ''}`)
+      .join('|');
+  }
+
+  async function ensureHofDataLoaded(gameId, { force = false } = {}) {
+    if (!gameId) return;
+    if (!force && state.hofCache[gameId]) return;
+    const prevTop3 = state.hofCache[gameId]?.top3 || state.games.find((g) => g.id === gameId)?.top3 || [];
+    const prevSig = top3Signature(prevTop3);
+    state.hofLoading = true;
+    try {
+      const data = await api.getStudyGameLeaderboard(gameId);
+      state.hofCache[gameId] = data;
+      // Sync top3 back onto state.games summary if changed
+      const gm = state.games.find((g) => g.id === gameId);
+      if (gm && Array.isArray(data.top3)) gm.top3 = data.top3;
+      if (state.activeSubTab === 'hof' && state.hofGameId === gameId) {
+        const nextSig = top3Signature(data.top3 || []);
+        // Re-render stage ONLY if top3 actually changed; otherwise update only details below to prevent flicker/re-bounce
+        updateHofViewInPlace({ updateStage: nextSig !== prevSig });
+      }
+    } catch (err) {
+      uiHelpers.showToast(err.message || 'Không tải được dữ liệu Bảng vàng.', 'error');
+    } finally {
+      state.hofLoading = false;
+    }
+  }
+
+  function openHallOfFameTab(gameId = '') {
+    const wasHof = state.activeSubTab === 'hof';
+    state.activeSubTab = 'hof';
+    state.hofPickerOpen = false;
+    state.hofGameId = gameId || resolveDefaultHofGameId();
+    if (rootEl?.querySelector('#ghSubTabs') && !state.editingGame && !state.reviewingGame) {
+      syncSubTabUiInPlace({ forceHofStage: !wasHof || Boolean(gameId) });
+    } else {
+      render();
+    }
+    if (state.hofGameId) {
+      ensureHofDataLoaded(state.hofGameId, { force: true });
+    }
+    try {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch {}
+  }
+
+  function renderHofPickerHtml() {
+    const games = state.games || [];
+    if (games.length === 0) return '';
+    const activeId = resolveDefaultHofGameId();
+    if (activeId !== state.hofGameId) state.hofGameId = activeId;
+    const activeGame = games.find((g) => g.id === activeId) || games[0];
+    const activeTitle = activeGame?.title || getShellById(activeGame?.shellId).defaultTitle;
+    const activeMeta = [activeGame?.grade, activeGame?.chapter].filter(Boolean).join(' · ');
+    const activeLive = Array.isArray(activeGame?.top3) && activeGame.top3.length > 0;
+
+    return `
+      <div class="gh-hof-picker ${state.hofPickerOpen ? 'is-open' : ''}" id="ghHofPicker">
+        <button type="button" class="gh-hof-picker-btn" id="ghHofPickerBtn" aria-haspopup="listbox" aria-expanded="${state.hofPickerOpen ? 'true' : 'false'}">
+          <span class="gh-hgp-dot ${activeLive ? 'is-live' : ''}" aria-hidden="true"></span>
+          <span class="gh-hof-picker-txt">
+            <strong>${escapeHtml(activeTitle)}</strong>
+            ${activeMeta ? `<span>${escapeHtml(activeMeta)}</span>` : ''}
+          </span>
+          <svg class="gh-hof-picker-chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="6 9 12 15 18 9"/>
+          </svg>
+        </button>
+        <div class="gh-hof-picker-menu" id="ghHofPickerMenu" role="listbox" aria-label="Chọn game xem Bảng vàng">
+          ${games
+            .map((g, idx) => {
+              const isSel = g.id === activeId;
+              const rankedCount = Array.isArray(g.top3) ? g.top3.length : 0;
+              const shortMeta = [g.grade, g.chapter].filter(Boolean).join(' · ');
+              return `
+                <button type="button" class="gh-hof-opt ${isSel ? 'is-selected' : ''}" style="--i:${idx}" role="option" aria-selected="${isSel ? 'true' : 'false'}" data-hof-pick-game="${escapeAttr(g.id)}">
+                  <span class="gh-hgp-dot ${rankedCount > 0 ? 'is-live' : ''}" aria-hidden="true"></span>
+                  <span class="gh-hof-opt-txt">
+                    <strong>${escapeHtml(g.title || getShellById(g.shellId).defaultTitle)}</strong>
+                    ${shortMeta ? `<span>${escapeHtml(shortMeta)}</span>` : ''}
+                  </span>
+                  ${
+                    rankedCount > 0
+                      ? `<span class="gh-hof-opt-badge is-live">Top ${rankedCount}</span>`
+                      : ''
+                  }
+                  ${
+                    isSel
+                      ? `<svg class="gh-hof-opt-check" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>`
+                      : ''
+                  }
+                </button>
+              `;
+            })
+            .join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderHofStageSectionHtml(activeGame, top3) {
+    const labelText = [activeGame?.grade, activeGame?.chapter].filter(Boolean).join(' · ');
+    const sparklesHtml = Array.from({ length: 16 }, (_, i) => {
+      const left = 5 + ((i * 6.3) % 90);
+      const delay = ((i * 0.42) % 4.6).toFixed(2);
+      const dur = (3.4 + (i % 4) * 0.8).toFixed(2);
+      const size = i % 3 === 0 ? 7 : i % 3 === 1 ? 5 : 4;
+      const isGold = i % 2 === 0;
+      return `<span class="gh-stage-sparkle ${isGold ? 'is-gold' : 'is-ice'}" style="left:${left.toFixed(1)}%;width:${size}px;height:${size}px;animation-delay:${delay}s;animation-duration:${dur}s;" aria-hidden="true"></span>`;
+    }).join('');
+
+    const slots = [
+      { rank: 2, entry: top3.find((x) => x.rank === 2) || null },
+      { rank: 1, entry: top3.find((x) => x.rank === 1) || null },
+      { rank: 3, entry: top3.find((x) => x.rank === 3) || null },
+    ];
+
+    const stageBodyHtml =
+      top3.length === 0
+        ? `
+          <div class="gh-stage-empty">
+            <div class="gh-stage-empty-cup">${renderChampionshipTrophySvg(1)}</div>
+            <h3>Chưa có nhà vô địch cho game này</h3>
+            <p>Hãy hoàn thành hết <strong>Phần I &amp; Phần II</strong> để trở thành người đầu tiên bước lên bục vinh quang!</p>
+          </div>
+        `
+        : `
+          <div class="gh-stage-podium" data-stage-game="${escapeAttr(activeGame.id)}">
+            ${slots
+              .map(({ rank, entry }) => {
+                if (!entry) {
+                  return `
+                    <div class="gh-pillar-slot is-rank-${rank} is-vacant">
+                      <div class="gh-winner-crown-wrap">
+                        <div class="gh-vacant-cup">${renderChampionshipTrophySvg(rank)}</div>
+                        <div class="gh-vacant-lbl">Đang chờ Top ${rank}</div>
+                      </div>
+                      <div class="gh-pillar-col is-rank-${rank}">
+                        ${renderPentagonCrestSvg(rank)}
+                        <div class="gh-pillar-vacant-txt">Chưa có HS</div>
+                      </div>
+                    </div>
+                  `;
+                }
+                return `
+                  <div class="gh-pillar-slot is-rank-${rank}">
+                    <div class="gh-winner-crown-wrap">
+                      <div class="gh-winner-hero is-rank-${rank}">
+                        <div class="gh-winner-avatar-bob is-rank-${rank}">
+                          ${rank === 1 ? `<div class="gh-crown-drop">${renderCrownSvg()}</div>` : ''}
+                          <div class="gh-winner-av-ring is-rank-${rank}">
+                            ${rank === 1 ? '<span class="gh-winner-aura" aria-hidden="true"></span><span class="gh-winner-orbit" aria-hidden="true"><i></i><i></i></span>' : '<span class="gh-winner-ring-glow" aria-hidden="true"></span>'}
+                            ${renderAvatarMini(entry.avatar, entry.fullName)}
+                          </div>
+                        </div>
+                        <div class="gh-winner-name">${escapeHtml(entry.fullName)}</div>
+                        ${entry.className ? `<div class="gh-winner-cls">Lớp ${escapeHtml(entry.className)}</div>` : ''}
+                      </div>
+                      <div class="gh-winner-cup-stand is-rank-${rank}">
+                        <span class="gh-cup-burst is-rank-${rank}" aria-hidden="true"></span>
+                        <span class="gh-cup-glow is-rank-${rank}" aria-hidden="true"></span>
+                        <div class="gh-cup-live is-rank-${rank}">
+                          <div class="gh-cup-glint-wrap is-rank-${rank}">
+                            ${renderChampionshipTrophySvg(rank)}
+                          </div>
+                          ${
+                            rank === 1
+                              ? `<span class="gh-cup-star s1" aria-hidden="true">✦</span>
+                                 <span class="gh-cup-star s2" aria-hidden="true">✦</span>
+                                 <span class="gh-cup-star s3" aria-hidden="true">✧</span>`
+                              : `<span class="gh-cup-star s1" aria-hidden="true">✧</span>`
+                          }
+                        </div>
+                      </div>
+                    </div>
+                    <div class="gh-pillar-col is-rank-${rank}">
+                      <span class="gh-pillar-sheen" aria-hidden="true"></span>
+                      ${renderPentagonCrestSvg(rank)}
+                      <div class="gh-pillar-score">${formatNumVN(entry.honorScore, 1)}<span>/100</span></div>
+                      <div class="gh-pillar-acc">Chính xác <strong>${formatNumVN(entry.accuracyPct, 1)}%</strong></div>
+                    </div>
+                  </div>
+                `;
+              })
+              .join('')}
+          </div>
+        `;
+
+    return `
+      <section class="gh-hof-stage" id="ghHofStage">
+        <div class="gh-stage-beam is-left" aria-hidden="true"></div>
+        <div class="gh-stage-beam is-right" aria-hidden="true"></div>
+        <div class="gh-stage-floor-glow" aria-hidden="true"></div>
+        <div class="gh-stage-sparkles" aria-hidden="true">${sparklesHtml}</div>
+
+        <div class="gh-stage-banner">
+          <span class="gh-stage-eyebrow">${escapeHtml(labelText || 'KHO GAME ÔN TẬP')}</span>
+          <h2 class="gh-stage-title">${escapeHtml(activeGame?.title || 'BẢNG VÀNG VINH DANH')}</h2>
+        </div>
+
+        ${stageBodyHtml}
+      </section>
+    `;
+  }
+
+  function renderHofDetailsHtml(activeId, activeGame, data, adminMode) {
+    const lb = data && Array.isArray(data.leaderboard) ? data.leaderboard : [];
+    const hasPart3 = Number(data?.game?.counts?.short_answer ?? activeGame?.counts?.short_answer ?? 0) > 0;
+    const myM = data?.myMetrics || null;
+
+    let myBannerHtml = '';
+    if (!adminMode && myM) {
+      if (data?.myRank) {
+        myBannerHtml = `
+          <div class="gh-my-lb-banner is-qual">
+            <div>
+              <strong>Hạng hiện tại của em: #${data.myRank}</strong>
+              <span>Chính xác lần đầu: <b>${formatNumVN(myM.accuracyPct, 1)}%</b> · Tiến độ: <b>${formatNumVN(myM.progressPct, 0)}%</b></span>
+            </div>
+            <div class="gh-my-lb-score">${formatNumVN(myM.honorScore, 1)}<span>/100</span></div>
+          </div>
+        `;
+      } else {
+        const miss = [];
+        if (myM.p1?.total > 0 && myM.p1.solved < myM.p1.total) miss.push(`còn ${myM.p1.total - myM.p1.solved} câu Phần I`);
+        if (myM.p2?.total > 0 && myM.p2.solved < myM.p2.total) miss.push(`còn ${myM.p2.total - myM.p2.solved} câu Phần II`);
+        const missTxt = miss.length ? `Em ${miss.join(' và ')} để ghi danh Bảng vàng.` : 'Hoàn thành Phần I & II để ghi danh Bảng vàng.';
+        myBannerHtml = `
+          <div class="gh-my-lb-banner is-pending">
+            <div>
+              <strong>Chưa vào Bảng vàng game này</strong>
+              <span>${escapeHtml(missTxt)}${myM.accuracyPct !== null ? ` Chính xác lần đầu hiện tại: <b>${formatNumVN(myM.accuracyPct, 1)}%</b>.` : ''}</span>
+            </div>
+            <div class="gh-my-lb-prog">${formatNumVN(myM.progressPct, 0)}%</div>
+          </div>
+        `;
+      }
+    }
+
+    const fullTableHtml =
+      lb.length > 0
+        ? `
+      <div class="gh-hof-table-card">
+        <div class="gh-hof-table-head">
+          <strong>Bảng xếp hạng chi tiết</strong>
+          ${
+            adminMode
+              ? `<button type="button" class="btn btn-secondary btn-sm" data-stats-game="${escapeAttr(activeId)}">Xem toàn bộ HS</button>`
+              : ''
+          }
+        </div>
+        <div class="table-wrap gh-stats-table-wrap">
+          <table class="gh-stats-table">
+            <thead>
+              <tr>
+                <th style="width:54px;">Hạng</th>
+                <th>Học sinh</th>
+                <th>${adminMode ? `Tiến độ (P1 · P2${hasPart3 ? ' · P3' : ''})` : 'Tiến độ'}</th>
+                <th>Chính xác lần đầu</th>
+                <th style="text-align:right;">Điểm Bảng vàng</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${lb
+                .map((row) => {
+                  const isMe = !adminMode && row.userId === currentUserId();
+                  const accTone = row.accuracyPct >= 80 ? 'is-high' : row.accuracyPct >= 55 ? 'is-mid' : 'is-low';
+                  const partBits = [];
+                  if (adminMode) {
+                    if (row.p1?.total > 0) partBits.push(`P1 ${row.p1.solved}/${row.p1.total}`);
+                    if (row.p2?.total > 0) partBits.push(`P2 ${row.p2.solved}/${row.p2.total}`);
+                    if (row.p3?.total > 0) partBits.push(`P3 ${row.p3.solved}/${row.p3.total}`);
+                  }
+                  return `
+                    <tr class="${isMe ? 'is-me-row' : ''}">
+                      <td>${renderMedalBadge(row.rank)}</td>
+                      <td>
+                        <div class="gh-st-user">
+                          ${renderAvatarMini(row.avatar, row.fullName)}
+                          <div>
+                            <div class="gh-st-name">${escapeHtml(row.fullName)}${isMe ? ' <span class="gh-me-tag">Em</span>' : ''}</div>
+                            ${row.className ? `<div class="gh-st-cls">Lớp ${escapeHtml(row.className)}</div>` : ''}
+                          </div>
+                        </div>
+                      </td>
+                      <td>
+                        <div class="gh-st-prog-line">
+                          <div class="gh-st-bar"><i style="width:${row.progressPct}%;"></i></div>
+                          <strong>${adminMode ? `${row.solvedCount}/${row.totalQuestions} (${formatNumVN(row.progressPct, 0)}%)` : `${formatNumVN(row.progressPct, 0)}%`}</strong>
+                        </div>
+                        ${adminMode && partBits.length ? `<div class="gh-st-parts">${escapeHtml(partBits.join(' · '))}</div>` : ''}
+                      </td>
+                      <td>
+                        <span class="gh-acc-pill ${accTone}">${formatNumVN(row.accuracyPct, 1)}%</span>
+                        ${adminMode ? `<div class="gh-st-parts">${formatNumVN(row.firstEarned, 2)}/${formatNumVN(row.attemptedMax, 2)}đ</div>` : ''}
+                      </td>
+                      <td style="text-align:right;">
+                        <strong class="gh-honor-val">${formatNumVN(row.honorScore, 1)}</strong><span class="gh-honor-den">/100</span>
+                        ${adminMode && hasPart3 ? `<div class="gh-st-parts">Nền ${formatNumVN(row.p12BasePts, 1)} + TLN ${formatNumVN(row.p3BonusPts, 1)}</div>` : ''}
+                      </td>
+                    </tr>
+                  `;
+                })
+                .join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `
+        : '';
+
+    return `
+      ${myBannerHtml}
+      ${fullTableHtml}
+      ${renderFormulaNoteHtml(hasPart3)}
+    `;
+  }
+
+  function renderHallOfFameSubTab(adminMode) {
+    const games = state.games || [];
+    if (games.length === 0) {
+      return `<div class="gh-empty"><h3>Chưa có game ôn tập nào</h3><p>Khi có bài tập game, Bảng vàng vinh danh theo từng chương sẽ hiển thị tại đây.</p></div>`;
+    }
+    const activeId = resolveDefaultHofGameId();
+    if (activeId !== state.hofGameId) state.hofGameId = activeId;
+    const activeGame = games.find((g) => g.id === activeId) || games[0];
+    const data = state.hofCache[activeId] || null;
+    const top3 = data ? (Array.isArray(data.top3) ? data.top3 : []) : Array.isArray(activeGame?.top3) ? activeGame.top3 : [];
+
+    return `
+      <div class="gh-hof-page" id="ghHofPage">
+        <div id="ghHofStageSlot">${renderHofStageSectionHtml(activeGame, top3)}</div>
+        <div id="ghHofDetailsSlot" class="gh-hof-details">${renderHofDetailsHtml(activeId, activeGame, data, adminMode)}</div>
+      </div>
+    `;
+  }
+
+  function updateHofViewInPlace({ updateStage = true } = {}) {
+    const adminMode = isAdmin();
+    const games = state.games || [];
+    if (!rootEl || games.length === 0) return;
+    const activeId = resolveDefaultHofGameId();
+    if (activeId !== state.hofGameId) state.hofGameId = activeId;
+    const activeGame = games.find((g) => g.id === activeId) || games[0];
+    const data = state.hofCache[activeId] || null;
+    const top3 = data ? (Array.isArray(data.top3) ? data.top3 : []) : Array.isArray(activeGame?.top3) ? activeGame.top3 : [];
+
+    const pickerSlot = rootEl.querySelector('#ghHofPickerSlot');
+    if (pickerSlot) {
+      pickerSlot.innerHTML = renderHofPickerHtml();
+      bindHofPickerEvents(pickerSlot);
+    }
+
+    const stageSlot = rootEl.querySelector('#ghHofStageSlot');
+    const detailsSlot = rootEl.querySelector('#ghHofDetailsSlot');
+    if (!stageSlot || !detailsSlot) {
+      const bodySlot = rootEl.querySelector('#ghMainBody');
+      if (bodySlot) {
+        bodySlot.innerHTML = renderHallOfFameSubTab(adminMode);
+        bindMainBodyEvents(bodySlot);
+      }
+      return;
+    }
+
+    if (updateStage) {
+      stageSlot.innerHTML = renderHofStageSectionHtml(activeGame, top3);
+    }
+    detailsSlot.innerHTML = renderHofDetailsHtml(activeId, activeGame, data, adminMode);
+    bindMainBodyEvents(detailsSlot);
+  }
+
+  let subTabsJelly = null;
+
+  function syncSubTabUiInPlace({ forceHofStage = true } = {}) {
+    if (!rootEl) return;
+    const adminMode = isAdmin();
+    const isHof = state.activeSubTab === 'hof';
+
+    // Update active state on #ghSubTabs WITHOUT recreating the DOM so attachJellyTabs slides smoothly with zero flash
+    rootEl.querySelectorAll('#ghSubTabs .gh-subtab').forEach((btn) => {
+      const tab = btn.getAttribute('data-gh-subtab');
+      const active = tab === state.activeSubTab;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    subTabsJelly?.sync(false);
+
+    const pickerSlot = rootEl.querySelector('#ghHofPickerSlot');
+    if (pickerSlot) {
+      pickerSlot.innerHTML = isHof ? renderHofPickerHtml() : '';
+      pickerSlot.classList.toggle('hidden', !isHof);
+      if (isHof) bindHofPickerEvents(pickerSlot);
+    }
+
+    const bodySlot = rootEl.querySelector('#ghMainBody');
+    if (bodySlot) {
+      if (isHof) {
+        if (forceHofStage || !bodySlot.querySelector('#ghHofPage')) {
+          bodySlot.innerHTML = renderHallOfFameSubTab(adminMode);
+          bindMainBodyEvents(bodySlot);
+        } else {
+          updateHofViewInPlace({ updateStage: false });
+        }
+      } else {
+        bodySlot.innerHTML = renderGamesListBodyHtml(adminMode);
+        bindMainBodyEvents(bodySlot);
+      }
+    }
+  }
+
   function renderAssignmentCard(game, adminMode) {
     const shell = getShellById(game.shellId);
     const label = composeDisplayLabel(game);
@@ -2190,6 +3194,7 @@ export function createGameHubController({ rootEl, uiHelpers, api, getUser, getTe
                 </div>`
               : ''
           }
+          ${renderCardHofStripHtml(game)}
         </div>
         <div class="gh-card-foot ${adminMode ? 'is-icon-bar' : 'is-stu-bar'}">
           ${
@@ -2199,6 +3204,9 @@ export function createGameHubController({ rootEl, uiHelpers, api, getUser, getTe
                  </button>
                  <button type="button" class="gh-icon-act is-edit" data-edit-game="${escapeAttr(game.id)}" title="Chỉnh sửa nội dung & câu hỏi" aria-label="Chỉnh sửa nội dung và câu hỏi">
                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+                 </button>
+                 <button type="button" class="gh-icon-act is-stats" data-stats-game="${escapeAttr(game.id)}" title="Thống kê tiến độ & độ chính xác HS" aria-label="Thống kê tiến độ và độ chính xác học sinh">
+                   <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
                  </button>
                  <button type="button" class="gh-icon-act is-vis" data-config-vis="${escapeAttr(game.id)}" title="Hiển thị theo Lớp / Khối" aria-label="Hiển thị theo Lớp hoặc Khối">
                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
@@ -2245,17 +3253,7 @@ export function createGameHubController({ rootEl, uiHelpers, api, getUser, getTe
     `;
   }
 
-  function render() {
-    if (!rootEl) return;
-    const adminMode = isAdmin();
-    if (adminMode && state.editingGame) {
-      renderGameEditor();
-      return;
-    }
-    if (state.reviewingGame) {
-      renderGameReview();
-      return;
-    }
+  function renderGamesListBodyHtml(adminMode) {
     const filtered = getFilteredGames();
 
     const filterBarHtml = `
@@ -2297,6 +3295,48 @@ export function createGameHubController({ rootEl, uiHelpers, api, getUser, getTe
       mainContent = `<div class="gh-cards-grid">${filtered.map((g) => renderAssignmentCard(g, adminMode)).join('')}</div>`;
     }
 
+    return `${filterBarHtml}${mainContent}`;
+  }
+
+  function render() {
+    if (!rootEl) return;
+    const adminMode = isAdmin();
+    if (adminMode && state.editingGame) {
+      renderGameEditor();
+      return;
+    }
+    if (state.reviewingGame) {
+      renderGameReview();
+      return;
+    }
+
+    const isHof = state.activeSubTab === 'hof';
+    const subTabsHtml = `
+      <div class="gh-subtabs-row" id="ghSubTabsRow">
+        <div class="gh-subtabs" id="ghSubTabs" role="tablist">
+          <button type="button" class="gh-subtab ${!isHof ? 'active' : ''}" data-gh-subtab="games" role="tab" aria-selected="${!isHof}">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/>
+              <rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>
+            </svg>
+            <span>Danh sách game</span>
+          </button>
+          <button type="button" class="gh-subtab ${isHof ? 'active' : ''}" data-gh-subtab="hof" role="tab" aria-selected="${isHof}">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/>
+              <path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/>
+              <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/>
+              <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>
+            </svg>
+            <span>Bảng vàng vinh danh</span>
+          </button>
+        </div>
+        <div class="gh-hof-picker-slot ${isHof ? '' : 'hidden'}" id="ghHofPickerSlot">
+          ${isHof ? renderHofPickerHtml() : ''}
+        </div>
+      </div>
+    `;
+
     rootEl.innerHTML = `
       <div class="gh-page">
         <header class="gh-header">
@@ -2319,53 +3359,111 @@ export function createGameHubController({ rootEl, uiHelpers, api, getUser, getTe
           }
         </header>
 
-        ${filterBarHtml}
-        ${mainContent}
+        ${subTabsHtml}
+        <div id="ghMainBody">
+          ${isHof ? renderHallOfFameSubTab(adminMode) : renderGamesListBodyHtml(adminMode)}
+        </div>
       </div>
     `;
 
     bindEvents();
   }
 
-  function bindEvents() {
-    rootEl.querySelectorAll('[data-play-game]').forEach((btn) => {
+  function closeHofPicker() {
+    if (!state.hofPickerOpen) return;
+    state.hofPickerOpen = false;
+    const pk = rootEl?.querySelector('#ghHofPicker');
+    if (pk) {
+      pk.classList.remove('is-open');
+      pk.querySelector('#ghHofPickerBtn')?.setAttribute('aria-expanded', 'false');
+    }
+  }
+
+  function bindHofPickerEvents(scopeEl) {
+    if (!scopeEl) return;
+    const pk = scopeEl.querySelector('#ghHofPicker');
+    const btn = scopeEl.querySelector('#ghHofPickerBtn');
+    btn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      state.hofPickerOpen = !state.hofPickerOpen;
+      pk?.classList.toggle('is-open', state.hofPickerOpen);
+      btn.setAttribute('aria-expanded', state.hofPickerOpen ? 'true' : 'false');
+    });
+
+    scopeEl.querySelectorAll('[data-hof-pick-game]').forEach((opt) => {
+      opt.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const gid = opt.getAttribute('data-hof-pick-game');
+        state.hofPickerOpen = false;
+        pk?.classList.remove('is-open');
+        btn?.setAttribute('aria-expanded', 'false');
+        if (!gid || gid === state.hofGameId) return;
+        state.hofGameId = gid;
+        // Update ONLY picker + Hall of Fame body — NEVER touch #ghSubTabs (zero flicker!)
+        updateHofViewInPlace({ updateStage: true });
+        ensureHofDataLoaded(gid, { force: true });
+      });
+    });
+  }
+
+  function bindMainBodyEvents(scopeEl) {
+    if (!scopeEl) return;
+    scopeEl.querySelectorAll('[data-play-game]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const g = state.games.find((x) => x.id === btn.getAttribute('data-play-game'));
         if (g) launchAssignment(g);
       });
     });
 
-    rootEl.querySelectorAll('[data-review-game]').forEach((btn) => {
+    scopeEl.querySelectorAll('[data-review-game]').forEach((btn) => {
       btn.addEventListener('click', () => {
         openGameReview(btn.getAttribute('data-review-game'));
       });
     });
 
-    rootEl.querySelectorAll('[data-edit-game]').forEach((btn) => {
+    scopeEl.querySelectorAll('[data-edit-game]').forEach((btn) => {
       btn.addEventListener('click', () => openGameEditor(btn.getAttribute('data-edit-game')));
     });
 
-    rootEl.querySelectorAll('[data-act="open-vis-matrix"]').forEach((btn) => {
-      btn.addEventListener('click', () => openVisibilityMatrixModal());
+    scopeEl.querySelectorAll('[data-stats-game]').forEach((btn) => {
+      btn.addEventListener('click', () => openGameStatsModal(btn.getAttribute('data-stats-game')));
     });
 
-    rootEl.querySelectorAll('[data-config-vis]').forEach((btn) => {
+    scopeEl.querySelectorAll('[data-leaderboard-game]').forEach((el) => {
+      el.addEventListener('click', () => openHallOfFameTab(el.getAttribute('data-leaderboard-game')));
+      el.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          openHallOfFameTab(el.getAttribute('data-leaderboard-game'));
+        }
+      });
+    });
+
+    scopeEl.querySelectorAll('[data-config-vis]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const g = state.games.find((x) => x.id === btn.getAttribute('data-config-vis'));
         if (g) openGameVisibilityModal(g);
       });
     });
 
-    rootEl.querySelector('#ghFilterGrade')?.addEventListener('change', (e) => {
+    scopeEl.querySelector('#ghFilterGrade')?.addEventListener('change', (e) => {
       state.filterGrade = e.target.value;
-      render();
+      const bodySlot = rootEl?.querySelector('#ghMainBody');
+      if (bodySlot) {
+        bodySlot.innerHTML = renderGamesListBodyHtml(isAdmin());
+        bindMainBodyEvents(bodySlot);
+      }
     });
 
-    rootEl.querySelector('#ghSearchInp')?.addEventListener('input', (e) => {
+    scopeEl.querySelector('#ghSearchInp')?.addEventListener('input', (e) => {
       state.searchQuery = e.target.value;
       const pos = e.target.selectionStart;
-      render();
-      const inp = rootEl.querySelector('#ghSearchInp');
+      const bodySlot = rootEl?.querySelector('#ghMainBody');
+      if (bodySlot) {
+        bodySlot.innerHTML = renderGamesListBodyHtml(isAdmin());
+        bindMainBodyEvents(bodySlot);
+      }
+      const inp = rootEl?.querySelector('#ghSearchInp');
       if (inp) {
         inp.focus();
         if (pos !== null) inp.setSelectionRange(pos, pos);
@@ -2373,41 +3471,99 @@ export function createGameHubController({ rootEl, uiHelpers, api, getUser, getTe
     });
   }
 
+  let hofOutsideBound = false;
+  function bindHofOutsideClose() {
+    if (hofOutsideBound) return;
+    hofOutsideBound = true;
+    document.addEventListener('click', (e) => {
+      if (!state.hofPickerOpen) return;
+      const pk = rootEl?.querySelector('#ghHofPicker');
+      if (pk && !pk.contains(e.target)) closeHofPicker();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && state.hofPickerOpen) closeHofPicker();
+    });
+  }
+
+  function bindEvents() {
+    bindHofOutsideClose();
+
+    const ghSubTabsEl = rootEl.querySelector('#ghSubTabs');
+    if (ghSubTabsEl) {
+      subTabsJelly = attachJellyTabs(ghSubTabsEl, { key: 'gh-subtabs', itemSelector: '.gh-subtab', activeClass: 'active' });
+    } else {
+      subTabsJelly = null;
+    }
+
+    rootEl.querySelectorAll('[data-gh-subtab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextTab = btn.getAttribute('data-gh-subtab') || 'games';
+        if (nextTab === state.activeSubTab) return;
+        if (nextTab === 'hof') {
+          openHallOfFameTab(state.hofGameId);
+        } else {
+          state.activeSubTab = 'games';
+          state.hofPickerOpen = false;
+          syncSubTabUiInPlace();
+        }
+      });
+    });
+
+    rootEl.querySelectorAll('[data-act="open-vis-matrix"]').forEach((btn) => {
+      btn.addEventListener('click', () => openVisibilityMatrixModal());
+    });
+
+    bindHofPickerEvents(rootEl.querySelector('#ghHofPickerSlot'));
+    bindMainBodyEvents(rootEl.querySelector('#ghMainBody'));
+  }
+
   let focusBound = false;
   function bindFocusRefresh() {
     if (focusBound) return;
     focusBound = true;
-    const refreshCardsNow = () => {
+    const refreshActiveViewSilently = () => {
       if (!rootEl || state.editingGame || state.reviewingGame) return;
-      render();
+      if (state.activeSubTab === 'hof') {
+        if (state.hofGameId) ensureHofDataLoaded(state.hofGameId, { force: true });
+        return;
+      }
+      if (rootEl.querySelector('#ghMainBody')) {
+        syncSubTabUiInPlace({ forceHofStage: false });
+      } else {
+        render();
+      }
     };
     // Instant cross-tab sync the moment student saves/answers in another tab
     window.addEventListener('storage', (e) => {
       if (!e.key || e.key.startsWith('edu_shell') || e.key.startsWith('edu_sg_')) {
-        refreshCardsNow();
+        refreshActiveViewSilently();
       } else if (e.key === 'edulab_study_game_vis_ping') {
         if (!state.editingGame && !state.reviewingGame) fetchGames(true);
       }
     });
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden && rootEl && rootEl.closest('.tab-panel.active') && !state.editingGame && !state.reviewingGame) {
-        render();
+        refreshActiveViewSilently();
       }
     });
     window.addEventListener('focus', () => {
       if (rootEl && rootEl.closest('.tab-panel.active') && !state.editingGame && !state.reviewingGame) {
-        render();
+        refreshActiveViewSilently();
       }
     });
     window.addEventListener('pageshow', () => {
       if (rootEl && rootEl.closest('.tab-panel.active') && !state.editingGame && !state.reviewingGame) {
-        render();
+        refreshActiveViewSilently();
       }
     });
   }
 
   return {
     init: () => {
+      const uid = currentUserId();
+      if (state.userId && uid && state.userId !== uid) {
+        state.hofCache = {};
+      }
       state.editingGame = null;
       state.reviewingGame = null;
       bindFocusRefresh();

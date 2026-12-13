@@ -177,5 +177,9 @@ export const api = {
     request(`/api/admin/study-games/${encodeURIComponent(id)}`, { method: 'PUT', body: payload }),
   updateStudyGameVisibility: (id, payload) =>
     request(`/api/admin/study-games/${encodeURIComponent(id)}/visibility`, { method: 'PUT', body: payload }),
+  getStudyGameLeaderboard: (id) =>
+    request(`/api/study-games/${encodeURIComponent(id)}/leaderboard`),
+  getAdminStudyGameStats: (id) =>
+    request(`/api/admin/study-games/${encodeURIComponent(id)}/stats`),
   deleteStudyGame: (id) => request(`/api/admin/study-games/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 };

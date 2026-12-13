@@ -427,6 +427,261 @@ def is_game_visible_to_student(game: dict, stu_grade: str | None, stu_class: str
     return False
 
 
+def _study_game_q_points(q: dict) -> float:
+    t = q.get("type")
+    default_p = 0.25 if t == "mcq" else (1.0 if t == "true_false" else 0.5)
+    try:
+        v = float(q.get("points"))
+        return v if v > 0 else default_p
+    except (TypeError, ValueError):
+        return default_p
+
+
+def compute_student_game_metrics(game: dict, rec: dict | None) -> dict:
+    """Compute per-part progress, immutable first-attempt accuracy, and monotonic Honor Score (0..100).
+
+    Qualification for Bảng Vàng (Top 3):
+      - Must finish 100% of Part I (ABCD) AND Part II (Đúng/Sai) present in the game.
+    Balanced Honor Score (0..100):
+      - Base (70 pts): 70 * (firstEarned_P12 / maxPoints_P12)
+      - TLN Conquest Bonus (30 pts): 30 * (0.30 * (solved_P3 / total_P3) + 0.70 * (firstEarned_P3 / maxPoints_P3))
+      - Monotonic in TLN: attempting harder TLN questions never reduces score; 91% of max score comes from first-attempt accuracy.
+    """
+    qs_list = game.get("questions") if isinstance(game.get("questions"), list) else []
+    p1_qs = [q for q in qs_list if isinstance(q, dict) and q.get("type") == "mcq"]
+    p2_qs = [q for q in qs_list if isinstance(q, dict) and q.get("type") == "true_false"]
+    p3_qs = [q for q in qs_list if isinstance(q, dict) and q.get("type") == "short_answer"]
+    all_qs = p1_qs + p2_qs + p3_qs
+
+    rec = rec if isinstance(rec, dict) else {}
+    valid_ids = {str(q.get("id") or "") for q in all_qs}
+    solved_now = {str(x) for x in (rec.get("solvedIds") or []) if str(x) in valid_ids}
+    unlocked_ever = {str(x) for x in (rec.get("unlockedIds") or []) if str(x) in valid_ids}
+    pm = rec.get("progressMap") if isinstance(rec.get("progressMap"), dict) else {}
+    saved_first = rec.get("firstScores") if isinstance(rec.get("firstScores"), dict) else {}
+
+    first_scores = {}
+    for qid in valid_ids:
+        if qid in saved_first and saved_first[qid] is not None:
+            try:
+                first_scores[qid] = float(saved_first[qid])
+                continue
+            except (TypeError, ValueError):
+                pass
+        entry = pm.get(qid)
+        if isinstance(entry, dict):
+            if entry.get("firstScore") is not None:
+                try:
+                    first_scores[qid] = float(entry.get("firstScore"))
+                except (TypeError, ValueError):
+                    pass
+            if entry.get("solved"):
+                solved_now.add(qid)
+
+    ever_solved = solved_now | unlocked_ever
+
+    def part_stats(part_qs: list) -> dict:
+        total = len(part_qs)
+        max_pts = sum(_study_game_q_points(q) for q in part_qs)
+        solved = 0
+        attempted = 0
+        first_earned = 0.0
+        attempted_max = 0.0
+        first_perfect = 0
+        for q in part_qs:
+            qid = str(q.get("id") or "")
+            pts = _study_game_q_points(q)
+            if qid in ever_solved:
+                solved += 1
+            if qid in first_scores:
+                attempted += 1
+                fs = max(0.0, min(pts, first_scores[qid]))
+                first_earned += fs
+                attempted_max += pts
+                if abs(fs - pts) < 1e-6:
+                    first_perfect += 1
+            elif qid in ever_solved:
+                attempted += 1
+                attempted_max += pts
+        acc = (first_earned / attempted_max * 100.0) if attempted_max > 0 else None
+        return {
+            "total": total,
+            "solved": solved,
+            "attempted": attempted,
+            "maxPoints": round(max_pts, 2),
+            "firstEarned": round(first_earned, 2),
+            "attemptedMax": round(attempted_max, 2),
+            "firstPerfect": first_perfect,
+            "accuracyPct": round(acc, 1) if acc is not None else None,
+        }
+
+    s1 = part_stats(p1_qs)
+    s2 = part_stats(p2_qs)
+    s3 = part_stats(p3_qs)
+
+    total_q = len(all_qs)
+    solved_total = s1["solved"] + s2["solved"] + s3["solved"]
+    attempted_total = s1["attempted"] + s2["attempted"] + s3["attempted"]
+    first_earned_total = round(s1["firstEarned"] + s2["firstEarned"] + s3["firstEarned"], 2)
+    attempted_max_total = round(s1["attemptedMax"] + s2["attemptedMax"] + s3["attemptedMax"], 2)
+    max_pts_total = round(s1["maxPoints"] + s2["maxPoints"] + s3["maxPoints"], 2)
+
+    accuracy_pct = round((first_earned_total / attempted_max_total) * 100.0, 1) if attempted_max_total > 0 else None
+    progress_pct = round((solved_total / total_q) * 100.0, 1) if total_q > 0 else 0.0
+
+    p12_total = s1["total"] + s2["total"]
+    p12_solved = s1["solved"] + s2["solved"]
+    p12_completed = (p12_total > 0 and p12_solved >= p12_total) or (p12_total == 0 and total_q > 0 and solved_total >= total_q)
+    qualified = bool(p12_completed and attempted_total > 0)
+
+    honor_score = None
+    p12_base_pts = 0.0
+    p3_bonus_pts = 0.0
+    if qualified:
+        p12_max = s1["maxPoints"] + s2["maxPoints"]
+        p12_earned = s1["firstEarned"] + s2["firstEarned"]
+        acc_p12 = (p12_earned / p12_max) if p12_max > 0 else 0.0
+        if s3["total"] > 0 and p12_max > 0:
+            c_p3 = s3["solved"] / s3["total"]
+            acc_p3_full = (s3["firstEarned"] / s3["maxPoints"]) if s3["maxPoints"] > 0 else 0.0
+            p12_base_pts = round(70.0 * acc_p12, 1)
+            p3_bonus_pts = round(30.0 * (0.30 * c_p3 + 0.70 * acc_p3_full), 1)
+            honor_score = round(min(100.0, p12_base_pts + p3_bonus_pts), 1)
+        elif p12_max > 0:
+            p12_base_pts = round(100.0 * acc_p12, 1)
+            honor_score = p12_base_pts
+        elif s3["total"] > 0:
+            c_p3 = s3["solved"] / s3["total"]
+            acc_p3_full = (s3["firstEarned"] / s3["maxPoints"]) if s3["maxPoints"] > 0 else 0.0
+            p3_bonus_pts = round(100.0 * (0.30 * c_p3 + 0.70 * acc_p3_full), 1)
+            honor_score = p3_bonus_pts
+        else:
+            honor_score = 0.0
+
+    return {
+        "totalQuestions": total_q,
+        "solvedCount": solved_total,
+        "attemptedCount": attempted_total,
+        "progressPct": progress_pct,
+        "firstEarned": first_earned_total,
+        "attemptedMax": attempted_max_total,
+        "maxPoints": max_pts_total,
+        "accuracyPct": accuracy_pct,
+        "p1": s1,
+        "p2": s2,
+        "p3": s3,
+        "p12Completed": p12_completed,
+        "qualified": qualified,
+        "honorScore": honor_score,
+        "p12BasePts": p12_base_pts,
+        "p3BonusPts": p3_bonus_pts,
+        "completed": bool(total_q > 0 and solved_total >= total_q),
+        "elapsedSec": int(rec.get("elapsedSec") or 0),
+        "updatedAt": str(rec.get("updatedAt") or ""),
+    }
+
+
+def build_study_game_analytics(db: dict, game: dict) -> dict:
+    """Build student-only progress stats & Top 3 Bảng Vàng for a study game."""
+    game_id = str(game.get("id") or "")
+    prog_store = db.get("study_game_progress") if isinstance(db.get("study_game_progress"), dict) else {}
+    users_list = db.get("users") if isinstance(db.get("users"), list) else []
+
+    students_out = []
+    classes_set = set()
+    for u in users_list:
+        if not isinstance(u, dict) or u.get("role") != "student":
+            continue
+        uid = str(u.get("id") or "")
+        stu_grade = extract_student_grade(u)
+        stu_class = str(u.get("className") or "").strip()
+        rec = prog_store.get(f"{uid}::{game_id}") if isinstance(prog_store.get(f"{uid}::{game_id}"), dict) else None
+        in_audience = is_game_visible_to_student(game, stu_grade, stu_class)
+        if not in_audience and rec is None:
+            continue
+        m = compute_student_game_metrics(game, rec)
+        has_started = bool(m["attemptedCount"] > 0 or m["solvedCount"] > 0)
+        if stu_class:
+            classes_set.add(stu_class)
+        students_out.append({
+            "userId": uid,
+            "fullName": str(u.get("fullName") or u.get("username") or "Học sinh"),
+            "username": str(u.get("username") or ""),
+            "className": stu_class,
+            "avatar": str(u.get("avatarUrl") or u.get("avatar") or "").strip(),
+            "inAudience": in_audience,
+            "started": has_started,
+            "rank": None,
+            **m,
+        })
+
+    # Rank qualified students (completed P1 + P2)
+    qualified_rows = [s for s in students_out if s["qualified"]]
+    qualified_rows.sort(
+        key=lambda s: (
+            -(s["honorScore"] if s["honorScore"] is not None else -1.0),
+            -(s["accuracyPct"] if s["accuracyPct"] is not None else -1.0),
+            -s["solvedCount"],
+            s["elapsedSec"] if s["elapsedSec"] > 0 else 999999,
+            s["fullName"].lower(),
+        )
+    )
+    leaderboard = []
+    for idx, s in enumerate(qualified_rows, start=1):
+        s["rank"] = idx
+        leaderboard.append({
+            "rank": idx,
+            "userId": s["userId"],
+            "fullName": s["fullName"],
+            "className": s["className"],
+            "avatar": s["avatar"],
+            "honorScore": s["honorScore"],
+            "p12BasePts": s["p12BasePts"],
+            "p3BonusPts": s["p3BonusPts"],
+            "accuracyPct": s["accuracyPct"],
+            "progressPct": s["progressPct"],
+            "solvedCount": s["solvedCount"],
+            "totalQuestions": s["totalQuestions"],
+            "firstEarned": s["firstEarned"],
+            "attemptedMax": s["attemptedMax"],
+            "p1": s["p1"],
+            "p2": s["p2"],
+            "p3": s["p3"],
+            "elapsedSec": s["elapsedSec"],
+        })
+
+    # Sort full student list: Ranked first, then active by progress/accuracy, then not started alphabetically
+    students_out.sort(
+        key=lambda s: (
+            0 if s["qualified"] else (1 if s["started"] else 2),
+            s["rank"] if s["rank"] is not None else 999999,
+            -s["progressPct"],
+            -(s["accuracyPct"] if s["accuracyPct"] is not None else -1.0),
+            s["fullName"].lower(),
+        )
+    )
+
+    started_rows = [s for s in students_out if s["started"]]
+    acc_vals = [s["accuracyPct"] for s in started_rows if s["accuracyPct"] is not None]
+    avg_acc = round(sum(acc_vals) / len(acc_vals), 1) if acc_vals else None
+    avg_prog = round(sum(s["progressPct"] for s in started_rows) / len(started_rows), 1) if started_rows else 0.0
+    summary = {
+        "audienceCount": len(students_out),
+        "participantCount": len(started_rows),
+        "qualifiedCount": len(qualified_rows),
+        "completedCount": sum(1 for s in students_out if s["completed"]),
+        "avgAccuracyPct": avg_acc,
+        "avgProgressPct": avg_prog,
+    }
+    return {
+        "summary": summary,
+        "top3": leaderboard[:3],
+        "leaderboard": leaderboard,
+        "classes": sorted(classes_set),
+        "students": students_out,
+    }
+
+
 def build_default_gradebook() -> dict:
     """School Gradebook (Sổ điểm — Admin only, synced with school classes from Sổ báo giảng)."""
     return {
@@ -2387,6 +2642,10 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                     summary["visible"] = bool(vis["grades"] or vis["classes"])
                     summary["counts"] = {"mcq": c_mcq, "true_false": c_tf, "short_answer": c_sa, "total": total_q}
                     summary["maxPoints"] = max_pts
+                    analytics_g = build_study_game_analytics(db, g)
+                    my_metrics = compute_student_game_metrics(g, rec)
+                    summary["top3"] = analytics_g["top3"]
+                    summary["statsSummary"] = analytics_g["summary"]
                     summary["studentProgress"] = {
                         "solvedIds": solved_ids,
                         "solvedCount": solved_cnt,
@@ -2394,6 +2653,10 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                         "unlockedCount": unlocked_cnt,
                         "totalCount": total_q,
                         "completed": bool(total_q > 0 and solved_cnt >= total_q),
+                        "accuracyPct": my_metrics["accuracyPct"],
+                        "honorScore": my_metrics["honorScore"],
+                        "qualified": my_metrics["qualified"],
+                        "p12Completed": my_metrics["p12Completed"],
                     }
                     out.append(summary)
                 classes = collect_known_classes(db)
@@ -2403,6 +2666,49 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                     "studentGrade": stu_grade,
                     "studentClass": stu_class,
                     "classes": classes,
+                })
+
+            if path.startswith("/api/study-games/") and path.endswith("/leaderboard"):
+                if not user:
+                    return self.send_json(401, {"error": "Vui lòng đăng nhập."})
+                sub = path.split("/api/study-games/", 1)[1]
+                game_id = unquote(sub[:-len("/leaderboard")].strip("/"))
+                raw_games = db.get("study_games") if isinstance(db.get("study_games"), list) else []
+                game = next((g for g in raw_games if isinstance(g, dict) and g.get("id") == game_id), None)
+                if not game:
+                    return self.send_json(404, {"error": "Không tìm thấy bài tập game."})
+                is_admin_user = user.get("role") == "admin"
+                if not is_admin_user:
+                    stu_grade = extract_student_grade(user)
+                    stu_class = str(user.get("className") or "").strip()
+                    if not is_game_visible_to_student(game, stu_grade, stu_class):
+                        return self.send_json(403, {"error": "Bài tập game này hiện chưa mở cho lớp học của bạn."})
+                analytics_g = build_study_game_analytics(db, game)
+                uid = str(user.get("id") or "")
+                prog_store = db.get("study_game_progress") if isinstance(db.get("study_game_progress"), dict) else {}
+                my_rec = prog_store.get(f"{uid}::{game_id}") if isinstance(prog_store.get(f"{uid}::{game_id}"), dict) else None
+                my_metrics = compute_student_game_metrics(game, my_rec)
+                my_rank_entry = next((r for r in analytics_g["leaderboard"] if r["userId"] == uid), None)
+                qs_list = game.get("questions") if isinstance(game.get("questions"), list) else []
+                return self.send_json(200, {
+                    "game": {
+                        "id": game_id,
+                        "title": game.get("title") or "",
+                        "grade": game.get("grade") or "",
+                        "chapter": game.get("chapter") or "",
+                        "shellId": game.get("shellId") or "temple",
+                        "counts": {
+                            "mcq": sum(1 for q in qs_list if q.get("type") == "mcq"),
+                            "true_false": sum(1 for q in qs_list if q.get("type") == "true_false"),
+                            "short_answer": sum(1 for q in qs_list if q.get("type") == "short_answer"),
+                            "total": len(qs_list),
+                        },
+                    },
+                    "top3": analytics_g["top3"],
+                    "leaderboard": analytics_g["leaderboard"],
+                    "summary": analytics_g["summary"],
+                    "myRank": my_rank_entry["rank"] if my_rank_entry else None,
+                    "myMetrics": my_metrics,
                 })
 
             if path.startswith("/api/study-games/"):
@@ -2568,6 +2874,34 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 if user["role"] != "admin":
                     return self.send_json(403, {"error": "Chỉ tài khoản Giáo viên (Admin) mới có quyền truy cập Sổ báo giảng."})
                 return self.send_json(200, {"teachingLog": ensure_teaching_log(db)})
+
+            if path.startswith("/api/admin/study-games/") and path.endswith("/stats"):
+                if user["role"] != "admin":
+                    return self.send_json(403, {"error": "Chỉ tài khoản Giáo viên (Admin) mới có quyền truy cập."})
+                sub = path.split("/api/admin/study-games/", 1)[1]
+                game_id = unquote(sub[:-len("/stats")].strip("/"))
+                raw_games = db.get("study_games") if isinstance(db.get("study_games"), list) else []
+                game = next((g for g in raw_games if isinstance(g, dict) and g.get("id") == game_id), None)
+                if not game:
+                    return self.send_json(404, {"error": "Không tìm thấy bài tập game."})
+                analytics_g = build_study_game_analytics(db, game)
+                qs_list = game.get("questions") if isinstance(game.get("questions"), list) else []
+                return self.send_json(200, {
+                    "game": {
+                        "id": game_id,
+                        "title": game.get("title") or "",
+                        "grade": game.get("grade") or "",
+                        "chapter": game.get("chapter") or "",
+                        "shellId": game.get("shellId") or "temple",
+                        "counts": {
+                            "mcq": sum(1 for q in qs_list if q.get("type") == "mcq"),
+                            "true_false": sum(1 for q in qs_list if q.get("type") == "true_false"),
+                            "short_answer": sum(1 for q in qs_list if q.get("type") == "short_answer"),
+                            "total": len(qs_list),
+                        },
+                    },
+                    **analytics_g,
+                })
 
             if path == "/api/admin/omr/exams":
                 if user["role"] != "admin":
@@ -3046,6 +3380,32 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 cur_idx = 0 if is_reset else max(0, int(body.get("currentIndex") or 0))
                 cur_sec = 0 if is_reset else max(0, int(body.get("elapsedSec") or 0))
 
+                # Permanently lock first-ever attempt score per question (never cleared or overwritten on reset!)
+                merged_first_scores = {}
+                prev_first = prev.get("firstScores") if isinstance(prev.get("firstScores"), dict) else {}
+                for k_id, v_sc in prev_first.items():
+                    if str(k_id) in valid_ids and v_sc is not None:
+                        try:
+                            merged_first_scores[str(k_id)] = float(v_sc)
+                        except (TypeError, ValueError):
+                            pass
+                prev_pm = prev.get("progressMap") if isinstance(prev.get("progressMap"), dict) else {}
+                for k_id, entry in prev_pm.items():
+                    sk = str(k_id)
+                    if sk in valid_ids and sk not in merged_first_scores and isinstance(entry, dict) and entry.get("firstScore") is not None:
+                        try:
+                            merged_first_scores[sk] = float(entry.get("firstScore"))
+                        except (TypeError, ValueError):
+                            pass
+                if not is_reset and isinstance(new_map, dict):
+                    for k_id, entry in new_map.items():
+                        sk = str(k_id)
+                        if sk in valid_ids and sk not in merged_first_scores and isinstance(entry, dict) and entry.get("firstScore") is not None:
+                            try:
+                                merged_first_scores[sk] = float(entry.get("firstScore"))
+                            except (TypeError, ValueError):
+                                pass
+
                 rec = {
                     "userId": uid,
                     "gameId": game_id,
@@ -3057,6 +3417,7 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                     "currentIndex": cur_idx,
                     "elapsedSec": cur_sec,
                     "progressMap": new_map,
+                    "firstScores": merged_first_scores,
                     "updatedAt": now_iso(),
                 }
                 prog_store[pkey] = rec
@@ -3378,6 +3739,34 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                     return self.send_json(400, {"error": f"Lỗi biên dịch hình TikZ: {exc}"})
 
             # Parse Exam from LaTeX (ex_test), Word (.docx), or PDF text
+            if path.startswith("/api/admin/study-games/") and path.endswith("/stats"):
+                if user["role"] != "admin":
+                    return self.send_json(403, {"error": "Chỉ tài khoản Giáo viên (Admin) mới có quyền truy cập."})
+                sub = path.split("/api/admin/study-games/", 1)[1]
+                game_id = unquote(sub[:-len("/stats")].strip("/"))
+                raw_games = db.get("study_games") if isinstance(db.get("study_games"), list) else []
+                game = next((g for g in raw_games if isinstance(g, dict) and g.get("id") == game_id), None)
+                if not game:
+                    return self.send_json(404, {"error": "Không tìm thấy bài tập game."})
+                analytics_g = build_study_game_analytics(db, game)
+                qs_list = game.get("questions") if isinstance(game.get("questions"), list) else []
+                return self.send_json(200, {
+                    "game": {
+                        "id": game_id,
+                        "title": game.get("title") or "",
+                        "grade": game.get("grade") or "",
+                        "chapter": game.get("chapter") or "",
+                        "shellId": game.get("shellId") or "temple",
+                        "counts": {
+                            "mcq": sum(1 for q in qs_list if q.get("type") == "mcq"),
+                            "true_false": sum(1 for q in qs_list if q.get("type") == "true_false"),
+                            "short_answer": sum(1 for q in qs_list if q.get("type") == "short_answer"),
+                            "total": len(qs_list),
+                        },
+                    },
+                    **analytics_g,
+                })
+
             if path == "/api/admin/omr/exams":
                 title = str(body.get("title") or "").strip()[:120]
                 if not title:
@@ -4082,6 +4471,34 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 db["tutoring"] = clean_tutoring
                 save_db(db, keys=["tutoring"])
                 return self.send_json(200, {"tutoring": clean_tutoring})
+
+            if path.startswith("/api/admin/study-games/") and path.endswith("/stats"):
+                if user["role"] != "admin":
+                    return self.send_json(403, {"error": "Chỉ tài khoản Giáo viên (Admin) mới có quyền truy cập."})
+                sub = path.split("/api/admin/study-games/", 1)[1]
+                game_id = unquote(sub[:-len("/stats")].strip("/"))
+                raw_games = db.get("study_games") if isinstance(db.get("study_games"), list) else []
+                game = next((g for g in raw_games if isinstance(g, dict) and g.get("id") == game_id), None)
+                if not game:
+                    return self.send_json(404, {"error": "Không tìm thấy bài tập game."})
+                analytics_g = build_study_game_analytics(db, game)
+                qs_list = game.get("questions") if isinstance(game.get("questions"), list) else []
+                return self.send_json(200, {
+                    "game": {
+                        "id": game_id,
+                        "title": game.get("title") or "",
+                        "grade": game.get("grade") or "",
+                        "chapter": game.get("chapter") or "",
+                        "shellId": game.get("shellId") or "temple",
+                        "counts": {
+                            "mcq": sum(1 for q in qs_list if q.get("type") == "mcq"),
+                            "true_false": sum(1 for q in qs_list if q.get("type") == "true_false"),
+                            "short_answer": sum(1 for q in qs_list if q.get("type") == "short_answer"),
+                            "total": len(qs_list),
+                        },
+                    },
+                    **analytics_g,
+                })
 
             if path == "/api/admin/omr/exams":
                 if user["role"] != "admin":
