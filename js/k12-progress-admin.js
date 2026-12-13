@@ -48,6 +48,13 @@ function formatMonthLabel(monthKey) {
   return `Tháng ${Number(mStr)} / ${yStr}`;
 }
 
+function formatK12MultilineHtml(text) {
+  return String(text || '')
+    .split(/\s*\\\\\s*|\r?\n/)
+    .map((part) => escapeHtml(part.trim()))
+    .join('<br>');
+}
+
 function resolveColorId(rawColor, defaultColor) {
   const c = String(rawColor || '').trim().toLowerCase();
   if (c && c !== 'default' && COLOR_MAP[c]) return c;
@@ -176,9 +183,9 @@ export function renderK12ProgressAdminSection({ k12Progress, state }) {
             ${
               hasBody
                 ? `<div class="k12-single-body">
-                    ${showTime ? `<div class="k12-time-txt">${escapeHtml(s.time)}</div>` : ''}
-                    ${s.title ? `<div class="k12-title-txt">${escapeHtml(s.title)}</div>` : ''}
-                    ${s.note ? `<div class="k12-note-txt">${escapeHtml(s.note)}</div>` : ''}
+                    ${showTime ? `<div class="k12-time-txt">${formatK12MultilineHtml(s.time)}</div>` : ''}
+                    ${s.title ? `<div class="k12-title-txt">${formatK12MultilineHtml(s.title)}</div>` : ''}
+                    ${s.note ? `<div class="k12-note-txt">${formatK12MultilineHtml(s.note)}</div>` : ''}
                   </div>`
                 : `<div class="k12-single-body is-blank"></div>`
             }
@@ -194,9 +201,9 @@ export function renderK12ProgressAdminSection({ k12Progress, state }) {
             const showTime = Boolean(s.time) && !(fixedRule && fixedRule.time === s.time);
             return `
               <div class="k12-sub-card k12-c-${colId}" data-k12-edit-sess="${escapeAttr(s.id)}">
-                ${showTime ? `<div class="k12-time-txt">${escapeHtml(s.time)}</div>` : ''}
-                ${s.title ? `<div class="k12-title-txt">${escapeHtml(s.title)}</div>` : ''}
-                ${s.note ? `<div class="k12-note-txt">${escapeHtml(s.note)}</div>` : ''}
+                ${showTime ? `<div class="k12-time-txt">${formatK12MultilineHtml(s.time)}</div>` : ''}
+                ${s.title ? `<div class="k12-title-txt">${formatK12MultilineHtml(s.title)}</div>` : ''}
+                ${s.note ? `<div class="k12-note-txt">${formatK12MultilineHtml(s.note)}</div>` : ''}
               </div>
             `;
           })
