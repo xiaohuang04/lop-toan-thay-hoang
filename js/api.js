@@ -93,6 +93,22 @@ export const api = {
   // Admin Grade 12 Teaching Progress & KPI (Quản lý tiến độ dạy Khối 12)
   saveK12Progress: (payload) => request('/api/admin/k12-progress', { method: 'PUT', body: payload }),
 
+  // Admin Pure-LaTeX Question Bank (Ngân hàng đề LaTeX)
+  getLatexBank: () => request('/api/admin/latex-bank'),
+  parseLatexBankPreview: (payload) => request('/api/admin/latex-bank/parse-preview', { method: 'POST', body: payload }),
+  classifyLatexBankQuestions: (payload) => request('/api/admin/latex-bank/classify-ai', { method: 'POST', body: payload }),
+  createLatexBankQuestions: (payload) => request('/api/admin/latex-bank/questions', { method: 'POST', body: payload }),
+  updateLatexBankQuestion: (id, payload) =>
+    request(`/api/admin/latex-bank/questions/${encodeURIComponent(id)}`, { method: 'PUT', body: payload }),
+  deleteLatexBankQuestion: (id) =>
+    request(`/api/admin/latex-bank/questions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  bulkLatexBankAction: (payload) =>
+    request('/api/admin/latex-bank/questions/bulk-action', { method: 'POST', body: payload }),
+  saveLatexBankCustomNodes: (payload) =>
+    request('/api/admin/latex-bank/custom-nodes', { method: 'PUT', body: payload }),
+  exportLatexBankTex: (payload) => request('/api/admin/latex-bank/export-tex', { method: 'POST', body: payload }),
+  pushLatexBankToExams: (payload) => request('/api/admin/latex-bank/push-to-exams', { method: 'POST', body: payload }),
+
   // Admin OMR Grader (Chấm phiếu trắc nghiệm TN Maker)
   getOmrExams: () => request('/api/admin/omr/exams'),
   saveOmrPresets: (presets) => request('/api/admin/omr/presets', { method: 'PUT', body: { presets } }),

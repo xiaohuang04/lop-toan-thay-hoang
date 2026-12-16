@@ -1,6 +1,7 @@
-import { api, setToken } from './api.js?v=20261213f';
+import { api, setToken } from './api.js?v=20261216k';
 import { createExamRunner } from './exam-runner.js?v=20261204i';
-import { createTeacherController } from './teacher-ui.js?v=20261213l';
+import { createTeacherController } from './teacher-ui.js?v=20261216k';
+import { createLatexBankController } from './latex-bank.js?v=20261216n';
 import { createStudentController } from './student-ui.js?v=20261205a';
 import {
   registerPwaServiceWorker,
@@ -10,10 +11,10 @@ import { createHtmlLabController } from './html-lab.js?v=20261127u';
 import { createGameHubController } from './game-hub.js?v=20261213e';
 import { createTeachingLogController } from './teaching-log.js?v=20261125h';
 import { createGradebookController } from './gradebook.js?v=20261127u';
-import { createLectureSlidesController } from './lecture-slides.js?v=20261210f';
+import { createLectureSlidesController } from './lecture-slides.js?v=20261216k';
 import { createOmrGraderController } from './omr-grader.js?v=20261212g';
-import { createMathReviewController } from './math-review.js?v=20261206ac';
-import { escapeHtml, escapeAttr, formatDateOnlyVN, parseVnDateOnlyToIso } from './exam-engine.js?v=20261127p';
+import { createMathReviewController } from './math-review.js?v=20261215c';
+import { escapeHtml, escapeAttr, formatDateOnlyVN, parseVnDateOnlyToIso } from './exam-engine.js?v=20261215c';
 import { mountAnimatedDropzone } from './ux-dropzone.js?v=20261124z2';
 import { mountAvatarCropper } from './avatar-cropper.js?v=20261124z2';
 import {
@@ -102,13 +103,15 @@ function unlockBackgroundScroll() {
 }
 
 let modalCloseTimer = null;
+let modalBeforeClose = null;
 
-function openModal({ title, bodyHtml, footerHtml = '', wide = false, xl = false, dismissible = true, onMount }) {
+function openModal({ title, bodyHtml, footerHtml = '', wide = false, xl = false, dismissible = true, onBeforeClose = null, onMount }) {
   if (modalCloseTimer) {
     clearTimeout(modalCloseTimer);
     modalCloseTimer = null;
   }
   modalDismissible = dismissible;
+  modalBeforeClose = typeof onBeforeClose === 'function' ? onBeforeClose : null;
   modalTitle.textContent = title;
   modalBody.innerHTML = bodyHtml;
   modalFooter.innerHTML = footerHtml;
@@ -130,6 +133,7 @@ function openModal({ title, bodyHtml, footerHtml = '', wide = false, xl = false,
 function closeModal() {
   if (modalBackdrop.classList.contains('hidden')) return;
   modalDismissible = true;
+  modalBeforeClose = null;
   if (modalCloseTimer) {
     clearTimeout(modalCloseTimer);
     modalCloseTimer = null;
@@ -168,13 +172,20 @@ modalBackdrop.addEventListener(
   { passive: false }
 );
 
-modalCloseBtn.addEventListener('click', () => {
-  if (modalDismissible) closeModal();
-});
+function requestCloseModal() {
+  if (!modalDismissible) return;
+  if (typeof modalBeforeClose === 'function') {
+    const allow = modalBeforeClose();
+    if (allow === false) return;
+  }
+  closeModal();
+}
+
+modalCloseBtn.addEventListener('click', requestCloseModal);
 // Backdrop click intentionally disabled: modals only close via explicit buttons (✕ / Hủy / Đóng) or Escape key
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !modalBackdrop.classList.contains('hidden') && modalDismissible) {
-    closeModal();
+    requestCloseModal();
   }
 });
 
@@ -184,7 +195,7 @@ function fitInlineMath(container) {
     if (node.closest('.katex-display')) return;
     node.classList.remove('is-katex-wrap');
     const box =
-      node.closest('.ls-q-stem, .ls-opt-val, .ls-tf-val, .q-stem, .opt-text, .tf-text, .solution-box') || node.parentElement;
+      node.closest('.ls-q-stem, .ls-opt-val, .ls-tf-val, .q-stem, .opt-text, .tf-text, .solution-box, .qb-opt-txt, .qb-tf-txt, .qb-sol-box') || node.parentElement;
     if (!box) return;
     const maxW = box.clientWidth;
     if (maxW > 48 && node.getBoundingClientRect().width > maxW - 4) {
@@ -213,6 +224,21 @@ function renderMath(container, onDone) {
           { left: '\\begin{gather*}', right: '\\end{gather*}', display: true },
           { left: '\\begin{CD}', right: '\\end{CD}', display: true },
         ],
+        macros: {
+          '\\heva': '\\left\\{\\begin{aligned}#1\\end{aligned}\\right.',
+          '\\hoac': '\\left[\\begin{aligned}#1\\end{aligned}\\right.',
+          '\\tg': '\\operatorname{tg}',
+          '\\cotg': '\\operatorname{cotg}',
+          '\\arctg': '\\operatorname{arctg}',
+          '\\arccotg': '\\operatorname{arccotg}',
+          '\\R': '\\mathbb{R}',
+          '\\N': '\\mathbb{N}',
+          '\\Z': '\\mathbb{Z}',
+          '\\Q': '\\mathbb{Q}',
+          '\\C': '\\mathbb{C}',
+        },
+        ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'option'],
+        strict: false,
         throwOnError: false,
       });
       requestAnimationFrame(() => {
@@ -264,6 +290,22 @@ const teacherCtrl = createTeacherController({
   onExamsLoaded: (exams) => {
     lectureSlidesCtrl.setExams(exams);
   },
+  onOpenLatexBank: () => {
+    switchTab('latex-bank');
+  },
+});
+
+const latexBankCtrl = createLatexBankController({
+  rootEl: document.getElementById('latexBankRoot'),
+  api,
+  uiHelpers,
+  onExamPushed: async (exam, { present } = {}) => {
+    await teacherCtrl.init?.();
+    if (present && exam) {
+      lectureSlidesCtrl.presentExam(exam);
+      switchTab('slides');
+    }
+  },
 });
 
 const studentCtrl = createStudentController({
@@ -278,6 +320,9 @@ const studentCtrl = createStudentController({
 
 function parseRouteFromLocation() {
   const raw = (window.location.pathname || '/').replace(/\/+$/, '') || '/';
+  if (raw === '/ngan-hang-de' || raw.startsWith('/ngan-hang-de/')) {
+    return { tab: 'latex-bank', grade: null, manage: false };
+  }
   if (raw === '/cham-phieu' || raw.startsWith('/cham-phieu/')) {
     return { tab: 'omr' };
   }
@@ -426,6 +471,7 @@ const tabBtnExam = document.getElementById('tabBtnExam');
 const tabBtnLab = document.getElementById('tabBtnLab');
 const tabBtnGameHub = document.getElementById('tabBtnGameHub');
 const tabBtnReview = document.getElementById('tabBtnReview');
+const tabBtnLatexBank = document.getElementById('tabBtnLatexBank');
 const tabBtnSlides = document.getElementById('tabBtnSlides');
 const tabBtnTeachingLog = document.getElementById('tabBtnTeachingLog');
 const tabBtnGradebook = document.getElementById('tabBtnGradebook');
@@ -447,7 +493,7 @@ const btnCloseMobileNav = document.getElementById('btnCloseMobileNav');
 (() => {
   const EDGE_PX = 28;
   const HORIZ_SCROLL_ALLOW =
-    '.table-wrap, .omr-table-scroll, .gb-table-wrap, .tl-table-wrap, .katex-display, input[type="range"], canvas, .omr-cam-stage';
+    '.table-wrap, .omr-table-scroll, .gb-table-wrap, .tl-table-wrap, .qb-raw-pre, .qb-stage-table-wrap, .qb-pill-group, .katex-display, input[type="range"], canvas, .omr-cam-stage';
   const INTERACTIVE_SEL = 'button, a, input, select, textarea, label, [role="button"], [role="tab"]';
 
   let touchStartX = 0;
@@ -627,6 +673,7 @@ const panels = {
   lab: document.getElementById('panel-lab'),
   'game-hub': document.getElementById('panel-game-hub'),
   review: document.getElementById('panel-review'),
+  'latex-bank': document.getElementById('panel-latex-bank'),
   slides: document.getElementById('panel-slides'),
   'teaching-log': document.getElementById('panel-teaching-log'),
   gradebook: document.getElementById('panel-gradebook'),
@@ -660,7 +707,9 @@ function updateLabTabLock() {
 }
 
 function updateDocumentTitle(tabName) {
-  if (tabName === 'slides') {
+  if (tabName === 'latex-bank') {
+    document.title = 'Ngân hàng đề — Lớp toán thầy Hoàng';
+  } else if (tabName === 'slides') {
     document.title = 'Trình chiếu bài giảng — Lớp toán thầy Hoàng';
   } else if (tabName === 'live-game') {
     document.title = 'Game tương tác — Lớp toán thầy Hoàng';
@@ -688,8 +737,16 @@ function switchTab(tabName, { updateUrl = true, replaceUrl = false, routeOpts = 
   if (!currentUser) {
     tabName = 'review';
   }
-  // Guard Admin-only Trình chiếu, Sổ báo giảng, Sổ điểm, Chấm phiếu & Game tương tác tabs
-  if ((tabName === 'slides' || tabName === 'teaching-log' || tabName === 'gradebook' || tabName === 'omr' || tabName === 'live-game') && currentUser?.role !== 'admin') {
+  // Guard Admin-only Ngân hàng đề, Trình chiếu, Sổ báo giảng, Sổ điểm, Chấm phiếu & Game tương tác tabs
+  if (
+    (tabName === 'latex-bank' ||
+      tabName === 'slides' ||
+      tabName === 'teaching-log' ||
+      tabName === 'gradebook' ||
+      tabName === 'omr' ||
+      tabName === 'live-game') &&
+    currentUser?.role !== 'admin'
+  ) {
     tabName = 'exam';
   }
   // Guard Mô hình tương tác when visibility is set to Admin-only
@@ -718,7 +775,12 @@ function switchTab(tabName, { updateUrl = true, replaceUrl = false, routeOpts = 
   setHeaderStatus('');
   updateDocumentTitle(tabName);
 
-  if (tabName === 'slides') {
+  if (tabName === 'latex-bank') {
+    if (updateUrl) {
+      syncBrowserUrl('/ngan-hang-de', { replace: replaceUrl });
+    }
+    latexBankCtrl.init();
+  } else if (tabName === 'slides') {
     if (updateUrl) {
       syncBrowserUrl('/trinh-chieu', { replace: replaceUrl });
     }
@@ -1000,6 +1062,9 @@ function updateUserHeader() {
   if (tabBtnLab) {
     tabBtnLab.classList.toggle('hidden', !isAdmin && modelsVisibilityMode === 'admin_only');
   }
+  if (tabBtnLatexBank) {
+    tabBtnLatexBank.classList.toggle('hidden', !isAdmin);
+  }
   if (tabBtnSlides) {
     tabBtnSlides.classList.toggle('hidden', !isAdmin);
   }
@@ -1278,7 +1343,7 @@ async function openAiSettingsModal({ onSaved } = {}) {
   if (!currentUser || currentUser.role !== 'admin') return;
 
   openModal({
-    title: 'Cài đặt Gemini AI (Chuyển PDF → LaTeX)',
+    title: 'Cài đặt Gemini AI',
     bodyHtml: `<div style="padding:24px; text-align:center; color:var(--text-muted);">Đang tải cấu hình AI...</div>`,
     footerHtml: `
       <button type="button" class="btn btn-secondary" id="mCloseAi">Đóng</button>
@@ -1303,9 +1368,10 @@ async function openAiSettingsModal({ onSaved } = {}) {
       const models = Array.isArray(cfg.availableModels) && cfg.availableModels.length
         ? cfg.availableModels
         : [
-            { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash (Khuyên dùng · Free Tier)' },
-            { id: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash (Nhanh & cân bằng · Free Tier)' },
-            { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite (Siêu tốc · Free Tier)' },
+            { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen (Mới nhất · Thông minh)' },
+            { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash (Chính xác cao)' },
+            { id: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash (Cân bằng)' },
+            { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite (Siêu nhanh)' },
           ];
       const curModel = cfg.model || 'gemini-3.8-flash';
       const srcLabel =
@@ -1345,7 +1411,7 @@ async function openAiSettingsModal({ onSaved } = {}) {
               }
             </div>
             <small style="display:block; margin-top:5px; color:var(--text-muted); font-size:0.76rem; line-height:1.45;">
-              Dùng chung cho tính năng đọc file <strong>PDF → LaTeX + tự cắt hình vẽ</strong> ở cả <strong>Trình chiếu</strong> và <strong>Ngân hàng đề thi</strong>. Khóa được lưu an toàn trên máy chủ (Supabase Cloud), không lộ ra phía học sinh.
+              Dùng chung cho các tính năng AI trên toàn hệ thống (đọc file <strong>PDF → LaTeX</strong>, tự động phân loại <strong>Khối · Chương · Nội dung</strong> trong Ngân hàng đề...). Khóa được lưu an toàn trên máy chủ, không lộ ra phía học sinh.
             </small>
           </div>
 
@@ -1899,6 +1965,8 @@ function showAuthScreen() {
   if (omrRoot) omrRoot.innerHTML = '';
   const lgRootEl = document.getElementById('liveGameRoot');
   if (lgRootEl) lgRootEl.innerHTML = '';
+  const lbRootEl = document.getElementById('latexBankRoot');
+  if (lbRootEl) lbRootEl.innerHTML = '';
   currentUser = null;
   activeRoleCtrl = null;
   appShell.classList.add('hidden');
@@ -1921,6 +1989,7 @@ function enterGuestReviewMode(routeOpts = null, { updateUrl = true } = {}) {
   tabBtnExam?.classList.add('hidden');
   tabBtnLab?.classList.add('hidden');
   tabBtnGameHub?.classList.add('hidden');
+  tabBtnLatexBank?.classList.add('hidden');
   tabBtnSlides?.classList.add('hidden');
   tabBtnTeachingLog?.classList.add('hidden');
   tabBtnGradebook?.classList.add('hidden');
@@ -1959,7 +2028,13 @@ async function enterApp(user) {
   notifBell.setUser(user);
 
   const initialRoute = parseRouteFromLocation();
-  if (initialRoute.tab === 'live-game' && user.role === 'admin') {
+  if (initialRoute.tab === 'latex-bank' && user.role === 'admin') {
+    switchTab('latex-bank', { updateUrl: true, replaceUrl: true, routeOpts: initialRoute });
+    activeRoleCtrl.init();
+  } else if (initialRoute.tab === 'omr' && user.role === 'admin') {
+    switchTab('omr', { updateUrl: true, replaceUrl: true, routeOpts: initialRoute });
+    activeRoleCtrl.init();
+  } else if (initialRoute.tab === 'live-game' && user.role === 'admin') {
     switchTab('live-game', { updateUrl: true, replaceUrl: true, routeOpts: initialRoute });
     activeRoleCtrl.init();
   } else if (initialRoute.tab === 'gradebook' && user.role === 'admin') {

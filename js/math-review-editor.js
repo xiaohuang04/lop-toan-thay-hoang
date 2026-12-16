@@ -4,7 +4,7 @@
  * Teachers write plain Vietnamese + LaTeX `$...$` + `**in đậm**` + `[CHE: ...]` — NEVER raw HTML tags!
  */
 
-import { escapeHtml, escapeAttr } from './exam-engine.js?v=20261123d';
+import { escapeHtml, escapeAttr, truncateMathSafe } from './exam-engine.js?v=20261215c';
 
 export const BOX_ICON_SVGS = {
   book: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>`,
@@ -852,7 +852,7 @@ export function renderTouch3EditorHtml(lesson, { collapsedIds }) {
                   <div class="rv-ed-node-head">
                     <button type="button" class="rv-ed-collapse-btn" data-ed-toggle-node="mc:${escapeAttr(q.id)}">${isCollapsed ? '▸' : '▾'}</button>
                     <span class="rv-ed-badge-num">TN ${idx + 1}</span>
-                    <span class="rv-ed-snippet">${escapeHtml(String(q.question || '').slice(0, 72) || 'Câu hỏi mới...')}</span>
+                    <span class="rv-ed-snippet">${escapeHtml(truncateMathSafe(q.question || '', 80) || 'Câu hỏi mới...')}</span>
                     <div class="rv-ed-node-actions">
                       <button type="button" class="rv-ed-icon-btn" data-ed-mc-move="${idx}" data-dir="-1" ${idx === 0 ? 'disabled' : ''}>↑</button>
                       <button type="button" class="rv-ed-icon-btn" data-ed-mc-move="${idx}" data-dir="1" ${idx === mcs.length - 1 ? 'disabled' : ''}>↓</button>
@@ -916,7 +916,7 @@ export function renderTouch3EditorHtml(lesson, { collapsedIds }) {
                   <div class="rv-ed-node-head">
                     <button type="button" class="rv-ed-collapse-btn" data-ed-toggle-node="tf:${escapeAttr(q.id)}">${isCollapsed ? '▸' : '▾'}</button>
                     <span class="rv-ed-badge-num">Đ/S ${idx + 1}</span>
-                    <span class="rv-ed-snippet">${escapeHtml(String(q.stem || '').slice(0, 72) || 'Đề dẫn mới...')}</span>
+                    <span class="rv-ed-snippet">${escapeHtml(truncateMathSafe(q.stem || '', 80) || 'Đề dẫn mới...')}</span>
                     <div class="rv-ed-node-actions">
                       <button type="button" class="rv-ed-icon-btn" data-ed-tf-move="${idx}" data-dir="-1" ${idx === 0 ? 'disabled' : ''}>↑</button>
                       <button type="button" class="rv-ed-icon-btn" data-ed-tf-move="${idx}" data-dir="1" ${idx === tfs.length - 1 ? 'disabled' : ''}>↓</button>
@@ -980,7 +980,7 @@ export function renderTouch3EditorHtml(lesson, { collapsedIds }) {
                   <div class="rv-ed-node-head">
                     <button type="button" class="rv-ed-collapse-btn" data-ed-toggle-node="sa:${escapeAttr(q.id)}">${isCollapsed ? '▸' : '▾'}</button>
                     <span class="rv-ed-badge-num">TLN ${idx + 1}</span>
-                    <span class="rv-ed-snippet">${escapeHtml(String(q.question || '').slice(0, 72) || 'Câu trả lời ngắn...')}</span>
+                    <span class="rv-ed-snippet">${escapeHtml(truncateMathSafe(q.question || '', 80) || 'Câu trả lời ngắn...')}</span>
                     <div class="rv-ed-node-actions">
                       <button type="button" class="rv-ed-icon-btn" data-ed-sa-move="${idx}" data-dir="-1" ${idx === 0 ? 'disabled' : ''}>↑</button>
                       <button type="button" class="rv-ed-icon-btn" data-ed-sa-move="${idx}" data-dir="1" ${idx === sas.length - 1 ? 'disabled' : ''}>↓</button>

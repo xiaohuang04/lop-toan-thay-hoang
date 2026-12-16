@@ -27,16 +27,20 @@ API_REVISION = "2026-05-20"
 
 AVAILABLE_GEMINI_MODELS = [
     {
+        "id": "gemini-4-hydrogen",
+        "label": "Gemini 4 Hydrogen (Mới nhất · Thông minh)",
+    },
+    {
         "id": "gemini-3.8-flash",
-        "label": "Gemini 3.8 Flash (Khuyên dùng · Chính xác cao · Có Free Tier)",
+        "label": "Gemini 3.8 Flash (Chính xác cao)",
     },
     {
         "id": "gemini-3.6-flash",
-        "label": "Gemini 3.6 Flash (Cân bằng tốc độ & độ chính xác · Có Free Tier)",
+        "label": "Gemini 3.6 Flash (Cân bằng)",
     },
     {
         "id": "gemini-3.5-flash-lite",
-        "label": "Gemini 3.5 Flash-Lite (Siêu nhanh · Có Free Tier)",
+        "label": "Gemini 3.5 Flash-Lite (Siêu nhanh)",
     },
 ]
 
@@ -230,7 +234,7 @@ def _post_gemini_interaction(
 
 def _build_fallback_models(primary_model: str) -> list[str]:
     ordered = [primary_model] if primary_model else []
-    for m in ("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"):
+    for m in ("gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-4-hydrogen"):
         if m not in ordered:
             ordered.append(m)
     return ordered
@@ -242,7 +246,7 @@ def _post_with_fallback(
     *,
     timeout_sec: int = 120,
 ) -> tuple[dict[str, Any], str]:
-    """Call Gemini Interactions API with automatic retry + fallback to sibling Flash models on HTTP 503/429/404."""
+    """Call Gemini Interactions API with automatic retry + fallback to sibling models on HTTP 503/429/404/timeout."""
     models_to_try = _build_fallback_models(str(payload.get("model") or DEFAULT_GEMINI_MODEL).strip())
     last_err: GeminiPdfError | None = None
 
@@ -256,9 +260,9 @@ def _post_with_fallback(
                 return resp, mdl
             except GeminiPdfError as ge:
                 last_err = ge
-                if ge.code in ("GEMINI_OVERLOADED", "GEMINI_RATE_LIMIT", "GEMINI_MODEL_NOT_FOUND"):
+                if ge.code in ("GEMINI_OVERLOADED", "GEMINI_RATE_LIMIT", "GEMINI_MODEL_NOT_FOUND", "GEMINI_TIMEOUT"):
                     if ge.code == "GEMINI_OVERLOADED" and attempt + 1 < max_tries:
-                        time.sleep(1.5)
+                        time.sleep(1.0)
                         continue
                     # Fall through to next fallback model
                     break
@@ -800,4 +804,347 @@ def parse_pdf_with_gemini(
         "latexSource": latex_source,
         "aiModel": use_model,
         "sourceFormat": "pdf_ai",
+    }
+
+
+_CLASSIFY_BANK_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "items": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "index": {
+                        "type": "integer",
+                        "description": "Original 0-based index of the question from input.",
+                    },
+                    "grade": {
+                        "type": "string",
+                        "description": "Grade string ('10', '11', or '12'), or empty string if uncertain.",
+                    },
+                    "chapterId": {
+                        "type": "string",
+                        "description": "Exact chapter id from the provided taxonomy, or empty string if uncertain.",
+                    },
+                    "lessonId": {
+                        "type": "string",
+                        "description": "Exact lesson/content id from the provided taxonomy, or empty string if uncertain.",
+                    },
+                    "context": {
+                        "type": "string",
+                        "description": "Branch of problem: 'real' for real-world/applied context problem, 'pure' for pure mathematics problem, or empty string if uncertain.",
+                    },
+                },
+                "required": ["index", "grade", "chapterId", "lessonId", "context"],
+            },
+        }
+    },
+    "required": ["items"],
+}
+
+
+def classify_bank_questions_with_gemini(
+    questions: list[dict[str, Any]],
+    *,
+    curriculum: dict[str, list[dict[str, Any]]],
+    fixed: dict[str, str] | None = None,
+    api_key: str,
+    model: str = DEFAULT_GEMINI_MODEL,
+) -> dict[str, Any]:
+    """Classify Question Bank items into (grade, chapterId, lessonId, context), respecting pre-selected defaults.
+
+    Never touches difficulty level.
+    Gracefully reports overload/rate-limit so the UI can leave unclassified slots blank for manual input.
+    """
+    fixed_in = fixed if isinstance(fixed, dict) else {}
+    fixed_grade = str(fixed_in.get("grade") or "").strip()
+    fixed_chapter = str(fixed_in.get("chapterId") or "").strip()
+    fixed_lesson = str(fixed_in.get("lessonId") or "").strip()
+    fixed_context = str(fixed_in.get("context") or "").strip().lower()
+    if fixed_context not in ("pure", "real"):
+        fixed_context = ""
+
+    # Build strict validation maps from teacher's live curriculum tree
+    valid_grades: set[str] = set()
+    chapters_by_grade: dict[str, dict[str, dict[str, Any]]] = {}
+    lessons_by_chapter: dict[str, set[str]] = {}
+    lesson_to_chapter_by_grade: dict[str, dict[str, str]] = {}
+    lesson_to_grade_chapter: dict[str, tuple[str, str]] = {}
+
+    for g_key, ch_list in (curriculum or {}).items():
+        g = str(g_key).strip()
+        if g not in ("10", "11", "12") or not isinstance(ch_list, list):
+            continue
+        valid_grades.add(g)
+        chapters_by_grade[g] = {}
+        lesson_to_chapter_by_grade[g] = {}
+        for ch in ch_list:
+            if not isinstance(ch, dict):
+                continue
+            cid = str(ch.get("id") or "").strip()
+            if not cid:
+                continue
+            chapters_by_grade[g][cid] = ch
+            lset: set[str] = set()
+            for ls in ch.get("lessons") or []:
+                if not isinstance(ls, dict):
+                    continue
+                lid = str(ls.get("id") or "").strip()
+                if lid:
+                    lset.add(lid)
+                    lesson_to_chapter_by_grade[g][lid] = cid
+                    lesson_to_grade_chapter[lid] = (g, cid)
+            lessons_by_chapter[cid] = lset
+
+    if fixed_grade not in valid_grades:
+        fixed_grade = ""
+        fixed_chapter = ""
+        fixed_lesson = ""
+    elif fixed_chapter not in chapters_by_grade.get(fixed_grade, {}):
+        fixed_chapter = ""
+        fixed_lesson = ""
+    elif fixed_lesson not in lessons_by_chapter.get(fixed_chapter, set()):
+        fixed_lesson = ""
+
+    clean_qs: list[dict[str, Any]] = []
+    for pos, raw_q in enumerate(questions or []):
+        if not isinstance(raw_q, dict):
+            continue
+        idx = int(raw_q.get("index", pos))
+        txt = str(raw_q.get("text") or raw_q.get("latex") or "").strip()
+        # Strip bulky TikZ blocks to save tokens while keeping math text crystal clear
+        txt = re.sub(r"\\begin\{tikzpicture\}[\s\S]*?\\end\{tikzpicture\}", "[Hình vẽ]", txt)
+        txt = re.sub(r"\s+", " ", txt).strip()[:900]
+        clean_qs.append({"index": idx, "text": txt})
+
+    if not clean_qs:
+        return {"ok": True, "overloaded": False, "items": [], "model": model or DEFAULT_GEMINI_MODEL}
+
+    # If teacher already pre-filled all 4 (grade + chapter + lesson + context), no API call needed
+    if fixed_grade and fixed_chapter and fixed_lesson and fixed_context:
+        return {
+            "ok": True,
+            "overloaded": False,
+            "items": [
+                {
+                    "index": q["index"],
+                    "grade": fixed_grade,
+                    "chapterId": fixed_chapter,
+                    "lessonId": fixed_lesson,
+                    "context": fixed_context,
+                }
+                for q in clean_qs
+            ],
+            "model": "fixed",
+            "message": "Đã áp dụng phân loại chung Khối · Chương · Nội dung · Nhánh.",
+        }
+
+    key = str(api_key or "").strip()
+    if not key:
+        return {
+            "ok": False,
+            "overloaded": False,
+            "code": "MISSING_GEMINI_KEY",
+            "items": [],
+            "message": "Chưa cài đặt Gemini API Key (vào avatar LH → Cài đặt Gemini AI để dán khóa). Các ô phân loại được để trống để thầy tự chọn.",
+        }
+
+    # Build minimal, laser-focused taxonomy prompt text constrained by `fixed`
+    tax_lines: list[str] = []
+    if fixed_grade and fixed_chapter and fixed_lesson:
+        ch = chapters_by_grade[fixed_grade][fixed_chapter]
+        tax_lines.append(f"KHỐI/CHƯƠNG/NỘI DUNG CỐ ĐỊNH: grade=\"{fixed_grade}\", chapterId=\"{fixed_chapter}\", lessonId=\"{fixed_lesson}\"")
+        scope_instruction = (
+            f"Giáo viên đã chọn sẵn Khối {fixed_grade}, Chương '{ch.get('title', '')}' và Nội dung cố định. "
+            f"Giữ nguyên grade=\"{fixed_grade}\", chapterId=\"{fixed_chapter}\", lessonId=\"{fixed_lesson}\", "
+            "và CHỈ phân loại trường context ('real' nếu là bài toán thực tế/ứng dụng đời sống, 'pure' nếu là bài toán thuần tuý)."
+        )
+    elif fixed_grade and fixed_chapter:
+        ch = chapters_by_grade[fixed_grade][fixed_chapter]
+        tax_lines.append(f"KHỐI CỐ ĐỊNH: {fixed_grade} | CHƯƠNG CỐ ĐỊNH: {fixed_chapter} ({ch.get('title', '')})")
+        tax_lines.append("Danh sách Nội dung (lessonId) hợp lệ trong chương này:")
+        for ls in ch.get("lessons") or []:
+            tax_lines.append(f"  - lessonId=\"{ls.get('id')}\" : {ls.get('code', '')}. {ls.get('title', '')}")
+        scope_instruction = (
+            f"Giáo viên đã chọn sẵn Khối {fixed_grade} và Chương '{ch.get('title', '')}'. "
+            f"Với mỗi câu hỏi, giữ nguyên grade=\"{fixed_grade}\", chapterId=\"{fixed_chapter}\", "
+            "chọn đúng lessonId phù hợp nhất trong danh sách trên (nếu không rõ trả \"\"), và phân loại context."
+        )
+    elif fixed_grade:
+        tax_lines.append(f"KHỐI CỐ ĐỊNH: Toán {fixed_grade}")
+        for cid, ch in chapters_by_grade[fixed_grade].items():
+            tax_lines.append(f"* chapterId=\"{cid}\" : {ch.get('title', '')}")
+            for ls in ch.get("lessons") or []:
+                tax_lines.append(f"    - lessonId=\"{ls.get('id')}\" : {ls.get('code', '')}. {ls.get('title', '')}")
+        scope_instruction = (
+            f"Giáo viên đã chọn sẵn Khối {fixed_grade}. "
+            f"Với mỗi câu hỏi, giữ nguyên grade=\"{fixed_grade}\", chọn đúng chapterId + lessonId phù hợp nhất trong Toán {fixed_grade}, và phân loại context."
+        )
+    else:
+        for g in ("12", "11", "10"):
+            if g not in chapters_by_grade:
+                continue
+            tax_lines.append(f"=== KHỐI {g} (grade=\"{g}\") ===")
+            for cid, ch in chapters_by_grade[g].items():
+                tax_lines.append(f"* chapterId=\"{cid}\" : {ch.get('title', '')}")
+                for ls in ch.get("lessons") or []:
+                    tax_lines.append(f"    - lessonId=\"{ls.get('id')}\" : {ls.get('code', '')}. {ls.get('title', '')}")
+        scope_instruction = (
+            "Với mỗi câu hỏi Toán THPT Việt Nam, hãy phân loại vào đúng grade ('10', '11', hoặc '12'), "
+            "chapterId, lessonId khớp chính xác nhất trong cây thư mục trên, và trường context ('pure' hoặc 'real')."
+        )
+
+    context_instruction = (
+        f"Giữ nguyên context=\"{fixed_context}\" cho mọi câu hỏi."
+        if fixed_context
+        else "Phân loại context: 'real' nếu đề bài gắn với bối cảnh thực tế/ứng dụng (vật lý, kinh tế, xây dựng, dân số, y học, đo đạc, trò chơi/tình huống đời sống...); 'pure' nếu là bài toán toán học thuần tuý."
+    )
+
+    taxonomy_text = "\n".join(tax_lines)
+    use_model = str(model or "").strip() or DEFAULT_GEMINI_MODEL
+    used_model_final = use_model
+
+    results_by_index: dict[int, dict[str, Any]] = {}
+    overloaded = False
+    error_code = ""
+    error_message = ""
+
+    # Process in clean batches of 25 questions for speed & reliable JSON output
+    batch_size = 25
+    for start in range(0, len(clean_qs), batch_size):
+        batch = clean_qs[start : start + batch_size]
+        q_lines = [f"[index={q['index']}] {q['text']}" for q in batch]
+        prompt = (
+            "Bạn là trợ lý phân loại câu hỏi Toán THPT Việt Nam theo chương trình GDPT 2018.\n"
+            f"{scope_instruction}\n"
+            f"{context_instruction}\n"
+            "QUY TẮC BẮT BUỘC:\n"
+            "1. CHỈ sử dụng đúng chuỗi id (grade, chapterId, lessonId) có trong cây thư mục bên dưới, tuyệt đối không tự bịa id.\n"
+            "2. Chỉ phân loại Khối, Chương, Nội dung và Nhánh context ('pure' hoặc 'real') — không đánh giá mức độ khó.\n"
+            "3. Trả về đúng JSON hợp lệ theo schema với đầy đủ mọi index của danh sách câu hỏi.\n\n"
+            "--- CÂY THƯ MỤC ---\n"
+            f"{taxonomy_text}\n\n"
+            "--- DANH SÁCH CÂU HỎI ---\n"
+            + "\n\n".join(q_lines)
+        )
+
+        payload: dict[str, Any] = {
+            "model": use_model,
+            "store": False,
+            "input": [{"type": "text", "text": prompt}],
+            "response_format": {
+                "type": "text",
+                "mime_type": "application/json",
+                "schema": _CLASSIFY_BANK_SCHEMA,
+            },
+        }
+        if use_model in ("gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash"):
+            payload["generation_config"] = {"thinking_level": "low"}
+
+        try:
+            resp, used_mdl = _post_with_fallback(key, payload, timeout_sec=22)
+            used_model_final = used_mdl
+        except GeminiPdfError as ge:
+            error_code = ge.code
+            if ge.code in ("GEMINI_OVERLOADED", "GEMINI_RATE_LIMIT", "GEMINI_TIMEOUT"):
+                overloaded = True
+                error_message = (
+                    "Gemini AI hiện đang quá tải hoặc tạm chạm giới hạn lượt gọi — "
+                    "các câu chưa phân loại được đã tự động để trống để thầy tự chọn."
+                )
+            elif ge.code == "INVALID_GEMINI_KEY":
+                error_message = "Gemini API Key chưa hợp lệ — các ô phân loại đã tự động để trống để thầy tự chọn."
+            else:
+                overloaded = True
+                error_message = (
+                    "Không thể kết nối Gemini AI lúc này — "
+                    "các câu chưa phân loại được đã tự động để trống để thầy tự chọn."
+                )
+            break
+
+        raw_text = _extract_interaction_text(resp).strip()
+        if raw_text.startswith("```"):
+            raw_text = re.sub(r"^```(?:json)?\s*", "", raw_text)
+            raw_text = re.sub(r"\s*```$", "", raw_text)
+        try:
+            parsed = json.loads(raw_text)
+        except Exception:
+            overloaded = True
+            error_code = "GEMINI_INVALID_JSON"
+            error_message = (
+                "Gemini AI phản hồi chưa trọn vẹn do tải cao — "
+                "các câu chưa phân loại được đã tự động để trống để thầy tự chọn."
+            )
+            break
+
+        for row in parsed.get("items") or []:
+            if not isinstance(row, dict):
+                continue
+            try:
+                r_idx = int(row.get("index"))
+            except Exception:
+                continue
+
+            g_out = fixed_grade or str(row.get("grade") or "").strip()
+            c_out = fixed_chapter or str(row.get("chapterId") or "").strip()
+            l_out = fixed_lesson or str(row.get("lessonId") or "").strip()
+            ctx_raw = str(row.get("context") or "").strip().lower()
+            ctx_out = fixed_context or (ctx_raw if ctx_raw in ("pure", "real") else "")
+
+            # Validate / cross-heal grade, chapterId, lessonId strictly against teacher's tree
+            if not g_out and l_out in lesson_to_grade_chapter:
+                g_out, c_inferred = lesson_to_grade_chapter[l_out]
+                if not c_out:
+                    c_out = c_inferred
+            if g_out not in valid_grades:
+                g_out = fixed_grade
+            if g_out:
+                if not c_out and l_out in lesson_to_chapter_by_grade.get(g_out, {}):
+                    c_out = lesson_to_chapter_by_grade[g_out][l_out]
+                if c_out not in chapters_by_grade.get(g_out, {}):
+                    if not fixed_chapter and l_out in lesson_to_chapter_by_grade.get(g_out, {}):
+                        c_out = lesson_to_chapter_by_grade[g_out][l_out]
+                    else:
+                        c_out = fixed_chapter
+                if c_out:
+                    if l_out not in lessons_by_chapter.get(c_out, set()):
+                        l_out = fixed_lesson
+                else:
+                    l_out = ""
+            else:
+                c_out = ""
+                l_out = ""
+
+            results_by_index[r_idx] = {
+                "index": r_idx,
+                "grade": g_out,
+                "chapterId": c_out,
+                "lessonId": l_out,
+                "context": ctx_out,
+            }
+
+    final_items = []
+    classified_count = 0
+    for q in clean_qs:
+        item = results_by_index.get(q["index"]) or {
+            "index": q["index"],
+            "grade": fixed_grade,
+            "chapterId": fixed_chapter,
+            "lessonId": fixed_lesson,
+            "context": fixed_context,
+        }
+        if item["grade"] or item["chapterId"] or item["lessonId"] or item["context"]:
+            classified_count += 1
+        final_items.append(item)
+
+    return {
+        "ok": not overloaded and not error_code,
+        "overloaded": overloaded,
+        "code": error_code,
+        "message": error_message,
+        "model": used_model_final,
+        "classifiedCount": classified_count,
+        "totalCount": len(clean_qs),
+        "items": final_items,
     }

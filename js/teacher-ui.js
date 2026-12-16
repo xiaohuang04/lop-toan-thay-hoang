@@ -1,4 +1,4 @@
-import { api } from './api.js?v=20261213f';
+import { api } from './api.js?v=20261215a';
 import {
   extractTextFromPdfFile,
   renderPdfBase64ToPngDataUrl,
@@ -147,7 +147,7 @@ Ta có $I = \\big[x^2 - x\\big]_0^3 = 6$.
 }
 \\end{ex}`;
 
-export function createTeacherController({ rootEl, examRunner, uiHelpers, onPresentExam, onExamsLoaded }) {
+export function createTeacherController({ rootEl, examRunner, uiHelpers, onPresentExam, onExamsLoaded, onOpenLatexBank }) {
   const { showToast, openModal, closeModal, renderMath, setHeaderStatus } = uiHelpers;
 
   const state = {
@@ -550,6 +550,10 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
           </button>
           <button class="btn btn-secondary" id="btnImportWordPdf">Nạp file Word / PDF</button>
           <button class="btn btn-secondary" id="btnNewExam">+ Tạo đề thủ công</button>
+          <button class="btn btn-secondary" id="btnOpenLatexBankShortcut">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/><path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3"/></svg>
+            Mở Ngân hàng câu hỏi LaTeX
+          </button>
         </div>
       </div>
 
@@ -2908,6 +2912,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
     rootEl.querySelector('#btnImportLatex')?.addEventListener('click', () => openSmartImportModal('latex'));
     rootEl.querySelector('#btnImportWordPdf')?.addEventListener('click', () => openSmartImportModal('word'));
     rootEl.querySelector('#btnNewExam')?.addEventListener('click', openNewExamEditor);
+    rootEl.querySelector('#btnOpenLatexBankShortcut')?.addEventListener('click', () => onOpenLatexBank?.());
 
     rootEl.querySelectorAll('[data-edit-exam]').forEach((btn) => {
       btn.addEventListener('click', () => openEditExamEditor(btn.dataset.editExam));
@@ -3268,11 +3273,8 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
       </div>
 
       <div id="impPanelPdf" class="${mode === 'pdf' ? '' : 'hidden'}">
-        <div class="import-tip" style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
-          <span>
-            Đọc mọi file <strong>PDF (.pdf)</strong> — kể cả đề xuất từ <strong>Word/MathType, LaTeX hoặc PDF ảnh scan</strong> — bằng <strong>Gemini Vision AI</strong>, tự chuyển sang mã LaTeX chuẩn và tự cắt hình vẽ sắc nét.
-          </span>
-          <button type="button" class="btn btn-secondary btn-sm" id="btnImpOpenAiSettings">⚙ Cài đặt Gemini AI</button>
+        <div class="import-tip">
+          Đọc mọi file <strong>PDF (.pdf)</strong> — kể cả đề xuất từ <strong>Word/MathType, LaTeX hoặc PDF ảnh scan</strong> — bằng <strong>Gemini Vision AI</strong>, tự chuyển sang mã LaTeX chuẩn và tự cắt hình vẽ sắc nét.
         </div>
         <div id="pdfDropzone"></div>
       </div>

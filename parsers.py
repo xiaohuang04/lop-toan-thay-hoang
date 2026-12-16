@@ -769,9 +769,8 @@ def clean_latex_fragment(
 
     s = re.sub(r"\\begin\{center\}([\s\S]*?)\\end\{center\}", _center_sub, s)
 
-    # Vietnamese ex_test math macros: \heva{...} and \hoac{...}
-    s = replace_command_1arg(s, "heva", lambda inner: r"\left\{\begin{aligned}" + inner.strip() + r"\end{aligned}\right.")
-    s = replace_command_1arg(s, "hoac", lambda inner: r"\left[\begin{aligned}" + inner.strip() + r"\end{aligned}\right.")
+    # Vietnamese ex_test math macros: \heva{...} and \hoac{...} (works both inside and outside $...$)
+    s = _expand_heva_hoac_macros(s)
 
     # Strip \par cleanly: remove leading/trailing \par, turn internal \par into line break
     s = re.sub(r"(?:\s*\\par\b\s*)+$", "", s)
@@ -786,6 +785,7 @@ def clean_latex_fragment(
 
     # Common Vietnamese math shortcuts
     s = re.sub(r"\\vec\{([^}]+)\}", r"\\overrightarrow{\1}", s)
+    s = re.sub(r"\\vec\s+([A-Za-z0-9])\b", r"\\overrightarrow{\1}", s)
     s = s.replace("\\limits", "")
     s = s.replace("\\lq\\lq", "“").replace("\\rq\\rq", "”")
     s = s.replace("``", "“").replace("''", "”")
@@ -800,6 +800,7 @@ def clean_latex_fragment(
 
     s = _normalize_standalone_math_envs(s)
     s = _convert_text_newlines(s)
+    s = _escape_html_angles_in_math(s)
 
     # Re-inject list blocks, missing-image placeholders, and compiled TikZ SVG/PNG HTML
     for tok, html in list_tokens.items():
@@ -822,6 +823,153 @@ def clean_latex_fragment(
     s = re.sub(r"(?:<br/>\s*)+$", "", s)
 
     return s.strip()
+
+
+def _expand_heva_hoac_macros(s: str) -> str:
+    """Expand \\heva{...} and \\hoac{...} cleanly whether they appear inside or outside math delimiters."""
+    out: list[str] = []
+    i = 0
+    n = len(s)
+    in_dollar = False
+    in_ddollar = False
+    in_paren = False
+    in_bracket = False
+    math_env_depth = 0
+
+    while i < n:
+        if s[i] == "\\" and i + 1 < n and s[i + 1] == "$":
+            out.append("\\$")
+            i += 2
+            continue
+        if s.startswith("\\begin{", i):
+            m = re.match(r"\\begin\{(aligned|align\*?|equation\*?|cases|array|pmatrix|bmatrix|vmatrix|matrix|gather\*?|split|eqnarray\*?)\}", s[i:])
+            if m:
+                math_env_depth += 1
+                out.append(m.group(0))
+                i += len(m.group(0))
+                continue
+        if math_env_depth > 0 and s.startswith("\\end{", i):
+            m = re.match(r"\\end\{(aligned|align\*?|equation\*?|cases|array|pmatrix|bmatrix|vmatrix|matrix|gather\*?|split|eqnarray\*?)\}", s[i:])
+            if m:
+                math_env_depth = max(0, math_env_depth - 1)
+                out.append(m.group(0))
+                i += len(m.group(0))
+                continue
+        if not in_dollar and not in_ddollar:
+            if s.startswith("\\(", i) and not in_paren and not in_bracket:
+                in_paren = True
+                out.append("\\(")
+                i += 2
+                continue
+            if s.startswith("\\)", i) and in_paren:
+                in_paren = False
+                out.append("\\)")
+                i += 2
+                continue
+            if s.startswith("\\[", i) and not in_paren and not in_bracket:
+                in_bracket = True
+                out.append("\\[")
+                i += 2
+                continue
+            if s.startswith("\\]", i) and in_bracket:
+                in_bracket = False
+                out.append("\\]")
+                i += 2
+                continue
+        if s.startswith("$$", i) and not in_dollar and not in_paren and not in_bracket:
+            in_ddollar = not in_ddollar
+            out.append("$$")
+            i += 2
+            continue
+        if s[i] == "$" and not in_ddollar and not in_paren and not in_bracket:
+            in_dollar = not in_dollar
+            out.append("$")
+            i += 1
+            continue
+
+        if s.startswith("\\heva", i) or s.startswith("\\hoac", i):
+            cmd = "heva" if s.startswith("\\heva", i) else "hoac"
+            after = i + len(cmd) + 1
+            if after < n and s[after].isalpha():
+                out.append(s[i])
+                i += 1
+                continue
+            inner, end_pos = read_balanced(s, after, "{", "}")
+            if inner is not None:
+                expanded_inner = _expand_heva_hoac_macros(inner.strip())
+                left_delim = r"\left\{" if cmd == "heva" else r"\left["
+                body = f"{left_delim}\\begin{{aligned}}{expanded_inner}\\end{{aligned}}\\right."
+                in_math = in_dollar or in_ddollar or in_paren or in_bracket or math_env_depth > 0
+                out.append(body if in_math else f"${body}$")
+                i = end_pos
+                continue
+
+        out.append(s[i])
+        i += 1
+    return "".join(out)
+
+
+def _escape_html_angles_in_math(s: str) -> str:
+    """Escape raw '<' and '>' ONLY inside math delimiters ($...$, $$...$$, \\(...\\), \\[...\\])
+    so browser innerHTML never mistakes '$0<x<2$' or '$a<b$' for an HTML tag."""
+    out: list[str] = []
+    i = 0
+    n = len(s)
+    in_dollar = False
+    in_ddollar = False
+    in_paren = False
+    in_bracket = False
+
+    while i < n:
+        if s[i] == "\\" and i + 1 < n and s[i + 1] == "$":
+            out.append("\\$")
+            i += 2
+            continue
+        if not in_dollar and not in_ddollar:
+            if s.startswith("\\(", i) and not in_paren and not in_bracket:
+                in_paren = True
+                out.append("\\(")
+                i += 2
+                continue
+            if s.startswith("\\)", i) and in_paren:
+                in_paren = False
+                out.append("\\)")
+                i += 2
+                continue
+            if s.startswith("\\[", i) and not in_paren and not in_bracket:
+                in_bracket = True
+                out.append("\\[")
+                i += 2
+                continue
+            if s.startswith("\\]", i) and in_bracket:
+                in_bracket = False
+                out.append("\\]")
+                i += 2
+                continue
+        if s.startswith("$$", i) and not in_dollar and not in_paren and not in_bracket:
+            in_ddollar = not in_ddollar
+            out.append("$$")
+            i += 2
+            continue
+        if s[i] == "$" and not in_ddollar and not in_paren and not in_bracket:
+            in_dollar = not in_dollar
+            out.append("$")
+            i += 1
+            continue
+
+        in_math = in_dollar or in_ddollar or in_paren or in_bracket
+        if in_math and s[i] == "<":
+            out.append("&lt;")
+            i += 1
+            continue
+        if in_math and s[i] == ">":
+            out.append("&gt;")
+            i += 1
+            continue
+
+        out.append(s[i])
+        i += 1
+    return "".join(out)
 
 
 def _convert_brace_font_macros_outside_math(s: str) -> str:

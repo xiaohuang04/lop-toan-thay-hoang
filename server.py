@@ -30,9 +30,17 @@ from curriculum_data import build_builtin_curriculum_plans
 from gemini_pdf import (
     DEFAULT_GEMINI_MODEL,
     GeminiPdfError,
+    classify_bank_questions_with_gemini,
     parse_pdf_with_gemini,
     resolve_gemini_config,
     test_gemini_connection,
+)
+from latex_bank_engine import (
+    build_web_exam_from_bank,
+    ensure_latex_bank,
+    export_latex_exam_document,
+    parse_latex_bank_blocks,
+    sanitize_bank_question,
 )
 from live_game_engine import LiveGameEngine
 from parsers import (
@@ -2595,6 +2603,8 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 or path.startswith("/game-tuong-tac/")
                 or path == "/kho-game"
                 or path.startswith("/kho-game/")
+                or path == "/ngan-hang-de"
+                or path.startswith("/ngan-hang-de/")
             ):
                 idx_bytes = (BASE_DIR / "index.html").read_bytes()
                 self.send_response(200)
@@ -3044,6 +3054,15 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                     return self.send_json(404, {"error": "Không tìm thấy bài chấm phiếu."})
                 return self.send_json(200, {"exam": found})
 
+            if path == "/api/admin/latex-bank":
+                if not user or user.get("role") != "admin":
+                    return self.send_json(403, {"error": "Chỉ tài khoản Giáo viên (Admin) mới có quyền truy cập Ngân hàng đề."})
+                bank = ensure_latex_bank(db)
+                return self.send_json(200, {
+                    "customNodes": bank["customNodes"],
+                    "questions": bank["questions"],
+                })
+
             if path == "/api/admin/gradebook":
                 if user["role"] != "admin":
                     return self.send_json(403, {"error": "Chỉ tài khoản Giáo viên (Admin) mới có quyền truy cập Sổ điểm."})
@@ -3319,6 +3338,60 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                     return self.send_json(ge.http_status, {"error": str(ge), "code": ge.code})
                 except Exception as exc:
                     return self.send_json(500, {"error": f"Lỗi trích xuất PDF bằng Gemini AI: {exc}"})
+
+        # Fast, lock-free LaTeX / TikZ preview compilation for the LaTeX Question Bank
+        if path == "/api/admin/latex-bank/parse-preview":
+            with LOCK:
+                db = load_db()
+                user, _ = self.get_auth_user(db)
+                if not user or user.get("role") != "admin":
+                    return self.send_json(403, {"error": "Chỉ tài khoản Giáo viên (Admin) mới có quyền sử dụng."})
+                existing_hashes = {
+                    str(q.get("contentHash") or "")
+                    for q in ensure_latex_bank(db).get("questions", [])
+                    if isinstance(q, dict) and q.get("contentHash")
+                }
+            raw_tex = str((body or {}).get("latex") or "")
+            compile_tikz = bool((body or {}).get("compileTikz", True))
+            try:
+                parsed_res = parse_latex_bank_blocks(raw_tex, compile_tikz=compile_tikz)
+                for it in parsed_res.get("items", []):
+                    it["isDuplicate"] = it.get("contentHash") in existing_hashes
+                return self.send_json(200, parsed_res)
+            except Exception as exc:
+                return self.send_json(400, {"error": f"Không thể phân tích mã LaTeX: {exc}"})
+
+        # Lock-free AI taxonomy classification (Grade / Chapter / Lesson ONLY) for Question Bank import
+        if path == "/api/admin/latex-bank/classify-ai":
+            with LOCK:
+                db = load_db()
+                user, _ = self.get_auth_user(db)
+                if not user or user.get("role") != "admin":
+                    return self.send_json(403, {"error": "Chỉ tài khoản Giáo viên (Admin) mới có quyền sử dụng."})
+                ai_cfg = resolve_gemini_config(db)
+            questions_in = (body or {}).get("questions") if isinstance(body, dict) else []
+            curriculum_in = (body or {}).get("curriculum") if isinstance(body, dict) else {}
+            fixed_in = (body or {}).get("fixed") if isinstance(body, dict) else {}
+            try:
+                res = classify_bank_questions_with_gemini(
+                    questions_in if isinstance(questions_in, list) else [],
+                    curriculum=curriculum_in if isinstance(curriculum_in, dict) else {},
+                    fixed=fixed_in if isinstance(fixed_in, dict) else {},
+                    api_key=ai_cfg["apiKey"],
+                    model=ai_cfg["model"],
+                )
+                return self.send_json(200, res)
+            except Exception:
+                return self.send_json(
+                    200,
+                    {
+                        "ok": False,
+                        "overloaded": True,
+                        "code": "GEMINI_UNAVAILABLE",
+                        "message": "Gemini AI hiện đang quá tải — các ô phân loại đã tự động để trống để thầy tự chọn.",
+                        "items": [],
+                    },
+                )
 
         with LOCK:
             db = load_db()
@@ -4343,6 +4416,117 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 save_db(db, keys=["study_games"])
                 return self.send_json(201, {"game": game_rec})
 
+            # Pure-LaTeX Question Bank (Admin)
+            if path == "/api/admin/latex-bank/questions":
+                bank = ensure_latex_bank(db)
+                items_in = body.get("questions") if isinstance(body, dict) and isinstance(body.get("questions"), list) else ([body] if isinstance(body, dict) else [])
+                if not items_in:
+                    return self.send_json(400, {"error": "Chưa có câu hỏi nào để lưu."})
+                skip_duplicates = bool(body.get("skipDuplicates", False)) if isinstance(body, dict) else False
+                existing_hashes = {str(q.get("contentHash") or "") for q in bank["questions"] if isinstance(q, dict)}
+                created: list[dict] = []
+                skipped = 0
+                for raw_q in items_in:
+                    if not isinstance(raw_q, dict):
+                        continue
+                    clean_q = sanitize_bank_question(raw_q)
+                    if not clean_q["latex"]:
+                        continue
+                    if skip_duplicates and clean_q["contentHash"] in existing_hashes:
+                        skipped += 1
+                        continue
+                    if not clean_q.get("preview") or not clean_q["preview"].get("stem"):
+                        pr = parse_latex_bank_blocks(clean_q["latex"], compile_tikz=clean_q["hasTikz"])
+                        if pr["items"]:
+                            p0 = pr["items"][0]
+                            clean_q["qtype"] = raw_q.get("qtype") if raw_q.get("qtype") in ("mcq", "tf", "short", "essay") else p0["qtype"]
+                            clean_q["exTag"] = clean_q["exTag"] or p0["exTag"]
+                            clean_q["hasSolution"] = p0["hasSolution"]
+                            clean_q["hasTikz"] = p0["hasTikz"]
+                            clean_q["answerSummary"] = p0["answerSummary"]
+                            clean_q["preview"] = p0["preview"]
+                    existing_hashes.add(clean_q["contentHash"])
+                    created.append(clean_q)
+                if created:
+                    bank["questions"] = created + bank["questions"]
+                    save_db(db, keys=["latex_bank"])
+                return self.send_json(201, {"created": created, "skipped": skipped, "total": len(bank["questions"])})
+
+            if path == "/api/admin/latex-bank/questions/bulk-action":
+                bank = ensure_latex_bank(db)
+                ids = set(str(x) for x in (body.get("ids") or []) if x)
+                action = str(body.get("action") or "").strip()
+                if not ids:
+                    return self.send_json(400, {"error": "Chưa chọn câu hỏi nào."})
+                if action == "delete":
+                    before = len(bank["questions"])
+                    bank["questions"] = [q for q in bank["questions"] if q.get("id") not in ids]
+                    removed = before - len(bank["questions"])
+                    save_db(db, keys=["latex_bank"])
+                    return self.send_json(200, {"removed": removed, "total": len(bank["questions"])})
+                if action == "update":
+                    patch = body.get("patch") if isinstance(body.get("patch"), dict) else {}
+                    updated_items = []
+                    for idx_q, q in enumerate(bank["questions"]):
+                        if q.get("id") in ids:
+                            merged = {**q, **patch, "id": q["id"]}
+                            bank["questions"][idx_q] = sanitize_bank_question(merged, existing=q)
+                            updated_items.append(bank["questions"][idx_q])
+                    save_db(db, keys=["latex_bank"])
+                    return self.send_json(200, {"updated": updated_items})
+                return self.send_json(400, {"error": "Hành động hàng loạt không hợp lệ."})
+
+            if path == "/api/admin/latex-bank/export-tex":
+                bank = ensure_latex_bank(db)
+                req_ids = [str(x) for x in (body.get("ids") or []) if x]
+                by_id = {q["id"]: q for q in bank["questions"] if isinstance(q, dict) and q.get("id")}
+                selected = [by_id[qid] for qid in req_ids if qid in by_id]
+                if not selected:
+                    return self.send_json(400, {"error": "Chưa có câu hỏi hợp lệ để xuất file .tex."})
+                tex_doc = export_latex_exam_document(
+                    selected,
+                    title=str(body.get("title") or "ĐỀ KIỂM TRA MÔN TOÁN"),
+                    school_name=str(body.get("schoolName") or "LỚP TOÁN THẦY HOÀNG"),
+                    duration_minutes=int(body.get("durationMinutes") or 90),
+                    variant_count=int(body.get("variantCount") or 1),
+                    start_code=int(body.get("startCode") or 101),
+                    shuffle_questions=bool(body.get("shuffleQuestions", False)),
+                    shuffle_mcq_options=bool(body.get("shuffleMcqOptions", False)),
+                    keep_level_ascending=bool(body.get("keepLevelAscending", True)),
+                    include_solutions=bool(body.get("includeSolutions", True)),
+                    include_answer_table=bool(body.get("includeAnswerTable", True)),
+                )
+                if bool(body.get("markUsed", True)):
+                    for q in selected:
+                        q["usedCount"] = int(q.get("usedCount") or 0) + 1
+                    save_db(db, keys=["latex_bank"])
+                return self.send_json(200, {"tex": tex_doc, "usedUpdated": bool(body.get("markUsed", True))})
+
+            if path == "/api/admin/latex-bank/push-to-exams":
+                bank = ensure_latex_bank(db)
+                req_ids = [str(x) for x in (body.get("ids") or []) if x]
+                by_id = {q["id"]: q for q in bank["questions"] if isinstance(q, dict) and q.get("id")}
+                selected = [by_id[qid] for qid in req_ids if qid in by_id]
+                if not selected:
+                    return self.send_json(400, {"error": "Chưa chọn câu hỏi nào để tạo đề."})
+                try:
+                    new_exam = build_web_exam_from_bank(
+                        selected,
+                        title=str(body.get("title") or "Đề trích từ Ngân hàng LaTeX"),
+                        code=str(body.get("code") or "NHĐ"),
+                        subject=str(body.get("subject") or "Toán 12"),
+                        duration_minutes=int(body.get("durationMinutes") or 90),
+                        description=str(body.get("description") or ""),
+                        presentation_only=bool(body.get("presentationOnly", False)),
+                    )
+                except Exception as exc:
+                    return self.send_json(400, {"error": f"Không thể tạo đề web từ các câu đã chọn: {exc}"})
+                db.setdefault("exams", []).insert(0, new_exam)
+                for q in selected:
+                    q["usedCount"] = int(q.get("usedCount") or 0) + 1
+                save_db(db, keys=["exams", "latex_bank"])
+                return self.send_json(201, {"exam": new_exam})
+
             return self.send_json(404, {"error": "API không tồn tại."})
 
     def do_PUT(self):
@@ -4602,6 +4786,97 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 db["k12_progress"] = clean_k12
                 save_db(db, keys=["k12_progress"])
                 return self.send_json(200, {"k12Progress": clean_k12})
+
+            if path == "/api/admin/latex-bank/custom-nodes":
+                bank = ensure_latex_bank(db)
+                chapters_in = body.get("chapters") if isinstance(body, dict) and isinstance(body.get("chapters"), list) else []
+                lessons_in = body.get("lessons") if isinstance(body, dict) and isinstance(body.get("lessons"), list) else []
+                clean_ch = []
+                for ch in chapters_in[:60]:
+                    if not isinstance(ch, dict):
+                        continue
+                    cid = str(ch.get("id") or "").strip()[:60]
+                    title = str(ch.get("title") or "").strip()[:160]
+                    grade = str(ch.get("grade") or "12").strip()
+                    if cid and title and grade in ("10", "11", "12"):
+                        clean_ch.append({
+                            "id": cid,
+                            "grade": grade,
+                            "volume": str(ch.get("volume") or "Chuyên đề").strip()[:40],
+                            "title": title,
+                        })
+                clean_ls = []
+                for ls in lessons_in[:240]:
+                    if not isinstance(ls, dict):
+                        continue
+                    lid = str(ls.get("id") or "").strip()[:60]
+                    cid = str(ls.get("chapterId") or "").strip()[:60]
+                    title = str(ls.get("title") or "").strip()[:160]
+                    grade = str(ls.get("grade") or "12").strip()
+                    if lid and cid and title and grade in ("10", "11", "12"):
+                        clean_ls.append({
+                            "id": lid,
+                            "grade": grade,
+                            "chapterId": cid,
+                            "code": str(ls.get("code") or "Bài").strip()[:30],
+                            "title": title,
+                        })
+                clean_overrides = {}
+                ov_in = body.get("treeOverrides") if isinstance(body, dict) and isinstance(body.get("treeOverrides"), dict) else {}
+                for g_key in ("10", "11", "12"):
+                    if g_key not in ov_in or not isinstance(ov_in[g_key], list):
+                        continue
+                    g_chapters = []
+                    for ch in ov_in[g_key][:40]:
+                        if not isinstance(ch, dict):
+                            continue
+                        cid = str(ch.get("id") or "").strip()[:60]
+                        title = str(ch.get("title") or "").strip()[:180]
+                        roman = str(ch.get("roman") or "").strip()[:16]
+                        if not cid or not title:
+                            continue
+                        ls_out = []
+                        for ls in (ch.get("lessons") if isinstance(ch.get("lessons"), list) else [])[:60]:
+                            if not isinstance(ls, dict):
+                                continue
+                            lid = str(ls.get("id") or "").strip()[:60]
+                            ltitle = str(ls.get("title") or "").strip()[:180]
+                            lcode = str(ls.get("code") or "").strip()[:24]
+                            if lid and ltitle:
+                                ls_out.append({"id": lid, "code": lcode, "title": ltitle})
+                        g_chapters.append({"id": cid, "roman": roman, "title": title, "lessons": ls_out})
+                    clean_overrides[g_key] = g_chapters
+
+                bank["customNodes"] = {
+                    "chapters": clean_ch,
+                    "lessons": clean_ls,
+                    "treeOverrides": clean_overrides,
+                }
+                save_db(db, keys=["latex_bank"])
+                return self.send_json(200, {"customNodes": bank["customNodes"]})
+
+            if path.startswith("/api/admin/latex-bank/questions/"):
+                qid = unquote(path.split("/api/admin/latex-bank/questions/", 1)[1]).strip("/")
+                bank = ensure_latex_bank(db)
+                idx_q = next((i for i, q in enumerate(bank["questions"]) if q.get("id") == qid), -1)
+                if idx_q < 0:
+                    return self.send_json(404, {"error": "Không tìm thấy câu hỏi trong ngân hàng."})
+                existing_q = bank["questions"][idx_q]
+                updated_q = sanitize_bank_question(body if isinstance(body, dict) else {}, existing=existing_q)
+                if "latex" in (body or {}) and not isinstance((body or {}).get("preview"), dict):
+                    pr = parse_latex_bank_blocks(updated_q["latex"], compile_tikz=updated_q["hasTikz"])
+                    if pr["items"]:
+                        p0 = pr["items"][0]
+                        if "qtype" not in (body or {}):
+                            updated_q["qtype"] = p0["qtype"]
+                        updated_q["exTag"] = updated_q["exTag"] or p0["exTag"]
+                        updated_q["hasSolution"] = p0["hasSolution"]
+                        updated_q["hasTikz"] = p0["hasTikz"]
+                        updated_q["answerSummary"] = p0["answerSummary"]
+                        updated_q["preview"] = p0["preview"]
+                bank["questions"][idx_q] = updated_q
+                save_db(db, keys=["latex_bank"])
+                return self.send_json(200, {"question": updated_q})
 
             if path.startswith("/api/admin/study-games/") and path.endswith("/stats"):
                 if user["role"] != "admin":
@@ -4930,6 +5205,16 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 exams_list = ensure_omr_exams(db)
                 db["omr_exams"] = [e for e in exams_list if e.get("id") != exam_id]
                 save_db(db, keys=["omr_exams"])
+                return self.send_json(200, {"ok": True})
+
+            if path.startswith("/api/admin/latex-bank/questions/"):
+                qid = unquote(path.split("/api/admin/latex-bank/questions/", 1)[1]).strip("/")
+                bank = ensure_latex_bank(db)
+                before = len(bank["questions"])
+                bank["questions"] = [q for q in bank["questions"] if q.get("id") != qid]
+                if len(bank["questions"]) == before:
+                    return self.send_json(404, {"error": "Không tìm thấy câu hỏi cần xóa."})
+                save_db(db, keys=["latex_bank"])
                 return self.send_json(200, {"ok": True})
 
             if path == "/api/admin/analytics":

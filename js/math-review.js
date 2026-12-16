@@ -1,5 +1,5 @@
 import { REVIEW_CURRICULUM, DEFAULT_BOX_PRESETS } from './review-data.js?v=20261128n';
-import { escapeHtml, escapeAttr, formatShortAnswerSlots } from './exam-engine.js?v=20261127p';
+import { escapeHtml, escapeAttr, formatShortAnswerSlots, truncateMathSafe } from './exam-engine.js?v=20261215c';
 import { getParametricShortAnswerPool, generateRandomFromShortAnswers } from './review-param.js?v=20261128c';
 import {
   renderPdfBase64ToPngDataUrl,
@@ -21,7 +21,7 @@ import {
   renderTouch1EditorHtml,
   renderTouch3EditorHtml,
   applyTextareaSnippet,
-} from './math-review-editor.js?v=20261128n';
+} from './math-review-editor.js?v=20261215c';
 
 const LS_BOOKMARKS_KEY = 'math_review_bookmarks';
 const LS_PROGRESS_KEY = 'math_review_progress';
@@ -538,7 +538,7 @@ export function createMathReviewController({ rootEl, uiHelpers, api, getUser, on
               touchTab: 'touch1',
               card: c,
               searchHay: `${plain} ${stripAccents(plain)}`,
-              snippet: plain.slice(0, 130),
+              snippet: truncateMathSafe(plain, 140),
             });
           });
 
@@ -555,7 +555,7 @@ export function createMathReviewController({ rootEl, uiHelpers, api, getUser, on
               touchTab: 'touch1',
               card: fc,
               searchHay: `${plain} ${stripAccents(plain)}`,
-              snippet: stripHtmlAndTags(fc.problem).slice(0, 130),
+              snippet: truncateMathSafe(stripHtmlAndTags(fc.problem), 140),
             });
           });
         });
@@ -845,8 +845,22 @@ export function createMathReviewController({ rootEl, uiHelpers, api, getUser, on
               { left: '\\begin{gather*}', right: '\\end{gather*}', display: true },
               { left: '\\begin{CD}', right: '\\end{CD}', display: true },
             ],
+            macros: {
+              '\\heva': '\\left\\{\\begin{aligned}#1\\end{aligned}\\right.',
+              '\\hoac': '\\left[\\begin{aligned}#1\\end{aligned}\\right.',
+              '\\tg': '\\operatorname{tg}',
+              '\\cotg': '\\operatorname{cotg}',
+              '\\arctg': '\\operatorname{arctg}',
+              '\\arccotg': '\\operatorname{arccotg}',
+              '\\R': '\\mathbb{R}',
+              '\\N': '\\mathbb{N}',
+              '\\Z': '\\mathbb{Z}',
+              '\\Q': '\\mathbb{Q}',
+              '\\C': '\\mathbb{C}',
+            },
             ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'option'],
             ignoredClasses: ['rv-ed-fmt-bar', 'rv-ed-sub', 'rv-ed-snippet'],
+            strict: false,
             throwOnError: false,
           });
         } catch {

@@ -18,6 +18,144 @@ export function escapeAttr(str) {
   return escapeHtml(str).replace(/'/g, '&#39;');
 }
 
+/**
+ * Truncate text/HTML containing LaTeX math ($...$, $$...$$, \(...\), \[...\])
+ * WITHOUT ever slicing inside a math delimiter or splitting a word in half.
+ * Returns plain text (HTML entities decoded) safe to pass to escapeHtml() + KaTeX.
+ */
+export function truncateMathSafe(raw, maxLen = 180) {
+  let s = String(raw ?? '')
+    .replace(/<br\s*\/?>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!s) return '';
+  if (s.length <= maxLen) return s;
+
+  // Tokenize into alternating plain text & atomic math segments
+  const tokens = [];
+  let i = 0;
+  const n = s.length;
+  let textBuf = '';
+
+  const flushText = () => {
+    if (textBuf) {
+      tokens.push({ isMath: false, val: textBuf });
+      textBuf = '';
+    }
+  };
+
+  while (i < n) {
+    if (s[i] === '\\' && i + 1 < n && s[i + 1] === '$') {
+      textBuf += '\\$';
+      i += 2;
+      continue;
+    }
+    if (s.startsWith('$$', i)) {
+      const close = s.indexOf('$$', i + 2);
+      if (close !== -1) {
+        flushText();
+        tokens.push({ isMath: true, val: s.slice(i, close + 2) });
+        i = close + 2;
+        continue;
+      }
+    }
+    if (s[i] === '$') {
+      let j = i + 1;
+      let close = -1;
+      while (j < n) {
+        if (s[j] === '\\' && j + 1 < n) {
+          j += 2;
+          continue;
+        }
+        if (s[j] === '$') {
+          close = j;
+          break;
+        }
+        j++;
+      }
+      if (close !== -1) {
+        flushText();
+        tokens.push({ isMath: true, val: s.slice(i, close + 1) });
+        i = close + 1;
+        continue;
+      }
+    }
+    if (s.startsWith('\\(', i)) {
+      const close = s.indexOf('\\)', i + 2);
+      if (close !== -1) {
+        flushText();
+        tokens.push({ isMath: true, val: s.slice(i, close + 2) });
+        i = close + 2;
+        continue;
+      }
+    }
+    if (s.startsWith('\\[', i)) {
+      const close = s.indexOf('\\]', i + 2);
+      if (close !== -1) {
+        flushText();
+        tokens.push({ isMath: true, val: s.slice(i, close + 2) });
+        i = close + 2;
+        continue;
+      }
+    }
+    textBuf += s[i];
+    i++;
+  }
+  flushText();
+
+  // Accumulate visible budget (math expressions count gently by stripped command length)
+  let out = '';
+  let visLen = 0;
+  let truncated = false;
+
+  for (const tok of tokens) {
+    if (tok.isMath) {
+      const approxVis = Math.max(
+        4,
+        Math.min(
+          42,
+          tok.val
+            .replace(/\\[a-zA-Z]+/g, 'x')
+            .replace(/[{}$\\]/g, '')
+            .trim().length
+        )
+      );
+      if (visLen + approxVis <= maxLen + 24 || out.trim().length === 0) {
+        out += tok.val;
+        visLen += approxVis;
+      } else {
+        truncated = true;
+        break;
+      }
+    } else {
+      const remain = maxLen - visLen;
+      if (tok.val.length <= remain) {
+        out += tok.val;
+        visLen += tok.val.length;
+      } else {
+        if (remain > 0) {
+          let cut = tok.val.slice(0, remain);
+          const lastSp = cut.lastIndexOf(' ');
+          if (lastSp > 4) cut = cut.slice(0, lastSp);
+          out += cut;
+        }
+        truncated = true;
+        break;
+      }
+    }
+  }
+
+  out = out.trimEnd();
+  return truncated ? `${out}…` : out;
+}
+
 export function formatScoreVN(n) {
   const num = Number(n) || 0;
   return num.toFixed(2).replace(/\.00$/, '').replace(/(\.\d)0$/, '$1').replace('.', ',');

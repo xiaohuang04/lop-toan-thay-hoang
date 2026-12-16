@@ -808,36 +808,15 @@ export function createLectureSlidesController({ uiHelpers }) {
       const cfg = await api.getAiSettings();
       state.aiConfigured = Boolean(cfg?.configured);
       state.aiModel = cfg?.model || '';
-      const btn = mountEl?.querySelector('#btnLsAiSettings');
-      if (btn) {
-        btn.classList.toggle('is-ai-ready', state.aiConfigured);
-        btn.innerHTML = state.aiConfigured
-          ? `<span>● Gemini AI (PDF): Sẵn sàng</span>`
-          : `<span>⚙ Cài đặt Gemini AI (Đọc PDF)</span>`;
-      }
     } catch {}
   }
 
   function renderLauncherHtml(exams = []) {
-    const aiLabel =
-      state.aiConfigured === true
-        ? '● Gemini AI (PDF): Sẵn sàng'
-        : state.aiConfigured === false
-          ? '⚙ Cài đặt Gemini AI (Đọc PDF)'
-          : '⚙ Cài đặt Gemini AI (Đọc PDF)';
     return `
       <div class="ls-launcher">
         <div class="card ls-hero-card">
           <div class="ls-hero-top is-compact">
             <span class="badge badge-p1">Trình chiếu bài giảng</span>
-            <button
-              type="button"
-              class="btn btn-secondary btn-sm ${state.aiConfigured ? 'is-ai-ready' : ''}"
-              id="btnLsAiSettings"
-              title="Cài đặt Gemini API Key (miễn phí) để đọc mọi file PDF sang LaTeX"
-            >
-              <span>${aiLabel}</span>
-            </button>
           </div>
 
           <div id="lsDropzoneHost" style="margin-top:14px;"></div>
