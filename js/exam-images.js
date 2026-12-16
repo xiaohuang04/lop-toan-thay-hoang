@@ -239,7 +239,8 @@ export function htmlToCleanLatexSource(html) {
   s = s.replace(/<(em|i)>([\s\S]*?)<\/\1>/gi, '\\textit{$2}');
   s = s.replace(/<u>([\s\S]*?)<\/u>/gi, '\\underline{$1}');
   s = s.replace(/<br\s*\/?>/gi, '\n');
-  s = s.replace(/<[^>]+>/g, '');
+  // Strip ONLY known HTML tags so math inequalities like '$a<x$' ... '$y>0$' are never eaten
+  s = s.replace(/<\/?(?:div|span|p|br|hr|strong|b|em|i|u|sub|sup|table|thead|tbody|tr|th|td|img|ul|ol|li|pre|code|figure|figcaption|a)\b[^>]*>/gi, '');
   s = s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/&quot;/g, '"');
   return s.replace(/\n{3,}/g, '\n\n').trim();
 }

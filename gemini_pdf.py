@@ -461,6 +461,7 @@ def _normalize_ai_math_text(text: str) -> str:
         seg = re.sub(r"(\d)\s*°", r"\1^\\circ", seg)
         seg = re.sub(r"(?:\\[,:! ]|\s)+(?=(?<!\\);)", "", seg)
         seg = re.sub(r"(?<!\\);(?:\\[,:! ]|\s)+", ";", seg)
+        seg = seg.replace("<", "&lt;").replace(">", "&gt;")
         return seg
 
     s = re.sub(r"(\$\$[\s\S]*?\$\$|\$[^$\n]+\$|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\))", _clean_math, s)

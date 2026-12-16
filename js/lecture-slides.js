@@ -1,5 +1,5 @@
 import { api } from './api.js?v=20261126l';
-import { escapeHtml, escapeAttr } from './exam-engine.js?v=20261127p';
+import { escapeHtml, escapeAttr, sanitizeMathHtml } from './exam-engine.js?v=20261216p';
 import { cropPdfFiguresFromFile, replaceTokensInExamOrDeck } from './pdf-reader.js?v=20261201b';
 import { mountAnimatedDropzone } from './ux-dropzone.js?v=20261124z2';
 import {
@@ -7,7 +7,7 @@ import {
   readImageFileAsDataUrl,
   scanMissingImages,
   replaceMissingImageInExam,
-} from './exam-images.js?v=20261127q';
+} from './exam-images.js?v=20261216p';
 
 function fileToBase64(file) {
   return new Promise((resolve, reject) => {
@@ -169,6 +169,8 @@ function autoLayoutOptionGrids(container) {
 
 function normalizeMathForSlides(html) {
   if (typeof html !== 'string' || !html) return html;
+  // First: upgrade any legacy \begin{listEX} and escape raw '<'/'>' inside math BEFORE splitting on HTML tags
+  html = sanitizeMathHtml(html);
 
   const OP_MAP = {
     '−': '-',
@@ -288,7 +290,7 @@ function normalizeMathForSlides(html) {
     })
     .join('');
 
-  return transformed;
+  return sanitizeMathHtml(transformed);
 }
 
 function renderShortAnswerCellsHtml(val = '') {

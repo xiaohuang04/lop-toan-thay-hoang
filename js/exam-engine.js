@@ -18,6 +18,176 @@ export function escapeAttr(str) {
   return escapeHtml(str).replace(/'/g, '&#39;');
 }
 
+function formatClientEnumLabel(opt, idx1) {
+  const o = String(opt || '').trim();
+  const mLbl = /label\s*=\s*(?:\{([^}]*)\}|([^,\]]+))/.exec(o);
+  const spec = (mLbl ? mLbl[1] || mLbl[2] || o : o).trim();
+  const alphaLo = String.fromCharCode(97 + ((idx1 - 1) % 26));
+  const alphaHi = String.fromCharCode(65 + ((idx1 - 1) % 26));
+  const arabic = String(idx1);
+  if (!spec || /numeric/i.test(spec)) return `${arabic}.`;
+  if (/\\(?:alph|Alph|arabic)\*/.test(spec)) {
+    return (
+      spec
+        .replace(/\\alph\*/g, alphaLo)
+        .replace(/\\Alph\*/g, alphaHi)
+        .replace(/\\arabic\*/g, arabic)
+        .replace(/\\(?:textbf|bfseries|itshape|emph)\b/g, '')
+        .replace(/[{}]/g, '')
+        .trim() || `${arabic}.`
+    );
+  }
+  const clean = spec
+    .replace(/\\(?:textbf|bfseries|itshape|emph)\b/g, '')
+    .replace(/[{}]/g, '')
+    .trim();
+  if (/\ba\b|^\(?a[\)\.]/.test(clean)) return clean.replace('a', alphaLo);
+  if (/\bA\b|^\(?A[\)\.]/.test(clean)) return clean.replace('A', alphaHi);
+  if (/\b1\b|^\(?1[\)\.]/.test(clean)) return clean.replace('1', arabic);
+  return `${arabic}.`;
+}
+
+/**
+ * Upgrade any legacy saved \begin{listEX}...\end{listEX} blocks into clean enumerate-style HTML lists
+ * and escape raw '<' / '>' inside math delimiters ($...$, $$...$$, \(...\), \[...\])
+ * so browser innerHTML never mistakes '-3<x\le 3' for an unclosed HTML tag '<x...>'.
+ */
+export function sanitizeMathHtml(html) {
+  if (typeof html !== 'string' || !html) return html;
+  let s = html;
+
+  // 1. Upgrade legacy saved \begin{listEX}...\end{listEX} into enumerate-style .tex-list
+  if (s.includes('\\begin{listEX}')) {
+    s = s.replace(
+      /\\begin\{listEX\}(?:\[([^\]]*)\])?(?:\[([^\]]*)\])?([\s\S]*?)\\end\{listEX\}/g,
+      (_, opt1, opt2, inner) => {
+        let labelSpec = '';
+        for (const cand of [opt1, opt2]) {
+          const c = String(cand || '').trim();
+          if (c && !/^\d+$/.test(c)) {
+            labelSpec = c;
+            break;
+          }
+        }
+        const hasTexItem = /\\item\b/.test(inner);
+        const rawParts = hasTexItem
+          ? inner.split(/\\item\b/)
+          : inner.split(/(?:<br\s*\/?>|\n)*\s*•\s*/);
+        const items = [];
+        let idx = 0;
+        for (const rawPart of rawParts) {
+          const seg = rawPart.replace(/^(?:<br\s*\/?>|\s)+|(?:<br\s*\/?>|\s)+$/gi, '').trim();
+          if (!seg) continue;
+          idx += 1;
+          const mCustom = hasTexItem ? /^\[([^\]]+)\]\s*([\s\S]*)$/.exec(seg) : null;
+          const lbl = mCustom ? mCustom[1].trim() : formatClientEnumLabel(labelSpec, idx);
+          const body = mCustom ? mCustom[2].trim() : seg;
+          items.push(
+            `<div class="tex-list-item"><span class="tex-list-lbl">${lbl}</span><div class="tex-list-body">${body}</div></div>`
+          );
+        }
+        if (!items.length) return '';
+        return `<div class="tex-list is-enum">${items.join('')}</div>`;
+      }
+    );
+  }
+
+  // 2. Escape raw '<' and '>' inside math delimiters without touching real HTML tags outside math
+  if (!((s.includes('<') || s.includes('>')) && (s.includes('$') || s.includes('\\(') || s.includes('\\[')))) {
+    return s;
+  }
+
+  const htmlTagRe =
+    /^<\/?(?:div|span|p|br|hr|strong|b|em|i|u|sub|sup|table|thead|tbody|tr|th|td|img|ul|ol|li|pre|code|figure|figcaption|svg|path|a|button|details|summary|h[1-6])\b[^>]*>/i;
+  const blockCloseRe = /^<\/(?:div|td|tr|table|p|li|ul|ol)\b/i;
+
+  let out = '';
+  let i = 0;
+  const n = s.length;
+
+  while (i < n) {
+    if (s[i] === '\\' && i + 1 < n && s[i + 1] === '$') {
+      out += '\\$';
+      i += 2;
+      continue;
+    }
+
+    // Outside math: skip real HTML tags verbatim so '$' inside attributes / base64 URIs never triggers math mode
+    if (s[i] === '<') {
+      const mTag = htmlTagRe.exec(s.slice(i));
+      if (mTag) {
+        out += mTag[0];
+        i += mTag[0].length;
+        continue;
+      }
+    }
+
+    // Display math $$...$$
+    if (s.startsWith('$$', i)) {
+      const close = s.indexOf('$$', i + 2);
+      if (close !== -1) {
+        const inner = s.slice(i + 2, close).replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        out += `$$${inner}$$`;
+        i = close + 2;
+        continue;
+      }
+    }
+
+    // Inline math \(...\)
+    if (s.startsWith('\\(', i)) {
+      const close = s.indexOf('\\)', i + 2);
+      if (close !== -1) {
+        const inner = s.slice(i + 2, close).replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        out += `\\(${inner}\\)`;
+        i = close + 2;
+        continue;
+      }
+    }
+
+    // Display math \[...\]
+    if (s.startsWith('\\[', i)) {
+      const close = s.indexOf('\\]', i + 2);
+      if (close !== -1) {
+        const inner = s.slice(i + 2, close).replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        out += `\\[${inner}\\]`;
+        i = close + 2;
+        continue;
+      }
+    }
+
+    // Inline math $...$ (lookahead for matching closing '$' without crossing block-level HTML closing tags)
+    if (s[i] === '$') {
+      let j = i + 1;
+      let close = -1;
+      while (j < n) {
+        if (s[j] === '\\' && j + 1 < n) {
+          j += 2;
+          continue;
+        }
+        if (s[j] === '<' && blockCloseRe.test(s.slice(j, j + 12))) {
+          break;
+        }
+        if (s[j] === '$') {
+          if (j > i + 1) close = j;
+          break;
+        }
+        j += 1;
+      }
+      if (close !== -1) {
+        const inner = s.slice(i + 1, close).replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        out += `$${inner}$`;
+        i = close + 1;
+        continue;
+      }
+    }
+
+    out += s[i];
+    i += 1;
+  }
+
+  return out;
+}
+
 /**
  * Truncate text/HTML containing LaTeX math ($...$, $$...$$, \(...\), \[...\])
  * WITHOUT ever slicing inside a math delimiter or splitting a word in half.

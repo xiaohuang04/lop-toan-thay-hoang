@@ -1,5 +1,5 @@
 import { REVIEW_CURRICULUM, DEFAULT_BOX_PRESETS } from './review-data.js?v=20261128n';
-import { escapeHtml, escapeAttr, formatShortAnswerSlots, truncateMathSafe } from './exam-engine.js?v=20261215c';
+import { escapeHtml, escapeAttr, formatShortAnswerSlots, truncateMathSafe, sanitizeMathHtml } from './exam-engine.js?v=20261216p';
 import { getParametricShortAnswerPool, generateRandomFromShortAnswers } from './review-param.js?v=20261128c';
 import {
   renderPdfBase64ToPngDataUrl,
@@ -1577,7 +1577,7 @@ export function createMathReviewController({ rootEl, uiHelpers, api, getUser, on
                             ${submitted ? 'disabled' : ''}
                           >
                             <span class="rv-mc-letter">${optLetters[oi]}</span>
-                            <span class="rv-mc-text">${opt}</span>
+                            <span class="rv-mc-text">${sanitizeMathHtml(opt || '')}</span>
                           </button>
                         `;
                       })
@@ -1588,7 +1588,7 @@ export function createMathReviewController({ rootEl, uiHelpers, api, getUser, on
                       ? `
                         <div class="rv-q-exp ${isRight ? 'is-ok' : 'is-err'}">
                           <strong>${isRight ? '✓ Chính xác!' : `✗ Chưa đúng — Đáp án đúng là ${optLetters[q.correctIndex]}.`}</strong>
-                          <div>${q.explanation}</div>
+                          <div>${sanitizeMathHtml(q.explanation || '')}</div>
                         </div>
                       `
                       : ''
@@ -1613,7 +1613,7 @@ export function createMathReviewController({ rootEl, uiHelpers, api, getUser, on
                 <div class="rv-q-card">
                   <div class="rv-q-stem">
                     <span class="rv-q-num">Câu ${qCounter}.</span>
-                    <span>${q.stem}</span>
+                    <span>${sanitizeMathHtml(q.stem || '')}</span>
                   </div>
                   <div class="rv-tf-list">
                     ${q.statements
@@ -1625,7 +1625,7 @@ export function createMathReviewController({ rootEl, uiHelpers, api, getUser, on
                           <div class="rv-tf-item ${stRight ? 'is-correct' : stWrong ? 'is-wrong' : ''}">
                             <div class="rv-tf-main">
                               <span class="rv-tf-lbl">${escapeHtml(st.label)})</span>
-                              <span class="rv-tf-txt">${st.text}</span>
+                              <span class="rv-tf-txt">${sanitizeMathHtml(st.text || '')}</span>
                               <div class="rv-tf-btns">
                                 <button
                                   type="button"
@@ -1649,7 +1649,7 @@ export function createMathReviewController({ rootEl, uiHelpers, api, getUser, on
                               submitted
                                 ? `
                                   <div class="rv-tf-exp ${stRight ? 'is-ok' : 'is-err'}">
-                                    <strong>${stRight ? '✓ Đúng' : `✗ Đáp án chuẩn: ${st.isTrue ? 'Đúng' : 'Sai'}`}</strong> — ${st.explanation}
+                                    <strong>${stRight ? '✓ Đúng' : `✗ Đáp án chuẩn: ${st.isTrue ? 'Đúng' : 'Sai'}`}</strong> — ${sanitizeMathHtml(st.explanation || '')}
                                   </div>
                                 `
                                 : ''
@@ -1683,7 +1683,7 @@ export function createMathReviewController({ rootEl, uiHelpers, api, getUser, on
                 <div class="rv-q-card ${isRight ? 'is-correct' : isWrong ? 'is-wrong' : ''}">
                   <div class="rv-q-stem">
                     <span class="rv-q-num">Câu ${qCounter}.</span>
-                    <span>${q.question}</span>
+                    <span>${sanitizeMathHtml(q.question || '')}</span>
                   </div>
                   ${
                     submitted
@@ -1695,7 +1695,7 @@ export function createMathReviewController({ rootEl, uiHelpers, api, getUser, on
                           <span class="rv-verdict-pill ${isRight ? 'is-ok' : 'is-err'}">${isRight ? '✓ Chính xác' : '✗ Sai'}</span>
                           ${!isRight ? `<div class="sa-review-ans">Đáp án đúng: <strong class="sa-review-ans-val">${escapeHtml(q.correctAnswer)}</strong></div>` : ''}
                         </div>
-                        ${q.explanation ? `<div class="rv-gen-sol-box" style="margin-top:10px;"><div class="rv-gen-sol-title">Lời giải chi tiết</div><div class="rv-gen-sol-body">${q.explanation}</div></div>` : ''}
+                        ${q.explanation ? `<div class="rv-gen-sol-box" style="margin-top:10px;"><div class="rv-gen-sol-title">Lời giải chi tiết</div><div class="rv-gen-sol-body">${sanitizeMathHtml(q.explanation)}</div></div>` : ''}
                       `
                       : `
                         <div class="sa-box-wrap is-direct-slots rv-sa-slots-wrap">

@@ -105,7 +105,7 @@ import {
   appendImageToQuestion,
   removeImageFromQuestion,
   normalizeQuestionForLatexEditor,
-} from './exam-images.js?v=20261128d';
+} from './exam-images.js?v=20261216p';
 
 const SAMPLE_EXTEST_TEX = `\\title{Đề luyện tập Toán 12 — Nạp từ LaTeX ex\\_test}
 

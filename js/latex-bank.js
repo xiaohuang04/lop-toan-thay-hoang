@@ -1,5 +1,5 @@
 import { MATH_CURRICULUM } from './curriculum-data.js?v=20261128a';
-import { escapeHtml, escapeAttr, truncateMathSafe } from './exam-engine.js?v=20261215c';
+import { escapeHtml, escapeAttr, truncateMathSafe, sanitizeMathHtml } from './exam-engine.js?v=20261216p';
 import {
   renderPdfBase64ToPngDataUrl,
   renderPdfBase64AllPagesToPngs,
@@ -241,6 +241,51 @@ function cleanClientLatexFragment(raw) {
       .map((p, idx) => `<div class="tex-list-item"><span class="tex-list-lbl">${lbls[idx] || idx + 1})</span><div class="tex-list-body">${p}</div></div>`)
       .join('')}</div>`;
   });
+
+  // enumerate / itemize / listEX (supports nested lists and optional [...] args)
+  const listRe = /\\begin\{(itemize|enumerate|listEX)\}(?:\[([^\]]*)\])?(?:\[([^\]]*)\])?((?:(?!\\begin\{(?:itemize|enumerate|listEX)\})[\s\S])*?)\\end\{\1\}/g;
+  for (let pass = 0; pass < 8; pass++) {
+    let changed = false;
+    s = s.replace(listRe, (_, env, opt1, opt2, body) => {
+      changed = true;
+      const isEnum = env === 'enumerate' || env === 'listEX';
+      let labelSpec = '';
+      if (env === 'listEX') {
+        for (const cand of [opt1, opt2]) {
+          const c = String(cand || '').trim();
+          if (c && !/^\d+$/.test(c)) {
+            labelSpec = c;
+            break;
+          }
+        }
+      } else {
+        labelSpec = String(opt1 || opt2 || '').trim();
+      }
+      const parts = body.split(/\\item\b/).map((x) => x.trim()).filter(Boolean);
+      if (!parts.length) return '';
+      let idx = 0;
+      const htmlItems = parts.map((seg) => {
+        idx += 1;
+        const mCustom = /^\[([^\]]+)\]\s*([\s\S]*)$/.exec(seg);
+        if (mCustom) {
+          return `<div class="tex-list-item"><span class="tex-list-lbl">${mCustom[1].trim()}</span><div class="tex-list-body">${mCustom[2].trim()}</div></div>`;
+        }
+        if (isEnum) {
+          let lbl = `${idx}.`;
+          const cleanSpec = labelSpec.replace(/\\(?:textbf|bfseries|itshape|emph)\b/g, '').replace(/[{}]/g, '').trim();
+          if (/\ba\b|^\(?a[\)\.]/.test(cleanSpec)) lbl = cleanSpec.replace('a', String.fromCharCode(96 + idx));
+          else if (/\bA\b|^\(?A[\)\.]/.test(cleanSpec)) lbl = cleanSpec.replace('A', String.fromCharCode(64 + idx));
+          else if (/\\alph\*/.test(labelSpec)) lbl = cleanSpec.replace(/\\alph\*/g, String.fromCharCode(96 + idx));
+          else if (/\\Alph\*/.test(labelSpec)) lbl = cleanSpec.replace(/\\Alph\*/g, String.fromCharCode(64 + idx));
+          else if (/\\arabic\*/.test(labelSpec)) lbl = cleanSpec.replace(/\\arabic\*/g, String(idx));
+          return `<div class="tex-list-item"><span class="tex-list-lbl">${lbl}</span><div class="tex-list-body">${seg}</div></div>`;
+        }
+        return `<div class="tex-list-item"><span class="tex-list-lbl is-bullet">•</span><div class="tex-list-body">${seg}</div></div>`;
+      });
+      return `<div class="tex-list ${isEnum ? 'is-enum' : 'is-itemize'}">${htmlItems.join('')}</div>`;
+    });
+    if (!changed) break;
+  }
 
   // Convert \\ outside aligned/array environments into <br>
   s = s.replace(/\\\\(?:\s*\[[^\]]*\])?/g, (m, offset, full) => {
@@ -654,7 +699,7 @@ export function createLatexBankController({ rootEl, api, uiHelpers, onExamPushed
               return `
                 <div class="qb-mcq-opt ${isAns ? 'is-correct' : ''}">
                   <span class="qb-opt-key">${escapeHtml(opt.key)}</span>
-                  <div class="qb-opt-txt">${opt.text || ''}</div>
+                  <div class="qb-opt-txt">${sanitizeMathHtml(opt.text || '')}</div>
                 </div>
               `;
             })
@@ -669,7 +714,7 @@ export function createLatexBankController({ rootEl, api, uiHelpers, onExamPushed
               (st) => `
                 <div class="qb-tf-row">
                   <span class="qb-tf-key">${escapeHtml(st.key)})</span>
-                  <div class="qb-tf-txt">${st.text || ''}</div>
+                  <div class="qb-tf-txt">${sanitizeMathHtml(st.text || '')}</div>
                   <span class="qb-tf-ans ${st.answer ? 'is-true' : 'is-false'}">${st.answer ? 'Đúng' : 'Sai'}</span>
                 </div>
               `
@@ -688,7 +733,7 @@ export function createLatexBankController({ rootEl, api, uiHelpers, onExamPushed
       bodyInner = `
         <div class="qb-short-ans is-essay">
           <span>Đáp số:</span>
-          <div>${p.answer}</div>
+          <div>${sanitizeMathHtml(p.answer)}</div>
         </div>
       `;
     }
@@ -696,11 +741,11 @@ export function createLatexBankController({ rootEl, api, uiHelpers, onExamPushed
     const showSol = state.expandAllSolutions || state.openSolutions.has(q.id);
     const solHtml =
       p.explanation && showSol
-        ? `<div class="qb-sol-box"><div class="qb-sol-box-head"><span>LỜI GIẢI</span><button type="button" class="qb-sol-close-link" data-qb-toggle-sol="${escapeAttr(q.id)}">Thu gọn</button></div>${p.explanation}</div>`
+        ? `<div class="qb-sol-box"><div class="qb-sol-box-head"><span>LỜI GIẢI</span><button type="button" class="qb-sol-close-link" data-qb-toggle-sol="${escapeAttr(q.id)}">Thu gọn</button></div>${sanitizeMathHtml(p.explanation)}</div>`
         : '';
 
     return `
-      <div class="qb-q-stem q-stem">${p.stem || ''}</div>
+      <div class="qb-q-stem q-stem">${sanitizeMathHtml(p.stem || '')}</div>
       ${p.figureHtml ? `<div class="qb-q-fig">${p.figureHtml}</div>` : ''}
       ${bodyInner}
       ${solHtml}
@@ -3411,7 +3456,7 @@ export function createLatexBankController({ rootEl, api, uiHelpers, onExamPushed
                 return `
                   <div class="qb-mcq-opt ${isAns ? 'is-correct' : ''}">
                     <span class="qb-opt-key">${escapeHtml(opt.key)}</span>
-                    <div class="qb-opt-txt">${opt.text || ''}</div>
+                    <div class="qb-opt-txt">${sanitizeMathHtml(opt.text || '')}</div>
                   </div>
                 `;
               })
@@ -3426,7 +3471,7 @@ export function createLatexBankController({ rootEl, api, uiHelpers, onExamPushed
                 (st) => `
                   <div class="qb-tf-row">
                     <span class="qb-tf-key">${escapeHtml(st.key)})</span>
-                    <div class="qb-tf-txt">${st.text || ''}</div>
+                    <div class="qb-tf-txt">${sanitizeMathHtml(st.text || '')}</div>
                     <span class="qb-tf-ans ${st.answer ? 'is-true' : 'is-false'}">${st.answer ? 'Đúng' : 'Sai'}</span>
                   </div>
                 `
@@ -3445,7 +3490,7 @@ export function createLatexBankController({ rootEl, api, uiHelpers, onExamPushed
         ansBody = `
           <div class="qb-short-ans is-essay">
             <span>Đáp số:</span>
-            <div>${p.answer}</div>
+            <div>${sanitizeMathHtml(p.answer)}</div>
           </div>
         `;
       }
@@ -3458,13 +3503,13 @@ export function createLatexBankController({ rootEl, api, uiHelpers, onExamPushed
               <span class="qb-zoom-sol-line" aria-hidden="true"></span>
               ${q.answerSummary ? `<span class="qb-ans-chip">${escapeHtml(q.answerSummary)}</span>` : ''}
             </div>
-            <div class="qb-zoom-sol-body">${p.explanation}</div>
+            <div class="qb-zoom-sol-body">${sanitizeMathHtml(p.explanation)}</div>
           </div>
         `
         : '';
 
       return `
-        <div class="qb-zoom-stem q-stem">${p.stem || ''}</div>
+        <div class="qb-zoom-stem q-stem">${sanitizeMathHtml(p.stem || '')}</div>
         ${p.figureHtml ? `<div class="qb-q-fig">${p.figureHtml}</div>` : ''}
         ${ansBody}
         ${solBlock}

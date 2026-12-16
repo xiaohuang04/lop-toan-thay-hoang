@@ -707,16 +707,27 @@ def clean_latex_fragment(
 
     s = re.sub(r"\\begin\{itemchoice\}([\s\S]*?)\\end\{itemchoice\}", _itemchoice_sub, s)
 
-    # Handle itemize / enumerate cleanly (supports nested lists, [a)], [(a)], [1.], label=\alph*), and \item[custom])
+    # Handle itemize / enumerate / listEX cleanly (supports nested lists, [a)], [(a)], [1.], label=\alph*), listEX[cols], and \item[custom])
     list_tokens: dict[str, str] = {}
     innermost_list_re = re.compile(
-        r"\\begin\{(itemize|enumerate)\}(?:\[([^\]]*)\])?((?:(?!\\begin\{(?:itemize|enumerate)\})[\s\S])*?)\\end\{\1\}"
+        r"\\begin\{(itemize|enumerate|listEX)\}(?:\[([^\]]*)\])?(?:\[([^\]]*)\])?((?:(?!\\begin\{(?:itemize|enumerate|listEX)\})[\s\S])*?)\\end\{\1\}"
     )
 
     def _list_sub(m: re.Match) -> str:
         env = m.group(1)
-        opt = (m.group(2) or "").strip()
-        inner = m.group(3)
+        opt1 = (m.group(2) or "").strip()
+        opt2 = (m.group(3) or "").strip()
+        inner = m.group(4)
+        if env == "listEX":
+            # In ex_test, \begin{listEX}[2] specifies column count; pick non-numeric opt as label spec if present
+            opt = ""
+            for cand in (opt1, opt2):
+                if cand and not re.fullmatch(r"\d+", cand):
+                    opt = cand
+                    break
+        else:
+            opt = opt1 or opt2
+        is_enum_like = env in ("enumerate", "listEX")
         rendered_items: list[str] = []
         enum_idx = 0
         for raw_item in re.split(r"\\item\b", inner):
@@ -732,7 +743,7 @@ def clean_latex_fragment(
                     f'<div class="tex-list-item"><span class="tex-list-lbl">{lbl}</span>'
                     f'<div class="tex-list-body">{body_html}</div></div>'
                 )
-            elif env == "enumerate":
+            elif is_enum_like:
                 lbl = _format_enum_label(opt, enum_idx)
                 body_html = clean_latex_fragment(seg, tikz_tokens, missing_imgs)
                 rendered_items.append(
@@ -747,7 +758,7 @@ def clean_latex_fragment(
                 )
         if not rendered_items:
             return ""
-        cls = "is-enum" if env == "enumerate" else "is-itemize"
+        cls = "is-enum" if is_enum_like else "is-itemize"
         tok = f" EDULABLISTTOKEN{len(list_tokens)}END "
         list_tokens[tok.strip()] = f'<div class="tex-list {cls}">{"".join(rendered_items)}</div>'
         return tok
@@ -778,8 +789,8 @@ def clean_latex_fragment(
     s = re.sub(r"\s*\\par\b\s*", "<br/>", s)
 
     # Clean any stray unmatched list environments
-    s = re.sub(r"\\begin\{(?:enumerate|itemize)\}(?:\[[^\]]*\])?", "", s)
-    s = re.sub(r"\\end\{(?:enumerate|itemize)\}", "", s)
+    s = re.sub(r"\\begin\{(?:enumerate|itemize|listEX)\}(?:\[[^\]]*\]){0,2}", "", s)
+    s = re.sub(r"\\end\{(?:enumerate|itemize|listEX)\}", "", s)
     s = re.sub(r"\\item\s*\[([^\]]+)\]\s*", r"<br/><strong>\1</strong> ", s)
     s = re.sub(r"\\item\b\s*", "<br/>• ", s)
 
@@ -911,7 +922,14 @@ def _expand_heva_hoac_macros(s: str) -> str:
 
 def _escape_html_angles_in_math(s: str) -> str:
     """Escape raw '<' and '>' ONLY inside math delimiters ($...$, $$...$$, \\(...\\), \\[...\\])
-    so browser innerHTML never mistakes '$0<x<2$' or '$a<b$' for an HTML tag."""
+    so browser innerHTML never mistakes '$0<x<2$' or '$-3<x\\le 3$' for an HTML tag,
+    while skipping real HTML tags outside math (including data-URI attributes)."""
+    if not s or ("<" not in s and ">" not in s):
+        return s
+    html_tag_re = re.compile(
+        r"</?(?:div|span|p|br|hr|strong|b|em|i|u|sub|sup|table|thead|tbody|tr|th|td|img|ul|ol|li|pre|code|figure|figcaption)\b[^>]*>",
+        flags=re.IGNORECASE,
+    )
     out: list[str] = []
     i = 0
     n = len(s)
@@ -921,6 +939,14 @@ def _escape_html_angles_in_math(s: str) -> str:
     in_bracket = False
 
     while i < n:
+        in_math = in_dollar or in_ddollar or in_paren or in_bracket
+        # Outside math: skip real HTML tags intact so '$' inside attributes/base64 never toggles math mode
+        if not in_math and s[i] == "<":
+            m_tag = html_tag_re.match(s, i)
+            if m_tag:
+                out.append(m_tag.group(0))
+                i = m_tag.end()
+                continue
         if s[i] == "\\" and i + 1 < n and s[i + 1] == "$":
             out.append("\\$")
             i += 2
@@ -1465,6 +1491,20 @@ def compile_exam_latex_fields(
                 else:
                     q["explanation"] = ""
                     q["explanationTexHash"] = ""
+
+            # 4. Ensure raw '<' / '>' inside math in options, statements, and non-Tex fields are escaped
+            if isinstance(q.get("stem"), str):
+                q["stem"] = _escape_html_angles_in_math(q["stem"])
+            if isinstance(q.get("explanation"), str):
+                q["explanation"] = _escape_html_angles_in_math(q["explanation"])
+            if isinstance(q.get("options"), list):
+                for o in q["options"]:
+                    if isinstance(o, dict) and isinstance(o.get("text"), str):
+                        o["text"] = _escape_html_angles_in_math(o["text"])
+            if isinstance(q.get("statements"), list):
+                for st in q["statements"]:
+                    if isinstance(st, dict) and isinstance(st.get("text"), str):
+                        st["text"] = _escape_html_angles_in_math(st["text"])
 
     pending_pdfs: dict[str, str] = {}
     batch_pdf: dict | None = None
@@ -2548,6 +2588,24 @@ def parse_structured_exam_text(raw_text: str, filename: str = "", source_format:
         for q in part4:
             q["stem"] = _restore_html(q["stem"])
             q["explanation"] = _restore_html(q["explanation"])
+
+    # Always escape raw '<' and '>' inside math delimiters (e.g. $-3<x\le 3$) for Word/PDF imports
+    for q in part1:
+        q["stem"] = _escape_html_angles_in_math(q["stem"])
+        q["explanation"] = _escape_html_angles_in_math(q["explanation"])
+        for o in q["options"]:
+            o["text"] = _escape_html_angles_in_math(o["text"])
+    for q in part2:
+        q["stem"] = _escape_html_angles_in_math(q["stem"])
+        q["explanation"] = _escape_html_angles_in_math(q["explanation"])
+        for st in q["statements"]:
+            st["text"] = _escape_html_angles_in_math(st["text"])
+    for q in part3:
+        q["stem"] = _escape_html_angles_in_math(q["stem"])
+        q["explanation"] = _escape_html_angles_in_math(q["explanation"])
+    for q in part4:
+        q["stem"] = _escape_html_angles_in_math(q["stem"])
+        q["explanation"] = _escape_html_angles_in_math(q["explanation"])
 
     if len(part1) + len(part2) + len(part3) + len(part4) == 0:
         raise ValueError(

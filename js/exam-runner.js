@@ -1,13 +1,14 @@
 import {
   escapeHtml,
   escapeAttr,
+  sanitizeMathHtml,
   formatScoreVN,
   formatTime,
   formatDateTimeVN,
   formatShortAnswerSlots,
   prepareExamInstance,
   gradeExam,
-} from './exam-engine.js?v=20261127p';
+} from './exam-engine.js?v=20261216p';
 import { renderFlipClockHtml, updateFlipClock } from './ux-effects.js?v=20261125l';
 
 export function createExamRunner({ rootEl, uiHelpers }) {
@@ -741,7 +742,7 @@ export function createExamRunner({ rootEl, uiHelpers }) {
               : `<button class="flag-btn ${isFlagged ? 'flagged' : ''}" data-flag="${q.id}">⚑ ${isFlagged ? 'Đã đánh dấu' : 'Đánh dấu'}</button>`
           }
         </div>
-        <div class="q-stem">${q.stem}</div>
+        <div class="q-stem">${sanitizeMathHtml(q.stem || '')}</div>
         ${q.figureHtml ? `<div class="q-figures-wrap">${q.figureHtml}</div>` : ''}
         <div class="mcq-grid">
           ${q.options
@@ -756,7 +757,7 @@ export function createExamRunner({ rootEl, uiHelpers }) {
               return `
                 <button class="mcq-option ${cls}" data-p1-q="${q.id}" data-p1-opt="${opt.key}" ${isReview ? 'disabled' : ''}>
                   <span class="mcq-letter">${opt.key}</span>
-                  <span>${opt.text}</span>
+                  <span>${sanitizeMathHtml(opt.text || '')}</span>
                 </button>
               `;
             })
@@ -791,7 +792,7 @@ export function createExamRunner({ rootEl, uiHelpers }) {
               : `<button class="flag-btn ${isFlagged ? 'flagged' : ''}" data-flag="${q.id}">⚑ ${isFlagged ? 'Đã đánh dấu' : 'Đánh dấu'}</button>`
           }
         </div>
-        <div class="q-stem">${q.stem}</div>
+        <div class="q-stem">${sanitizeMathHtml(q.stem || '')}</div>
         ${q.figureHtml ? `<div class="q-figures-wrap">${q.figureHtml}</div>` : ''}
         <div class="tf-list">
           ${q.statements
@@ -803,7 +804,7 @@ export function createExamRunner({ rootEl, uiHelpers }) {
                 <div class="tf-row ${rowCls}">
                   <div class="tf-text">
                     <span class="tf-label">${st.key})</span>
-                    <span>${st.text}</span>
+                    <span>${sanitizeMathHtml(st.text || '')}</span>
                     ${
                       stRes
                         ? `<span class="tf-key-note" style="color:${stRes.isRight ? 'var(--success)' : 'var(--danger)'}">
@@ -846,7 +847,7 @@ export function createExamRunner({ rootEl, uiHelpers }) {
               : `<button class="flag-btn ${isFlagged ? 'flagged' : ''}" data-flag="${q.id}">⚑ ${isFlagged ? 'Đã đánh dấu' : 'Đánh dấu'}</button>`
           }
         </div>
-        <div class="q-stem">${q.stem}</div>
+        <div class="q-stem">${sanitizeMathHtml(q.stem || '')}</div>
         ${q.figureHtml ? `<div class="q-figures-wrap">${q.figureHtml}</div>` : ''}
         ${
           isReview
@@ -895,8 +896,8 @@ export function createExamRunner({ rootEl, uiHelpers }) {
     const isFlagged = state.flagged.has(q.id);
     const hasSolOrAns = Boolean((q.explanation || '').trim() || (q.answer || '').trim());
     const solContent = `
-      ${q.answer ? `<div style="margin-bottom:${q.explanation ? '8px' : '0'};"><strong>Đáp số:</strong> ${q.answer}</div>` : ''}
-      ${q.explanation || ''}
+      ${q.answer ? `<div style="margin-bottom:${q.explanation ? '8px' : '0'};"><strong>Đáp số:</strong> ${sanitizeMathHtml(q.answer)}</div>` : ''}
+      ${sanitizeMathHtml(q.explanation || '')}
     `;
     return `
       <article class="q-card ${isFlagged && !isReview ? 'is-flagged' : ''}" id="q-${q.id}">
@@ -911,7 +912,7 @@ export function createExamRunner({ rootEl, uiHelpers }) {
               : `<button class="flag-btn ${isFlagged ? 'flagged' : ''}" data-flag="${q.id}">⚑ ${isFlagged ? 'Đã đánh dấu' : 'Đánh dấu'}</button>`
           }
         </div>
-        <div class="q-stem">${q.stem}</div>
+        <div class="q-stem">${sanitizeMathHtml(q.stem || '')}</div>
         ${q.figureHtml ? `<div class="q-figures-wrap">${q.figureHtml}</div>` : ''}
         ${
           !isReview && state.isPreview && hasSolOrAns
@@ -932,7 +933,7 @@ export function createExamRunner({ rootEl, uiHelpers }) {
     return `
       <div class="solution-box">
         <div class="solution-title">Lời giải chi tiết</div>
-        <div>${explanation}</div>
+        <div>${sanitizeMathHtml(explanation || '')}</div>
       </div>
     `;
   }

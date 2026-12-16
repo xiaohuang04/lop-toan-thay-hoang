@@ -1,7 +1,7 @@
 import { api, setToken } from './api.js?v=20261216k';
-import { createExamRunner } from './exam-runner.js?v=20261204i';
-import { createTeacherController } from './teacher-ui.js?v=20261216k';
-import { createLatexBankController } from './latex-bank.js?v=20261216n';
+import { createExamRunner } from './exam-runner.js?v=20261216p';
+import { createTeacherController } from './teacher-ui.js?v=20261216p';
+import { createLatexBankController } from './latex-bank.js?v=20261216p';
 import { createStudentController } from './student-ui.js?v=20261205a';
 import {
   registerPwaServiceWorker,
@@ -11,10 +11,10 @@ import { createHtmlLabController } from './html-lab.js?v=20261127u';
 import { createGameHubController } from './game-hub.js?v=20261213e';
 import { createTeachingLogController } from './teaching-log.js?v=20261125h';
 import { createGradebookController } from './gradebook.js?v=20261127u';
-import { createLectureSlidesController } from './lecture-slides.js?v=20261216k';
+import { createLectureSlidesController } from './lecture-slides.js?v=20261216p';
 import { createOmrGraderController } from './omr-grader.js?v=20261212g';
-import { createMathReviewController } from './math-review.js?v=20261215c';
-import { escapeHtml, escapeAttr, formatDateOnlyVN, parseVnDateOnlyToIso } from './exam-engine.js?v=20261215c';
+import { createMathReviewController } from './math-review.js?v=20261216p';
+import { escapeHtml, escapeAttr, formatDateOnlyVN, parseVnDateOnlyToIso } from './exam-engine.js?v=20261216p';
 import { mountAnimatedDropzone } from './ux-dropzone.js?v=20261124z2';
 import { mountAvatarCropper } from './avatar-cropper.js?v=20261124z2';
 import {
