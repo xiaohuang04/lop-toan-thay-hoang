@@ -556,7 +556,7 @@ function renderQuestionBlockHtml(part, item, { dock, dockWidth, demoMarks, shown
   `;
 }
 
-export function createLectureSlidesController({ uiHelpers }) {
+export function createLectureSlidesController({ uiHelpers, onReturnTab } = {}) {
   const { showToast, renderMath, fitInlineMath, openAiSettingsModal } = uiHelpers;
 
   const state = {
@@ -591,6 +591,7 @@ export function createLectureSlidesController({ uiHelpers }) {
     justRevealedKey: null,
     justRevealedSolKey: null,
     lastRenderedSlideIdx: -1,
+    returnTab: null,
   };
 
   let mountEl = null;
@@ -601,7 +602,62 @@ export function createLectureSlidesController({ uiHelpers }) {
   let laserLeaveHandler = null;
   let laserResizeHandler = null;
   let laserRafId = 0;
+  let fsCursorIdleTimer = 0;
+  let fsCursorActivityHandler = null;
   let currentExamsRef = [];
+  const FS_CURSOR_IDLE_MS = 5000;
+
+  function scheduleFsCursorHide() {
+    if (fsCursorIdleTimer) {
+      clearTimeout(fsCursorIdleTimer);
+      fsCursorIdleTimer = 0;
+    }
+    if (!state.deck || !state.isFullscreen) {
+      document.body.classList.remove('ls-fs-cursor-hidden');
+      return;
+    }
+    fsCursorIdleTimer = window.setTimeout(() => {
+      fsCursorIdleTimer = 0;
+      if (state.deck && state.isFullscreen) {
+        document.body.classList.add('ls-fs-cursor-hidden');
+      }
+    }, FS_CURSOR_IDLE_MS);
+  }
+
+  function stopFsCursorAutoHide() {
+    if (fsCursorIdleTimer) {
+      clearTimeout(fsCursorIdleTimer);
+      fsCursorIdleTimer = 0;
+    }
+    document.body.classList.remove('ls-fs-cursor-hidden');
+    if (fsCursorActivityHandler) {
+      window.removeEventListener('mousemove', fsCursorActivityHandler);
+      window.removeEventListener('pointermove', fsCursorActivityHandler);
+      window.removeEventListener('mousedown', fsCursorActivityHandler);
+      window.removeEventListener('wheel', fsCursorActivityHandler);
+      window.removeEventListener('touchstart', fsCursorActivityHandler);
+      fsCursorActivityHandler = null;
+    }
+  }
+
+  function syncFsCursorAutoHide() {
+    if (!state.deck || !state.isFullscreen) {
+      stopFsCursorAutoHide();
+      return;
+    }
+    if (!fsCursorActivityHandler) {
+      fsCursorActivityHandler = () => {
+        document.body.classList.remove('ls-fs-cursor-hidden');
+        scheduleFsCursorHide();
+      };
+      window.addEventListener('mousemove', fsCursorActivityHandler, { passive: true });
+      window.addEventListener('pointermove', fsCursorActivityHandler, { passive: true });
+      window.addEventListener('mousedown', fsCursorActivityHandler, { passive: true });
+      window.addEventListener('wheel', fsCursorActivityHandler, { passive: true });
+      window.addEventListener('touchstart', fsCursorActivityHandler, { passive: true });
+      scheduleFsCursorHide();
+    }
+  }
 
   function getSlides() {
     return buildSlidesFromDeck(state.deck, state.partChunk);
@@ -629,11 +685,13 @@ export function createLectureSlidesController({ uiHelpers }) {
       state.isFullscreen = true;
       state.fsMode = 'f11';
       document.body.classList.add('ls-fs-body-lock');
+      syncFsCursorAutoHide();
       renderCurrent();
     } else if (!f11Now && state.isFullscreen && state.fsMode === 'f11') {
       state.isFullscreen = false;
       state.fsMode = null;
       document.body.classList.remove('ls-fs-body-lock');
+      stopFsCursorAutoHide();
       renderCurrent();
     }
   }
@@ -648,6 +706,7 @@ export function createLectureSlidesController({ uiHelpers }) {
     state.isFullscreen = false;
     state.fsMode = null;
     document.body.classList.remove('ls-fs-body-lock');
+    stopFsCursorAutoHide();
     if (rerender) renderCurrent();
   }
 
@@ -655,6 +714,7 @@ export function createLectureSlidesController({ uiHelpers }) {
     state.isFullscreen = true;
     state.fsMode = isBrowserF11Fullscreen() ? 'f11' : 'css';
     document.body.classList.add('ls-fs-body-lock');
+    syncFsCursorAutoHide();
     renderCurrent();
 
     if (state.fsMode === 'f11') return;
@@ -749,6 +809,7 @@ export function createLectureSlidesController({ uiHelpers }) {
       state.isFullscreen = true;
       state.fsMode = 'f11';
       document.body.classList.add('ls-fs-body-lock');
+      syncFsCursorAutoHide();
     }
     renderCurrent();
   }
@@ -816,30 +877,12 @@ export function createLectureSlidesController({ uiHelpers }) {
   function renderLauncherHtml(exams = []) {
     return `
       <div class="ls-launcher">
-        <div class="card ls-hero-card">
-          <div class="ls-hero-top is-compact">
-            <span class="badge badge-p1">Trình chiếu bài giảng</span>
-          </div>
-
-          <div id="lsDropzoneHost" style="margin-top:14px;"></div>
-
-          <details class="ls-paste-details">
-            <summary>Hoặc dán nhanh mã LaTeX / văn bản đề bài</summary>
-            <div style="margin-top:10px; display:flex; flex-direction:column; gap:10px;">
-              <textarea id="lsPasteInput" class="input-control" rows="5" placeholder="Dán mã LaTeX ex_test (\\begin{ex}...\\end{ex}) hoặc nội dung văn bản có PHẦN I / II / III / IV, Câu 1..."></textarea>
-              <div style="display:flex; justify-content:flex-end;">
-                <button type="button" class="btn btn-primary btn-sm" id="btnParsePastedSlides">Tạo slide trình chiếu →</button>
-              </div>
-            </div>
-          </details>
-        </div>
-
         ${
           exams.length > 0
             ? `
-              <div class="card panel-card" style="margin-top:16px;">
-                <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:12px; flex-wrap:wrap;">
-                  <strong style="font-size:0.95rem;">Hoặc trình chiếu ngay từ Ngân hàng đề thi (${exams.length})</strong>
+              <div class="card panel-card">
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:14px; flex-wrap:wrap;">
+                  <strong style="font-size:0.98rem;">Trình chiếu từ Kho đề thi (${exams.length})</strong>
                 </div>
                 <div class="ls-exam-pick-grid">
                   ${exams
@@ -877,7 +920,12 @@ export function createLectureSlidesController({ uiHelpers }) {
                 </div>
               </div>
             `
-            : ''
+            : `
+              <div class="card panel-card" style="text-align:center; padding:42px 24px;">
+                <div style="font-weight:700; font-size:0.98rem; color:var(--text);">Chưa có đề thi nào để trình chiếu</div>
+                <p style="font-size:0.86rem; color:var(--text-muted); margin:8px 0 0;">Hãy nạp đề ở mục <strong>Đề thi</strong> để chọn trình chiếu tại đây.</p>
+              </div>
+            `
         }
       </div>
     `;
@@ -926,7 +974,7 @@ export function createLectureSlidesController({ uiHelpers }) {
         <!-- Compact Single-Row Control Toolbar -->
         <div class="ls-toolbar" id="lsToolbar">
           <div class="ls-tb-left">
-            <button type="button" class="icon-back-btn is-sm" id="btnLsBack" data-tooltip="Đổi đề" aria-label="Quay lại chọn đề khác">
+            <button type="button" class="icon-back-btn is-sm" id="btnLsBack" data-tooltip="${state.returnTab === 'exam' ? 'Quay về đề thi' : 'Đổi đề'}" aria-label="${state.returnTab === 'exam' ? 'Quay về đề thi' : 'Quay lại chọn đề khác'}">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/>
               </svg>
@@ -1258,78 +1306,13 @@ export function createLectureSlidesController({ uiHelpers }) {
   }
 
   function bindLauncherEvents() {
-    mountEl.querySelector('#btnLsAiSettings')?.addEventListener('click', () => {
-      openAiSettingsModal?.({
-        onSaved: (cfg) => {
-          state.aiConfigured = Boolean(cfg?.configured);
-          state.aiModel = cfg?.model || '';
-          renderCurrent();
-        },
-      });
-    });
-    if (state.aiConfigured === null) {
-      refreshAiStatus();
-    }
-
-    const dzHost = mountEl.querySelector('#lsDropzoneHost');
-    if (dzHost) {
-      mountAnimatedDropzone(dzHost, {
-        inputId: 'inpLectureSlideFile',
-        accept: '.docx,.pdf,.tex,.txt',
-        multiple: false,
-        idleTitle: 'Kéo thả file đề vào đây để tạo slide trình chiếu',
-        dragTitle: 'Thả file để tách câu hỏi ngay',
-        subNote: 'Word (.docx) · PDF (.pdf — Gemini AI) · LaTeX (.tex)',
-        hintText: '',
-        maxBytes: 24 * 1024 * 1024,
-        onProcess: async (file) => {
-          if (!file) return null;
-          return await handleFileImport(file);
-        },
-        onComplete: (res) => {
-          if (res?.deck) {
-            const d = res.deck;
-            const total =
-              (d.part1?.length || 0) + (d.part2?.length || 0) + (d.part3?.length || 0) + (d.part4?.length || 0);
-            showToast(`Đã tách thành công ${total} câu hỏi thành trang trình chiếu!`, 'success');
-            openDeck(d, res.warnings || [], res.latexSource || '');
-          }
-        },
-        onError: (err) => {
-          showToast(err?.message || 'Không thể tách câu hỏi từ tệp này.', 'error');
-          if (err?.code === 'MISSING_GEMINI_KEY') {
-            openAiSettingsModal?.({
-              onSaved: (cfg) => {
-                state.aiConfigured = Boolean(cfg?.configured);
-                state.aiModel = cfg?.model || '';
-                renderCurrent();
-              },
-            });
-          }
-        },
-      });
-    }
-
-    mountEl.querySelector('#btnParsePastedSlides')?.addEventListener('click', async () => {
-      const raw = mountEl.querySelector('#lsPasteInput')?.value.trim() || '';
-      if (!raw) {
-        showToast('Vui lòng dán nội dung đề bài hoặc mã LaTeX.', 'error');
-        return;
-      }
-      try {
-        const fmt = raw.includes('\\begin{ex}') ? 'latex' : 'pdf';
-        const res = await api.parsePresentation({ format: fmt, content: raw, filename: 'Đề dán trực tiếp' });
-        openDeck(res.deck, res.warnings || []);
-        showToast('Đã tạo trang trình chiếu thành công!', 'success');
-      } catch (err) {
-        showToast(err.message || 'Không tách được câu hỏi từ nội dung đã dán.', 'error');
-      }
-    });
-
     mountEl.querySelectorAll('[data-present-exam]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const ex = currentExamsRef.find((e) => e.id === btn.dataset.presentExam);
-        if (ex) openExamAsDeck(ex);
+        if (ex) {
+          state.returnTab = null;
+          openExamAsDeck(ex);
+        }
       });
     });
   }
@@ -1784,6 +1767,8 @@ export function createLectureSlidesController({ uiHelpers }) {
   function bindStageEvents() {
     mountEl.querySelector('#btnLsBack')?.addEventListener('click', () => {
       exitAllFullscreen({ rerender: false });
+      const targetReturnTab = state.returnTab;
+      state.returnTab = null;
       state.deck = null;
       state.warnings = [];
       state.hideToolbar = false;
@@ -1791,6 +1776,9 @@ export function createLectureSlidesController({ uiHelpers }) {
       state.zoomedFigSrc = null;
       state.laserOn = false;
       renderCurrent();
+      if (targetReturnTab && typeof onReturnTab === 'function') {
+        onReturnTab(targetReturnTab);
+      }
     });
 
     mountEl.querySelectorAll('[data-ls-dock]').forEach((btn) => {
@@ -2040,6 +2028,7 @@ export function createLectureSlidesController({ uiHelpers }) {
         state.isFullscreen = false;
         state.fsMode = null;
         document.body.classList.remove('ls-fs-body-lock');
+        stopFsCursorAutoHide();
         renderCurrent();
       }
     };
@@ -2068,11 +2057,13 @@ export function createLectureSlidesController({ uiHelpers }) {
         renderCurrent();
       }
     },
-    presentExam(exam) {
+    presentExam(exam, { returnTab = null } = {}) {
+      state.returnTab = returnTab || null;
       openExamAsDeck(exam);
     },
     cleanup() {
       detachGlobalListeners();
+      stopFsCursorAutoHide();
       if (state.isFullscreen) {
         exitAllFullscreen({ rerender: false });
       }

@@ -12521,6 +12521,34 @@ body.ls-fs-body-lock {
   overflow: hidden !important;
 }
 
+body.ls-fs-cursor-hidden,
+body.ls-fs-cursor-hidden * {
+  cursor: none !important;
+}
+
+body.ls-fs-cursor-hidden .ls-opt-item.is-clickable:not(.is-picked):not(.is-ans-correct):hover {
+  background: transparent !important;
+  border-color: transparent !important;
+}
+
+body.ls-fs-cursor-hidden .ls-tf-btn:not(.active):hover {
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  color: #64748b !important;
+}
+
+body.ls-fs-cursor-hidden .ls-fig-wrap:hover .ls-fig-zoom-btn {
+  opacity: 0 !important;
+}
+
+body.ls-fs-cursor-hidden .ls-q-bulb-btn:not(.is-on):hover,
+body.ls-fs-cursor-hidden .ls-tb-btn:not(.is-primary):not(.is-laser-active):not(.is-ans-active):not(.is-sol-active):hover,
+body.ls-fs-cursor-hidden .ls-seg-btn:not(.active):hover {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
 #slidesRoot:fullscreen,
 #slidesRoot:-webkit-full-screen {
   width: 100vw;

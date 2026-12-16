@@ -3535,7 +3535,6 @@ export function createLatexBankController({ rootEl, api, uiHelpers, onExamPushed
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
               <span>Câu trước</span>
             </button>
-            <span class="qb-zoom-kbd-hint">← / → chuyển câu · Esc đóng</span>
             <button type="button" class="btn btn-secondary btn-sm" id="btnQbZoomNext">
               <span>Câu sau</span>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
@@ -3588,9 +3587,6 @@ export function createLatexBankController({ rootEl, api, uiHelpers, onExamPushed
                 <span class="qb-inline-lv ${lv.cls}"><i class="qb-lv-dot"></i>${escapeHtml(lv.label)}</span>
                 <span class="qb-meta-sep">·</span>
                 <span class="qb-inline-meta">${escapeHtml(qt.label)}</span>
-                <span class="qb-meta-sep">·</span>
-                <span class="qb-inline-ctx ${ctx.cls}">${escapeHtml(ctx.label)}</span>
-                ${q.answerSummary ? `<span class="qb-meta-sep">·</span><span class="qb-inline-ans">${escapeHtml(q.answerSummary)}</span>` : ''}
                 <span class="qb-meta-sep">·</span>
                 <span class="qb-zoom-crumb">${escapeHtml(crumbParts.join(' › '))}</span>
                 ${q.source ? `<span class="qb-meta-sep">·</span><span class="qb-zoom-crumb">${escapeHtml(q.source)}</span>` : ''}
