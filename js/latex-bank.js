@@ -1,5 +1,5 @@
 import { MATH_CURRICULUM } from './curriculum-data.js?v=20261128a';
-import { escapeHtml, escapeAttr, truncateMathSafe, sanitizeMathHtml } from './exam-engine.js?v=20261216p';
+import { escapeHtml, escapeAttr, truncateMathSafe, sanitizeMathHtml } from './exam-engine.js?v=20261217b';
 import {
   renderPdfBase64ToPngDataUrl,
   renderPdfBase64AllPagesToPngs,
@@ -1982,8 +1982,67 @@ export function createLatexBankController({ rootEl, api, uiHelpers, onExamPushed
               ${stagedItems
                 .map((it, i) => {
                   const qt = QTYPE_MAP[it.qtype] || QTYPE_LIST[0];
-                  const safeStem = truncateMathSafe(it.preview?.stem || '', 320);
-                  const fallbackTex = truncateMathSafe(it.latex || '', 160);
+                  const p =
+                    it.preview && typeof it.preview === 'object'
+                      ? it.preview
+                      : parseClientLatexLive(it.latex || '').preview;
+                  const stemHtml = sanitizeMathHtml(p.stem || '') || escapeHtml(it.latex || '');
+                  let optsHtml = '';
+                  if (it.qtype === 'mcq' && Array.isArray(p.options) && p.options.length > 0) {
+                    optsHtml = `
+                      <div class="qb-mcq-grid">
+                        ${p.options
+                          .map((opt) => {
+                            const isAns = opt.key === p.answer;
+                            return `
+                              <div class="qb-mcq-opt ${isAns ? 'is-correct' : ''}">
+                                <span class="qb-opt-key">${escapeHtml(opt.key)}</span>
+                                <div class="qb-opt-txt">${sanitizeMathHtml(opt.text || '')}</div>
+                              </div>
+                            `;
+                          })
+                          .join('')}
+                      </div>
+                    `;
+                  } else if (it.qtype === 'tf' && Array.isArray(p.statements) && p.statements.length > 0) {
+                    optsHtml = `
+                      <div class="qb-tf-list">
+                        ${p.statements
+                          .map(
+                            (st) => `
+                              <div class="qb-tf-row">
+                                <span class="qb-tf-key">${escapeHtml(st.key)})</span>
+                                <div class="qb-tf-txt">${sanitizeMathHtml(st.text || '')}</div>
+                                <span class="qb-tf-ans ${st.answer ? 'is-true' : 'is-false'}">${st.answer ? 'Đúng' : 'Sai'}</span>
+                              </div>
+                            `
+                          )
+                          .join('')}
+                      </div>
+                    `;
+                  } else if (it.qtype === 'short') {
+                    optsHtml = `
+                      <div class="qb-short-ans">
+                        <span>Đáp số:</span>
+                        <strong>${escapeHtml(p.answer || '—')}</strong>
+                      </div>
+                    `;
+                  } else if (it.qtype === 'essay' && p.answer) {
+                    optsHtml = `
+                      <div class="qb-short-ans is-essay">
+                        <span>Đáp số:</span>
+                        <div>${sanitizeMathHtml(p.answer)}</div>
+                      </div>
+                    `;
+                  }
+                  const solHtml = p.explanation
+                    ? `
+                      <details class="qb-stg-sol-details">
+                        <summary>Xem lời giải</summary>
+                        <div class="qb-stg-sol-body">${sanitizeMathHtml(p.explanation)}</div>
+                      </details>
+                    `
+                    : '';
                   const rowGrade = it.grade || '';
                   const rowChapter = it.chapterId || '';
                   const rowLesson = it.lessonId || '';
@@ -2003,7 +2062,12 @@ export function createLatexBankController({ rootEl, api, uiHelpers, onExamPushed
                         ${it.isDuplicate ? `<span class="qb-dup-warn">Trùng câu đã có trong kho</span>` : ''}
                       </div>
 
-                      <div class="qb-stg-stem">${escapeHtml(safeStem || fallbackTex)}</div>
+                      <div class="qb-stg-full-preview">
+                        <div class="qb-q-stem q-stem">${stemHtml}</div>
+                        ${p.figureHtml ? `<div class="qb-q-fig">${p.figureHtml}</div>` : ''}
+                        ${optsHtml}
+                        ${solHtml}
+                      </div>
 
                       <div class="qb-stg-tax-grid">
                         <div class="qb-stg-field">

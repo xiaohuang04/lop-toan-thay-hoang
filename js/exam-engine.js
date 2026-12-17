@@ -92,9 +92,16 @@ export function sanitizeMathHtml(html) {
     );
   }
 
+  const wrapTables = (str) => {
+    if (!str || !str.includes('<table') || str.includes('q-table-wrap')) return str;
+    return str.replace(/<table\b[^>]*class="[^"]*\bq-table\b[^"]*"[^>]*>[\s\S]*?<\/table>/gi, (tbl) => {
+      return `<div class="q-table-wrap">${tbl}</div>`;
+    });
+  };
+
   // 2. Escape raw '<' and '>' inside math delimiters without touching real HTML tags outside math
   if (!((s.includes('<') || s.includes('>')) && (s.includes('$') || s.includes('\\(') || s.includes('\\[')))) {
-    return s;
+    return wrapTables(s);
   }
 
   const htmlTagRe =
@@ -185,7 +192,7 @@ export function sanitizeMathHtml(html) {
     i += 1;
   }
 
-  return out;
+  return wrapTables(out);
 }
 
 /**

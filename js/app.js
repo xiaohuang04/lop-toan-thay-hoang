@@ -1,7 +1,7 @@
 import { api, setToken } from './api.js?v=20261216k';
 import { createExamRunner } from './exam-runner.js?v=20261216p';
 import { createTeacherController } from './teacher-ui.js?v=20261216p';
-import { createLatexBankController } from './latex-bank.js?v=20261216q';
+import { createLatexBankController } from './latex-bank.js?v=20261217b';
 import { createStudentController } from './student-ui.js?v=20261205a';
 import {
   registerPwaServiceWorker,
@@ -14,7 +14,7 @@ import { createGradebookController } from './gradebook.js?v=20261127u';
 import { createLectureSlidesController } from './lecture-slides.js?v=20261216q';
 import { createOmrGraderController } from './omr-grader.js?v=20261212g';
 import { createMathReviewController } from './math-review.js?v=20261216p';
-import { escapeHtml, escapeAttr, formatDateOnlyVN, parseVnDateOnlyToIso } from './exam-engine.js?v=20261216p';
+import { escapeHtml, escapeAttr, formatDateOnlyVN, parseVnDateOnlyToIso } from './exam-engine.js?v=20261217b';
 import { mountAnimatedDropzone } from './ux-dropzone.js?v=20261124z2';
 import { mountAvatarCropper } from './avatar-cropper.js?v=20261124z2';
 import {
