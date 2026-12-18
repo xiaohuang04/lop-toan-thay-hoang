@@ -1011,6 +1011,23 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
     s = s.replace(/\\vec\{([^}]+)\}/g, '\\overrightarrow{$1}');
     s = s.replace(/\\vec\s+([A-Za-z0-9])\b/g, '\\overrightarrow{$1}');
 
+    // Normalize display math environments (align, align*, eqnarray, flalign, alignat, gather, multline, equation)
+    s = s.replace(/\\begin\{(align|eqnarray|flalign)\*?\}([\s\S]*?)\\end\{\1\*?\}/g, (_, _env, body) => `$$\\begin{aligned}${body}\\end{aligned}$$`);
+    s = s.replace(/\\begin\{(alignat)\*?\}([\s\S]*?)\\end\{\1\*?\}/g, (_, _env, body) => `$$\\begin{alignedat}${body}\\end{alignedat}$$`);
+    s = s.replace(/\\begin\{(gather|multline)\*?\}([\s\S]*?)\\end\{\1\*?\}/g, (_, _env, body) => `$$\\begin{gathered}${body}\\end{gathered}$$`);
+    s = s.replace(/\\begin\{(equation)\*?\}([\s\S]*?)\\end\{\1\*?\}/g, (_, _env, body) => `$$${body}$$`);
+
+    // Protect math spans before HTML escaping and newline -> <br/> conversion
+    const mathPh = [];
+    const addMathPh = (m) => {
+      mathPh.push(escapeHtml(m));
+      return `@@EDMATH_${mathPh.length - 1}@@`;
+    };
+    s = s.replace(/\$\$[\s\S]*?\$\$/g, addMathPh);
+    s = s.replace(/\\\[[\s\S]*?\\\]/g, addMathPh);
+    s = s.replace(/\\\([\s\S]*?\\\)/g, addMathPh);
+    s = s.replace(/(?<!\\)\$(?!\$)(?:\\.|[^$\\])+\$/g, addMathPh);
+
     s = escapeHtml(s);
 
     s = replaceCmd1(s, 'textbf', (inn) => `<strong>${inn}</strong>`);
@@ -1068,14 +1085,17 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
 
     s = s.replace(/\\\\(?:\s*\[[^\]]*\])?/g, (m, offset, full) => {
       const before = full.slice(0, offset);
-      const opens = (before.match(/\\begin\{(aligned|array|matrix|pmatrix|bmatrix|cases|tabular)\}/g) || []).length;
-      const closes = (before.match(/\\end\{(aligned|array|matrix|pmatrix|bmatrix|cases|tabular)\}/g) || []).length;
+      const opens = (before.match(/\\begin\{(aligned|align\*?|alignat\*?|eqnarray\*?|gather\*?|gathered|array|matrix|pmatrix|bmatrix|vmatrix|cases|tabular|split|multline\*?)\}/g) || []).length;
+      const closes = (before.match(/\\end\{(aligned|align\*?|alignat\*?|eqnarray\*?|gather\*?|gathered|array|matrix|pmatrix|bmatrix|vmatrix|cases|tabular|split|multline\*?)\}/g) || []).length;
       return opens > closes ? m : '<br/>';
     });
     s = s.replace(/\n{2,}/g, '<br/>').replace(/\n/g, '<br/>');
 
+    mathPh.forEach((ph, idx) => {
+      s = s.replace(`@@EDMATH_${idx}@@`, () => ph);
+    });
     placeholders.forEach((ph, idx) => {
-      s = s.replace(`@@EDPH_${idx}@@`, ph);
+      s = s.replace(`@@EDPH_${idx}@@`, () => ph);
     });
     return sanitizeMathHtml(s.trim());
   }
