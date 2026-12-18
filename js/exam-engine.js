@@ -477,7 +477,7 @@ export function getDeadlineStatus(dueAt, openAt = '') {
   if (!due) return { notOpen: false, expired: false, urgent: false, label: String(dueAt) };
   const diffMs = due.getTime() - now;
   if (diffMs <= 0) {
-    return { notOpen: false, expired: true, urgent: false, label: 'Đã quá hạn nộp' };
+    return { notOpen: false, expired: true, urgent: false, label: 'Quá hạn' };
   }
   const diffMin = Math.floor(diffMs / 60000);
   const diffHours = Math.floor(diffMin / 60);

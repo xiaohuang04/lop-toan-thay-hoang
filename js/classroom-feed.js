@@ -1,4 +1,4 @@
-import { api } from './api.js?v=20261204j';
+import { api } from './api.js?v=20261218a';
 import {
   escapeHtml,
   escapeAttr,
@@ -8,9 +8,151 @@ import {
   parseVnDateTimeToIso,
   getDeadlineStatus,
   defaultVnDateTime,
-} from './exam-engine.js?v=20261127p';
+} from './exam-engine.js?v=20261218b';
 import { loadPdfJs } from './pdf-reader.js?v=20261123d';
 import { mountAnimatedDropzone } from './ux-dropzone.js?v=20261124z2';
+
+export function openPdfViewerModal(url, title = 'Tài liệu PDF', uiHelpers = {}) {
+  const { openModal, closeModal } = uiHelpers;
+  if (!url || typeof openModal !== 'function') return;
+  openModal({
+    title: title || 'Tài liệu PDF',
+    wide: true,
+    bodyHtml: `
+      <div class="pdf-viewer-shell">
+        <div class="pdf-viewer-bar">
+          <span class="pdf-viewer-status" id="pdfPageIndicator">Đang tải tài liệu...</span>
+          <div class="pdf-viewer-zoom">
+            <button type="button" class="btn btn-secondary btn-sm" id="pdfZoomOut" title="Thu nhỏ">−</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="pdfZoomFit" title="Vừa khít 1 trang">Vừa trang</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="pdfZoomIn" title="Phóng to">+</button>
+          </div>
+        </div>
+        <div class="pdf-viewer-scroll" id="pdfViewerScroll">
+          <div class="pdf-pages-stack" id="pdfPagesStack">
+            <div class="pdf-viewer-loading">Đang dựng trang PDF vừa khít khung...</div>
+          </div>
+        </div>
+      </div>
+    `,
+    footerHtml: `
+      <a class="btn btn-secondary" href="${escapeAttr(url)}" target="_blank" rel="noopener noreferrer">Mở tab riêng ↗</a>
+      <a class="btn btn-secondary" href="${escapeAttr(url)}?download=1" download>Tải về PDF</a>
+      <button class="btn btn-primary" id="mClosePdfView">Đóng</button>
+    `,
+    onMount: async (m) => {
+      let cancelled = false;
+      let zoom = 1.0;
+      let pageInfos = [];
+      const scrollEl = m.querySelector('#pdfViewerScroll');
+      const stackEl = m.querySelector('#pdfPagesStack');
+      const statusEl = m.querySelector('#pdfPageIndicator');
+
+      const cleanupAndClose = () => {
+        cancelled = true;
+        closeModal();
+      };
+      m.querySelector('#mClosePdfView').addEventListener('click', cleanupAndClose);
+
+      function applyZoom() {
+        const innerW = Math.max(220, scrollEl.clientWidth - 20);
+        const innerH = Math.max(260, scrollEl.clientHeight - 38);
+        pageInfos.forEach(({ canvas, baseW, baseH }) => {
+          const fitScale = Math.min(innerW / baseW, innerH / baseH);
+          const dispW = Math.round(baseW * fitScale * zoom);
+          const dispH = Math.round(baseH * fitScale * zoom);
+          canvas.style.width = `${dispW}px`;
+          canvas.style.height = `${dispH}px`;
+        });
+        const fitBtn = m.querySelector('#pdfZoomFit');
+        if (fitBtn) {
+          fitBtn.textContent = zoom === 1 ? 'Vừa trang' : `${Math.round(zoom * 100)}%`;
+        }
+      }
+
+      m.querySelector('#pdfZoomOut')?.addEventListener('click', () => {
+        zoom = Math.max(0.75, Math.round((zoom - 0.25) * 100) / 100);
+        applyZoom();
+      });
+      m.querySelector('#pdfZoomFit')?.addEventListener('click', () => {
+        zoom = 1.0;
+        applyZoom();
+        scrollEl.scrollLeft = 0;
+      });
+      m.querySelector('#pdfZoomIn')?.addEventListener('click', () => {
+        zoom = Math.min(2.25, Math.round((zoom + 0.25) * 100) / 100);
+        applyZoom();
+      });
+
+      scrollEl.addEventListener('scroll', () => {
+        if (!pageInfos.length) return;
+        const mid = scrollEl.scrollTop + scrollEl.clientHeight * 0.35;
+        let cur = 1;
+        for (const info of pageInfos) {
+          if (info.wrap.offsetTop <= mid) cur = info.pageNum;
+        }
+        if (statusEl) statusEl.textContent = `Trang ${cur} / ${pageInfos.length}`;
+      });
+
+      try {
+        const [pdfjsLib, resp] = await Promise.all([loadPdfJs(), fetch(url)]);
+        if (!resp.ok) throw new Error(`Không tải được tệp PDF (${resp.status})`);
+        const buf = await resp.arrayBuffer();
+        if (cancelled || !document.body.contains(stackEl)) return;
+
+        const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+        if (cancelled || !document.body.contains(stackEl)) return;
+
+        const totalPages = pdf.numPages;
+        if (statusEl) statusEl.textContent = `Trang 1 / ${totalPages}`;
+        stackEl.innerHTML = '';
+
+        const innerW = Math.max(220, scrollEl.clientWidth - 20);
+        const innerH = Math.max(260, scrollEl.clientHeight - 38);
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+        for (let p = 1; p <= totalPages; p++) {
+          if (cancelled || !document.body.contains(stackEl)) return;
+          const page = await pdf.getPage(p);
+          const baseVp = page.getViewport({ scale: 1 });
+          const fitScale = Math.min(innerW / baseVp.width, innerH / baseVp.height);
+          const renderScale = Math.max(fitScale * dpr * 1.6, 1.6);
+          const vp = page.getViewport({ scale: renderScale });
+
+          const wrap = document.createElement('div');
+          wrap.className = 'pdf-page-wrap';
+
+          const canvas = document.createElement('canvas');
+          canvas.className = 'pdf-page-canvas';
+          canvas.width = Math.ceil(vp.width);
+          canvas.height = Math.ceil(vp.height);
+          canvas.style.width = `${Math.round(baseVp.width * fitScale * zoom)}px`;
+          canvas.style.height = `${Math.round(baseVp.height * fitScale * zoom)}px`;
+
+          const numTag = document.createElement('div');
+          numTag.className = 'pdf-page-num';
+          numTag.textContent = `Trang ${p} / ${totalPages}`;
+
+          wrap.appendChild(canvas);
+          wrap.appendChild(numTag);
+          stackEl.appendChild(wrap);
+          pageInfos.push({ pageNum: p, wrap, canvas, baseW: baseVp.width, baseH: baseVp.height });
+
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          await page.render({ canvasContext: ctx, viewport: vp }).promise;
+        }
+      } catch {
+        if (cancelled || !document.body.contains(stackEl)) return;
+        if (statusEl) statusEl.textContent = 'Trình xem mặc định';
+        stackEl.innerHTML = `
+          <iframe src="${escapeAttr(url)}#view=FitH" style="width:100%; height:62vh; border:none; background:#fff;" title="${escapeAttr(title)}"></iframe>
+        `;
+      }
+    },
+  });
+}
 
 /**
  * Extract 11-char YouTube video ID from any URL or full <iframe> embed code.
@@ -168,18 +310,23 @@ function renderPostLinkedAssignmentZone(post, { isAdmin = false, assignmentsById
                 Đã nộp: ${checkedCount} / ${targets.length} HS
               </span>
             </div>
-            <div class="feed-asg-title">Nộp bài tập qua link ngoài</div>
+            <div class="feed-asg-title">Nộp bài tập qua link</div>
             <div class="feed-asg-sub">
-              ${asg.note ? `${escapeHtml(asg.note)} • ` : ''}
               <span>Nguồn: ${escapeHtml(domain)}</span>
             </div>
+            ${asg.note ? `<div class="feed-asg-note"><span class="feed-asg-note-ico" aria-hidden="true">!</span><span>${escapeHtml(asg.note)}</span></div>` : ''}
           </div>
           <div class="feed-asg-actions">
+            ${
+              asg.pdfAttachment?.url
+                ? `<button type="button" class="btn btn-primary btn-sm" data-view-pdf="${escapeAttr(asg.pdfAttachment.url)}" data-pdf-title="${escapeAttr(asg.pdfAttachment.name || asg.title || 'Đề bài PDF')}">Xem PDF</button>`
+                : ''
+            }
             <button type="button" class="btn btn-primary btn-sm" data-feed-manual-check="${escapeAttr(asg.id)}">
               ✓ Tick đã nộp (${checkedCount}/${targets.length})
             </button>
             <a class="btn btn-secondary btn-sm" href="${escapeAttr(asg.externalUrl)}" target="_blank" rel="noopener noreferrer">
-              Mở link Form ↗
+              Mở link ↗
             </a>
             <button type="button" class="btn btn-ghost btn-sm" data-feed-goto-asg="${escapeAttr(asg.id)}">
               Tab Bài tập
@@ -208,15 +355,16 @@ function renderPostLinkedAssignmentZone(post, { isAdmin = false, assignmentsById
           </div>
           <div class="feed-asg-title">Nộp bài tập của bài giảng này</div>
           <div class="feed-asg-sub">
-            ${
-              asg.note
-                ? escapeHtml(asg.note)
-                : 'Bấm vào nút bên cạnh để mở link nộp bài'
-            }
-            ${asg.dueAt ? ` • Hạn nộp: <strong>${escapeHtml(formatDateTimeVN(asg.dueAt))}</strong>` : ''}
+            Bấm vào nút bên cạnh để mở link nộp bài${asg.dueAt ? ` • Hạn nộp: <strong>${escapeHtml(formatDateTimeVN(asg.dueAt))}</strong>` : ''}
           </div>
+          ${asg.note ? `<div class="feed-asg-note"><span class="feed-asg-note-ico" aria-hidden="true">!</span><span>${escapeHtml(asg.note)}</span></div>` : ''}
         </div>
         <div class="feed-asg-actions">
+          ${
+            asg.pdfAttachment?.url
+              ? `<button type="button" class="btn btn-primary btn-sm" data-view-pdf="${escapeAttr(asg.pdfAttachment.url)}" data-pdf-title="${escapeAttr(asg.pdfAttachment.name || asg.title || 'Đề bài PDF')}">Xem PDF</button>`
+              : ''
+          }
           <a class="btn btn-primary btn-sm" href="${escapeAttr(asg.externalUrl)}" target="_blank" rel="noopener noreferrer">
             ${escapeHtml(btnLabel)}
           </a>
@@ -243,12 +391,17 @@ function renderPostLinkedAssignmentZone(post, { isAdmin = false, assignmentsById
           </div>
           <div class="feed-asg-title">${escapeHtml(exam?.title || asg.title)}</div>
           <div class="feed-asg-sub">
-            ${asg.timedMode ? `Tính giờ: ${durationMins} phút` : 'Không giới hạn giờ'}
-            ${asg.dueAt ? ` • Hạn nộp: <strong>${escapeHtml(formatDateTimeVN(asg.dueAt))}</strong>` : ''}
-            ${asg.note ? ` • ${escapeHtml(asg.note)}` : ''}
+            ${asg.timedMode ? `Tính giờ: ${durationMins} phút` : 'Không giới hạn giờ · Tự lưu tiến độ'}
+            ${asg.dueAt ? ` • Hạn nộp: <strong>${escapeHtml(formatDateTimeVN(asg.dueAt))}</strong>` : ' • Hạn nộp: <strong>Không giới hạn</strong>'}
           </div>
+          ${asg.note ? `<div class="feed-asg-note"><span class="feed-asg-note-ico" aria-hidden="true">!</span><span>${escapeHtml(asg.note)}</span></div>` : ''}
         </div>
         <div class="feed-asg-actions">
+          ${
+            asg.pdfAttachment?.url
+              ? `<button type="button" class="btn btn-primary btn-sm" data-view-pdf="${escapeAttr(asg.pdfAttachment.url)}" data-pdf-title="${escapeAttr(asg.pdfAttachment.name || asg.title || 'Đề bài PDF')}">Xem PDF</button>`
+              : ''
+          }
           <button type="button" class="btn btn-primary btn-sm" data-feed-view-subs="${escapeAttr(asg.id)}">
             Xem bài nộp (${submittedIds.size}/${targets.length})
           </button>
@@ -262,9 +415,13 @@ function renderPostLinkedAssignmentZone(post, { isAdmin = false, assignmentsById
 
   // Student view for Online Exam
   const latestSub = asg.mySubmissions?.[0] || null;
+  const myDraft = !asg.timedMode && !latestSub ? (asg.myDraft || null) : null;
+  const hasDraftProgress = Boolean(myDraft && Number(myDraft.answeredCount || 0) > 0);
   const notOpen = Boolean(asg.isNotOpen || dl.notOpen);
   const expired = Boolean(asg.isExpired || dl.expired);
   const canStart = !notOpen && !expired && !latestSub;
+  const stuDueCls = !asg.dueAt && !notOpen ? 'badge-success' : statusBadgeCls;
+  const stuDueLbl = !asg.dueAt && !notOpen ? 'Không hạn nộp' : dl.label;
   return `
     <div class="feed-asg-box is-online ${latestSub ? 'is-checked' : ''}">
       <div class="feed-asg-top">
@@ -275,25 +432,32 @@ function renderPostLinkedAssignmentZone(post, { isAdmin = false, assignmentsById
           ${
             latestSub
               ? `<span class="badge badge-success">Đã nộp • ${formatScoreVN(latestSub.result?.totalScore ?? 0)}/${formatScoreVN(latestSub.result?.maxScore ?? 10)}đ</span>`
-              : `<span class="badge ${statusBadgeCls}">${escapeHtml(dl.label)}</span>`
+              : hasDraftProgress
+                ? `<span class="badge badge-warning">Đang làm dở • ${Number(myDraft.answeredCount || 0)} câu</span>`
+                : `<span class="badge ${stuDueCls}">${escapeHtml(stuDueLbl)}</span>`
           }
         </div>
         <div class="feed-asg-title">${escapeHtml(asg.title || exam?.title || 'Đề luyện tập online')}</div>
         <div class="feed-asg-sub">
-          ${asg.timedMode ? `Thời gian làm: ${durationMins} phút` : 'Không giới hạn giờ'}
-          ${asg.dueAt ? ` • Hạn nộp: <strong>${escapeHtml(formatDateTimeVN(asg.dueAt))}</strong>` : ''}
-          ${asg.note ? ` • ${escapeHtml(asg.note)}` : ''}
+          ${asg.timedMode ? `Thời gian làm: ${durationMins} phút` : 'Không giới hạn giờ · Tự lưu tiến độ'}
+          ${asg.dueAt ? ` • Hạn nộp: <strong>${escapeHtml(formatDateTimeVN(asg.dueAt))}</strong>` : ' • Hạn nộp: <strong>Không giới hạn</strong>'}
         </div>
+        ${asg.note ? `<div class="feed-asg-note"><span class="feed-asg-note-ico" aria-hidden="true">!</span><span>${escapeHtml(asg.note)}</span></div>` : ''}
       </div>
       <div class="feed-asg-actions">
+        ${
+          asg.pdfAttachment?.url
+            ? `<button type="button" class="btn btn-primary btn-sm" data-view-pdf="${escapeAttr(asg.pdfAttachment.url)}" data-pdf-title="${escapeAttr(asg.pdfAttachment.name || asg.title || 'Đề bài PDF')}">Xem PDF</button>`
+            : ''
+        }
         ${
           latestSub
             ? `<button type="button" class="btn btn-secondary btn-sm" data-feed-review-sub="${escapeAttr(latestSub.id)}">Xem lại bài &amp; Lời giải</button>`
             : canStart
-              ? `<button type="button" class="btn btn-primary btn-sm btn-start-exam" data-feed-take-asg="${escapeAttr(asg.id)}"><span>Bắt đầu</span><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7.5 5.65A1.5 1.5 0 0 1 9.78 4.38l10.22 6.35a1.5 1.5 0 0 1 0 2.54L9.78 19.62A1.5 1.5 0 0 1 7.5 18.35V5.65Z"/></svg></button>`
+              ? `<button type="button" class="btn btn-primary btn-sm btn-start-exam" data-feed-take-asg="${escapeAttr(asg.id)}"><span>${hasDraftProgress ? 'Làm tiếp' : 'Bắt đầu'}</span><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7.5 5.65A1.5 1.5 0 0 1 9.78 4.38l10.22 6.35a1.5 1.5 0 0 1 0 2.54L9.78 19.62A1.5 1.5 0 0 1 7.5 18.35V5.65Z"/></svg></button>`
               : notOpen
                 ? `<span class="badge badge-neutral">Chưa đến giờ mở đề</span>`
-                : `<span class="badge badge-danger">Đã khóa (Quá hạn)</span>`
+                : `<span class="badge badge-danger">Quá hạn</span>`
         }
       </div>
     </div>
@@ -840,146 +1004,7 @@ export function bindFeedEvents(
   // Built-in fit-to-frame PDF.js viewer popup modal (crisp on iPhone/Android/Desktop + open in new tab)
   container.querySelectorAll('[data-view-pdf]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const url = btn.dataset.viewPdf;
-      const title = btn.dataset.pdfTitle || 'Tài liệu PDF';
-      openModal({
-        title,
-        wide: true,
-        bodyHtml: `
-          <div class="pdf-viewer-shell">
-            <div class="pdf-viewer-bar">
-              <span class="pdf-viewer-status" id="pdfPageIndicator">Đang tải tài liệu...</span>
-              <div class="pdf-viewer-zoom">
-                <button type="button" class="btn btn-secondary btn-sm" id="pdfZoomOut" title="Thu nhỏ">−</button>
-                <button type="button" class="btn btn-secondary btn-sm" id="pdfZoomFit" title="Vừa khít 1 trang">Vừa trang</button>
-                <button type="button" class="btn btn-secondary btn-sm" id="pdfZoomIn" title="Phóng to">+</button>
-              </div>
-            </div>
-            <div class="pdf-viewer-scroll" id="pdfViewerScroll">
-              <div class="pdf-pages-stack" id="pdfPagesStack">
-                <div class="pdf-viewer-loading">Đang dựng trang PDF vừa khít khung...</div>
-              </div>
-            </div>
-          </div>
-        `,
-        footerHtml: `
-          <a class="btn btn-secondary" href="${escapeAttr(url)}" target="_blank" rel="noopener noreferrer">Mở tab riêng ↗</a>
-          <a class="btn btn-secondary" href="${escapeAttr(url)}?download=1" download>Tải về PDF</a>
-          <button class="btn btn-primary" id="mClosePdfView">Đóng</button>
-        `,
-        onMount: async (m) => {
-          let cancelled = false;
-          let zoom = 1.0;
-          let pageInfos = [];
-          const scrollEl = m.querySelector('#pdfViewerScroll');
-          const stackEl = m.querySelector('#pdfPagesStack');
-          const statusEl = m.querySelector('#pdfPageIndicator');
-
-          const cleanupAndClose = () => {
-            cancelled = true;
-            closeModal();
-          };
-          m.querySelector('#mClosePdfView').addEventListener('click', cleanupAndClose);
-
-          function applyZoom() {
-            const innerW = Math.max(220, scrollEl.clientWidth - 20);
-            const innerH = Math.max(260, scrollEl.clientHeight - 38);
-            pageInfos.forEach(({ canvas, baseW, baseH }) => {
-              const fitScale = Math.min(innerW / baseW, innerH / baseH);
-              const dispW = Math.round(baseW * fitScale * zoom);
-              const dispH = Math.round(baseH * fitScale * zoom);
-              canvas.style.width = `${dispW}px`;
-              canvas.style.height = `${dispH}px`;
-            });
-            const fitBtn = m.querySelector('#pdfZoomFit');
-            if (fitBtn) {
-              fitBtn.textContent = zoom === 1 ? 'Vừa trang' : `${Math.round(zoom * 100)}%`;
-            }
-          }
-
-          m.querySelector('#pdfZoomOut')?.addEventListener('click', () => {
-            zoom = Math.max(0.75, Math.round((zoom - 0.25) * 100) / 100);
-            applyZoom();
-          });
-          m.querySelector('#pdfZoomFit')?.addEventListener('click', () => {
-            zoom = 1.0;
-            applyZoom();
-            scrollEl.scrollLeft = 0;
-          });
-          m.querySelector('#pdfZoomIn')?.addEventListener('click', () => {
-            zoom = Math.min(2.25, Math.round((zoom + 0.25) * 100) / 100);
-            applyZoom();
-          });
-
-          scrollEl.addEventListener('scroll', () => {
-            if (!pageInfos.length) return;
-            const mid = scrollEl.scrollTop + scrollEl.clientHeight * 0.35;
-            let cur = 1;
-            for (const info of pageInfos) {
-              if (info.wrap.offsetTop <= mid) cur = info.pageNum;
-            }
-            if (statusEl) statusEl.textContent = `Trang ${cur} / ${pageInfos.length}`;
-          });
-
-          try {
-            const [pdfjsLib, resp] = await Promise.all([loadPdfJs(), fetch(url)]);
-            if (!resp.ok) throw new Error(`Không tải được tệp PDF (${resp.status})`);
-            const buf = await resp.arrayBuffer();
-            if (cancelled || !document.body.contains(stackEl)) return;
-
-            const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
-            if (cancelled || !document.body.contains(stackEl)) return;
-
-            const totalPages = pdf.numPages;
-            if (statusEl) statusEl.textContent = `Trang 1 / ${totalPages}`;
-            stackEl.innerHTML = '';
-
-            const innerW = Math.max(220, scrollEl.clientWidth - 20);
-            const innerH = Math.max(260, scrollEl.clientHeight - 38);
-            const dpr = Math.min(window.devicePixelRatio || 1, 2);
-
-            for (let p = 1; p <= totalPages; p++) {
-              if (cancelled || !document.body.contains(stackEl)) return;
-              const page = await pdf.getPage(p);
-              const baseVp = page.getViewport({ scale: 1 });
-              const fitScale = Math.min(innerW / baseVp.width, innerH / baseVp.height);
-              // Render at sharp resolution so zooming up to ~200% stays crisp on Retina/mobile
-              const renderScale = Math.max(fitScale * dpr * 1.6, 1.6);
-              const vp = page.getViewport({ scale: renderScale });
-
-              const wrap = document.createElement('div');
-              wrap.className = 'pdf-page-wrap';
-
-              const canvas = document.createElement('canvas');
-              canvas.className = 'pdf-page-canvas';
-              canvas.width = Math.ceil(vp.width);
-              canvas.height = Math.ceil(vp.height);
-              canvas.style.width = `${Math.round(baseVp.width * fitScale * zoom)}px`;
-              canvas.style.height = `${Math.round(baseVp.height * fitScale * zoom)}px`;
-
-              const numTag = document.createElement('div');
-              numTag.className = 'pdf-page-num';
-              numTag.textContent = `Trang ${p} / ${totalPages}`;
-
-              wrap.appendChild(canvas);
-              wrap.appendChild(numTag);
-              stackEl.appendChild(wrap);
-              pageInfos.push({ pageNum: p, wrap, canvas, baseW: baseVp.width, baseH: baseVp.height });
-
-              const ctx = canvas.getContext('2d');
-              ctx.fillStyle = '#ffffff';
-              ctx.fillRect(0, 0, canvas.width, canvas.height);
-              await page.render({ canvasContext: ctx, viewport: vp }).promise;
-            }
-          } catch {
-            if (cancelled || !document.body.contains(stackEl)) return;
-            if (statusEl) statusEl.textContent = 'Trình xem mặc định';
-            stackEl.innerHTML = `
-              <iframe src="${escapeAttr(url)}#view=FitH" style="width:100%; height:62vh; border:none; background:#fff;" title="${escapeAttr(title)}"></iframe>
-            `;
-          }
-        },
-      });
+      openPdfViewerModal(btn.dataset.viewPdf, btn.dataset.pdfTitle || 'Tài liệu PDF', uiHelpers);
     });
   });
 
@@ -1143,14 +1168,14 @@ export function openPostComposerModal({
         <!-- Add YouTube -->
         <div class="composer-add-row" style="margin-top:10px;">
           <input id="inpYtUrl" class="input-control input-compact" placeholder="Dán link YouTube hoặc mã nhúng <iframe>..." style="flex:1.4;" />
-          <input id="inpYtTitle" class="input-control input-compact" placeholder="Tên video (tùy chọn)" style="flex:1;" />
+          <input id="inpYtTitle" class="input-control input-compact" placeholder="Tên video" style="flex:1;" />
           <button type="button" class="btn btn-secondary btn-sm" id="btnAddYt">+ Video YouTube</button>
         </div>
 
         <!-- Add External Link -->
         <div class="composer-add-row" style="margin-top:8px;">
           <input id="inpLinkUrl" class="input-control input-compact" placeholder="Dán đường link web (https://...)" style="flex:1.4;" />
-          <input id="inpLinkTitle" class="input-control input-compact" placeholder="Tên hiển thị (tùy chọn)" style="flex:1;" />
+          <input id="inpLinkTitle" class="input-control input-compact" placeholder="Tên hiển thị" style="flex:1;" />
           <button type="button" class="btn btn-secondary btn-sm" id="btnAddLink">+ Đường link</button>
         </div>
 
@@ -1164,26 +1189,19 @@ export function openPostComposerModal({
         <label class="composer-asg-toggle">
           <input type="checkbox" id="postLinkAsgChk" ${initLinkAsg ? 'checked' : ''} />
           <div class="composer-asg-toggle-text">
-            <strong>Đây là bài tập / bài kiểm tra (tự động liên kết sang tab Bài tập)</strong>
-            <small>Chọn để gắn nút làm bài online từ ngân hàng đề hoặc link nộp bài (Google Form) ngay trong bài viết</small>
+            <strong>Đây là bài tập / bài kiểm tra</strong>
           </div>
         </label>
 
         <div id="postAsgFields" class="composer-asg-body ${initLinkAsg ? '' : 'hidden'}">
           <div class="asg-type-switch" id="postAsgModeSwitch" style="margin-bottom:12px;">
-            <label class="asg-type-opt ${initSubMode === 'external_link' ? 'active' : ''}">
+            <label class="asg-type-opt is-compact ${initSubMode === 'external_link' ? 'active' : ''}">
               <input type="radio" name="postAsgMode" value="external_link" ${initSubMode === 'external_link' ? 'checked' : ''} />
-              <div>
-                <strong>Nộp qua Link / Google Form</strong>
-                <small>Gắn sẵn link nộp bài trong bài viết; HS bấm link nộp, thầy tick xác nhận đã nộp</small>
-              </div>
+              <strong>Nộp qua link</strong>
             </label>
-            <label class="asg-type-opt ${initSubMode === 'online' ? 'active' : ''}">
+            <label class="asg-type-opt is-compact ${initSubMode === 'online' ? 'active' : ''}">
               <input type="radio" name="postAsgMode" value="online" ${initSubMode === 'online' ? 'checked' : ''} />
-              <div>
-                <strong>Làm bài Online (Từ ngân hàng đề)</strong>
-                <small>Lấy đề từ Ngân hàng đề thi, HS làm trực tiếp trên web và tự động chấm điểm</small>
-              </div>
+              <strong>Làm bài Online</strong>
             </label>
           </div>
 
@@ -1199,19 +1217,19 @@ export function openPostComposerModal({
             </label>
           </div>
 
-          <!-- Mode A: External Link / Google Form -->
+          <!-- Mode A: External Link -->
           <div id="postAsgExtPane" class="${initSubMode === 'external_link' ? '' : 'hidden'}">
             <div class="form-group" style="margin-bottom:10px;">
-              <label>Link nộp bài (Google Form / link ngoài) *</label>
+              <label>Link nộp bài *</label>
               <input id="postAsgExtUrl" class="input-control" placeholder="https://docs.google.com/forms/d/e/..." value="${escapeAttr(linkedAssignment?.externalUrl || '')}" />
             </div>
             <div class="form-row-2">
               <div class="form-group" style="margin-bottom:10px;">
-                <label>Nhãn nút nộp bài (tùy chọn)</label>
+                <label>Nhãn nút nộp bài</label>
                 <input id="postAsgExtLabel" class="input-control" placeholder="Nộp bài" value="${escapeAttr(linkedAssignment?.externalLabel || '')}" />
               </div>
               <div class="form-group" style="margin-bottom:10px;">
-                <label>Hạn nộp (dd/mm/yyyy — để trống nếu không giới hạn)</label>
+                <label>Hạn nộp (dd/mm/yyyy)</label>
                 <div class="vn-datetime-pair">
                   <input id="postAsgExtDueDate" type="text" class="input-control" placeholder="dd/mm/yyyy" maxlength="10" value="${escapeAttr(initExtDueParts.date)}" />
                   <input id="postAsgExtDueTime" type="text" class="input-control vn-time-input" placeholder="HH:mm" maxlength="5" value="${escapeAttr(initExtDueParts.time || '23:59')}" />
@@ -1219,7 +1237,7 @@ export function openPostComposerModal({
               </div>
             </div>
             <div class="form-group" style="margin-bottom:0;">
-              <label>Ghi chú nộp bài (tùy chọn)</label>
+              <label>Ghi chú nộp bài</label>
               <input id="postAsgExtNote" class="input-control" placeholder="VD: HS điền đầy đủ họ tên và nộp ảnh bài làm vào form trước 21h tối..." value="${escapeAttr(linkedAssignment?.submissionMode === 'external_link' ? linkedAssignment.note || '' : '')}" />
             </div>
           </div>
@@ -1243,17 +1261,17 @@ export function openPostComposerModal({
                   </div>
                   <div class="form-row-2">
                     <div class="form-group" style="margin-bottom:10px;">
-                      <label id="postAsgOpenLbl">${initAsgType === 'test' ? 'Thời gian mở đề (dd/mm/yyyy) *' : 'Thời gian mở đề (tùy chọn)'}</label>
+                      <label id="postAsgOpenLbl">${initAsgType === 'test' ? 'Thời gian mở đề (dd/mm/yyyy) *' : 'Thời gian mở đề'}</label>
                       <div class="vn-datetime-pair">
                         <input id="postAsgOpenDate" type="text" class="input-control" placeholder="dd/mm/yyyy" maxlength="10" value="${escapeAttr(linkedAssignment?.openAt || initAsgType === 'test' ? initOpenParts.date : '')}" />
                         <input id="postAsgOpenTime" type="text" class="input-control vn-time-input" placeholder="HH:mm" maxlength="5" value="${escapeAttr(linkedAssignment?.openAt || initAsgType === 'test' ? initOpenParts.time : '08:00')}" />
                       </div>
                     </div>
                     <div class="form-group" style="margin-bottom:10px;">
-                      <label id="postAsgDueLbl">${initAsgType === 'test' ? 'Thời gian đóng đề / nộp bài *' : 'Hạn nộp bài tập *'}</label>
+                      <label id="postAsgDueLbl">${initAsgType === 'test' ? 'Thời gian đóng đề / nộp bài *' : 'Hạn nộp bài tập'}</label>
                       <div class="vn-datetime-pair">
-                        <input id="postAsgDueDate" type="text" class="input-control" placeholder="dd/mm/yyyy" maxlength="10" value="${escapeAttr(initDueParts.date)}" />
-                        <input id="postAsgDueTime" type="text" class="input-control vn-time-input" placeholder="HH:mm" maxlength="5" value="${escapeAttr(initDueParts.time)}" />
+                        <input id="postAsgDueDate" type="text" class="input-control" placeholder="dd/mm/yyyy" maxlength="10" value="${escapeAttr(linkedAssignment ? (linkedAssignment.dueAt ? initDueParts.date : '') : initDueParts.date)}" />
+                        <input id="postAsgDueTime" type="text" class="input-control vn-time-input" placeholder="HH:mm" maxlength="5" value="${escapeAttr(initDueParts.time || '23:59')}" />
                       </div>
                     </div>
                   </div>
@@ -1272,8 +1290,16 @@ export function openPostComposerModal({
                       <span>Trộn câu hỏi</span>
                     </label>
                   </div>
+                  <div class="form-group" style="margin-bottom:10px;">
+                    <label>File đề PDF đính kèm</label>
+                    <div class="asg-pdf-picker">
+                      <input type="file" id="postAsgPdfInput" accept="application/pdf,.pdf" class="hidden" />
+                      <button type="button" class="btn btn-secondary btn-sm" id="btnPickPostAsgPdf">Chọn file PDF</button>
+                      <div id="postAsgPdfWrap" class="asg-pdf-chip-wrap"></div>
+                    </div>
+                  </div>
                   <div class="form-group" style="margin-bottom:0;">
-                    <label>Ghi chú cho bài thi (tùy chọn)</label>
+                    <label>Ghi chú cho bài thi</label>
                     <input id="postAsgOnlineNote" class="input-control" placeholder="VD: Làm nghiêm túc, nộp đúng hạn..." value="${escapeAttr(linkedAssignment?.submissionMode !== 'external_link' ? linkedAssignment?.note || '' : '')}" />
                   </div>
                 `
@@ -1415,8 +1441,8 @@ export function openPostComposerModal({
           const isTest = getSelectedAsgType() === 'test';
           const openLbl = m.querySelector('#postAsgOpenLbl');
           const dueLbl = m.querySelector('#postAsgDueLbl');
-          if (openLbl) openLbl.textContent = isTest ? 'Thời gian mở đề (dd/mm/yyyy) *' : 'Thời gian mở đề (tùy chọn)';
-          if (dueLbl) dueLbl.textContent = isTest ? 'Thời gian đóng đề / nộp bài *' : 'Hạn nộp bài tập *';
+          if (openLbl) openLbl.textContent = isTest ? 'Thời gian mở đề (dd/mm/yyyy) *' : 'Thời gian mở đề';
+          if (dueLbl) dueLbl.textContent = isTest ? 'Thời gian đóng đề / nộp bài *' : 'Hạn nộp bài tập';
           if (onlineTimedChk && onlineDurWrap) {
             if (isTest) {
               onlineTimedChk.checked = true;
@@ -1441,6 +1467,82 @@ export function openPostComposerModal({
           onlineDurWrap.classList.toggle('hidden', !onlineTimedChk.checked);
         });
       }
+
+      let postAsgPdf = linkedAssignment?.pdfAttachment?.url ? { ...linkedAssignment.pdfAttachment } : null;
+      const postPdfInp = m.querySelector('#postAsgPdfInput');
+      const postPdfBtn = m.querySelector('#btnPickPostAsgPdf');
+      const postPdfWrap = m.querySelector('#postAsgPdfWrap');
+      const renderPostAsgPdfChip = () => {
+        if (!postPdfWrap) return;
+        if (!postAsgPdf) {
+          postPdfWrap.innerHTML = `<span class="asg-pdf-empty">Chưa gắn file PDF</span>`;
+          return;
+        }
+        const kb = postAsgPdf.size ? `${Math.max(1, Math.round(postAsgPdf.size / 1024))} KB` : '';
+        postPdfWrap.innerHTML = `
+          <span class="asg-pdf-selected">
+            <a href="${escapeAttr(postAsgPdf.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(postAsgPdf.name || 'de-bai.pdf')}</a>
+            ${kb ? `<small>(${kb})</small>` : ''}
+            <button type="button" class="asg-pdf-rm" id="btnRemovePostAsgPdf" aria-label="Gỡ file PDF">×</button>
+          </span>
+        `;
+        postPdfWrap.querySelector('#btnRemovePostAsgPdf')?.addEventListener('click', () => {
+          postAsgPdf = null;
+          renderPostAsgPdfChip();
+        });
+      };
+      renderPostAsgPdfChip();
+      postPdfBtn?.addEventListener('click', () => postPdfInp?.click());
+      postPdfInp?.addEventListener('change', async () => {
+        const f = postPdfInp.files?.[0];
+        postPdfInp.value = '';
+        if (!f) return;
+        if (!/\.pdf$/i.test(f.name) && f.type !== 'application/pdf') {
+          showToast('Vui lòng chọn tệp định dạng PDF (.pdf).', 'error');
+          return;
+        }
+        if (f.size > 20 * 1024 * 1024) {
+          showToast('File PDF vượt quá giới hạn 20MB.', 'error');
+          return;
+        }
+        const origTxt = postPdfBtn.textContent;
+        postPdfBtn.disabled = true;
+        postPdfBtn.textContent = 'Đang tải PDF...';
+        try {
+          const b64 = await new Promise((resolve, reject) => {
+            const r = new FileReader();
+            r.onload = () => {
+              const s = String(r.result || '');
+              const idx = s.indexOf(',');
+              resolve(idx >= 0 ? s.slice(idx + 1) : s);
+            };
+            r.onerror = () => reject(new Error('Không đọc được file PDF.'));
+            r.readAsDataURL(f);
+          });
+          const res = await api.uploadFile({
+            name: f.name,
+            mime: f.type || 'application/pdf',
+            size: f.size,
+            base64Data: b64,
+          });
+          const uploaded = res?.file;
+          if (uploaded?.url) {
+            postAsgPdf = {
+              fileId: uploaded.id || '',
+              name: uploaded.name || f.name,
+              size: uploaded.size || f.size,
+              url: uploaded.url,
+            };
+            renderPostAsgPdfChip();
+            showToast(`Đã đính kèm file "${postAsgPdf.name}"!`, 'success');
+          }
+        } catch (err) {
+          showToast(err?.message || 'Không thể tải file PDF lên.', 'error');
+        } finally {
+          postPdfBtn.disabled = false;
+          postPdfBtn.textContent = origTxt;
+        }
+      });
 
       if (onlineExamSel && onlineDurInp) {
         onlineExamSel.addEventListener('change', () => {
@@ -1632,11 +1734,13 @@ export function openPostComposerModal({
               if (openDateStr) {
                 openAt = parseVnDateTimeToIso(openDateStr, openTimeStr, 'Thời gian mở đề');
               }
-              if (!dueDateStr) {
-                throw new Error('Vui lòng nhập hạn nộp bài (dd/mm/yyyy).');
+              if (assignmentType === 'test' && !dueDateStr) {
+                throw new Error('Bài kiểm tra bắt buộc phải nhập thời gian đóng đề / nộp bài (dd/mm/yyyy).');
               }
-              dueAt = parseVnDateTimeToIso(dueDateStr, dueTimeStr, 'Hạn nộp bài tập');
-              if (openAt && new Date(dueAt) <= new Date(openAt)) {
+              if (dueDateStr) {
+                dueAt = parseVnDateTimeToIso(dueDateStr, dueTimeStr, 'Hạn nộp bài tập');
+              }
+              if (openAt && dueAt && new Date(dueAt) <= new Date(openAt)) {
                 throw new Error('Thời gian nộp bài phải sau thời gian mở đề.');
               }
             } catch (err) {
@@ -1655,6 +1759,7 @@ export function openPostComposerModal({
               timedMode,
               durationMinutes,
               shuffle: Boolean(m.querySelector('#postAsgShuffle')?.checked),
+              pdfAttachment: postAsgPdf,
               note: m.querySelector('#postAsgOnlineNote')?.value.trim() || '',
             };
           }

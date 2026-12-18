@@ -164,10 +164,12 @@
     }
   }
 
-  function saveState(touchTimestamp = true) {
+  function saveState(touchTimestamp = true, syncOpts = {}) {
     try {
       if (touchTimestamp) state.lastSavedAt = new Date().toISOString();
+      const uid = typeof CORE.getActiveUserId === "function" ? CORE.getActiveUserId() : "";
       const toSave = {
+        ...(uid ? { _userId: uid } : {}),
         screen: state.screen,
         currentIndex: state.currentIndex,
         doorIntroId: state.doorIntroId,
@@ -180,7 +182,7 @@
         teacherPreview: state.teacherPreview,
       };
       localStorage.setItem(progressKey(), JSON.stringify(toSave));
-      CORE.syncProgressToServer(toSave, { immediate: Boolean(touchTimestamp) });
+      CORE.syncProgressToServer(toSave, { immediate: Boolean(touchTimestamp), ...syncOpts });
       const savedEl = document.getElementById("tpSavedLabel");
       if (savedEl && state.lastSavedAt) savedEl.textContent = `Đã lưu ${formatClockHHMM(state.lastSavedAt)}`;
     } catch (_) {}
@@ -459,7 +461,7 @@
     if (!state.draftTf[qId]) state.draftTf[qId] = [null, null, null, null];
     state.draftTf[qId][stmtIdx] = val;
     if (state.animState === "jammed") state.animState = "idle";
-    saveState();
+    saveState(false);
     render();
   }
 
@@ -582,7 +584,7 @@
     state = defaultState();
     state.soundOn = keepSound;
     state.teacherPreview = keepPreview;
-    saveState();
+    saveState(true, { reset: true });
     render();
   }
 
@@ -1302,7 +1304,7 @@
   }
 
   async function boot() {
-    CORE.registerBackHook(() => saveState(true));
+    CORE.registerBackHook((opts) => saveState(true, opts));
     const remotePack = await CORE.fetchRemotePackIfRequested();
     if (remotePack) {
       PACK = CORE.buildPack(remotePack, SHELL_STAGE_META, SHELL_DEFAULTS);

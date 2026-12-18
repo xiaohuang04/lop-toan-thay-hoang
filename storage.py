@@ -135,7 +135,7 @@ class StorageBackend:
         # Only fetch core metadata keys on boot — never load heavy `file:<id>` blobs into boot RAM
         rows = self._sb_request(
             "GET",
-            "app_store?key=in.(users,exams,assignments,submissions,posts,files,notifications,push_subscriptions,sessions,teaching_log,settings,tuition,tutoring,k12_progress,latex_bank,omr_exams,omr_presets,analytics,gradebook,review_curriculum,study_games,study_game_progress)&select=key,value",
+            "app_store?key=in.(users,exams,assignments,submissions,assignment_drafts,posts,files,notifications,push_subscriptions,sessions,teaching_log,settings,tuition,tutoring,k12_progress,latex_bank,omr_exams,omr_presets,analytics,gradebook,review_curriculum,study_games,study_game_progress)&select=key,value",
         )
         kv = {r["key"]: r["value"] for r in (rows or []) if isinstance(r, dict)}
 
@@ -145,6 +145,7 @@ class StorageBackend:
                 "exams": kv.get("exams", []),
                 "assignments": kv.get("assignments", []),
                 "submissions": kv.get("submissions", []),
+                "assignment_drafts": kv.get("assignment_drafts", {}) if isinstance(kv.get("assignment_drafts"), dict) else {},
                 "posts": kv.get("posts", []),
                 "files": kv.get("files", []),
                 "notifications": kv.get("notifications", []) if isinstance(kv.get("notifications"), list) else [],
@@ -185,6 +186,7 @@ class StorageBackend:
                 "exams": seeded["exams"],
                 "assignments": seeded["assignments"],
                 "submissions": seeded["submissions"],
+                "assignment_drafts": seeded.get("assignment_drafts", {}),
                 "posts": seeded.get("posts", []),
                 "files": seeded.get("files", []),
                 "notifications": seeded.get("notifications", []),
@@ -210,6 +212,7 @@ class StorageBackend:
                     {"key": "exams", "value": db["exams"]},
                     {"key": "assignments", "value": db["assignments"]},
                     {"key": "submissions", "value": db["submissions"]},
+                    {"key": "assignment_drafts", "value": db["assignment_drafts"]},
                     {"key": "posts", "value": db["posts"]},
                     {"key": "files", "value": db["files"]},
                     {"key": "notifications", "value": db["notifications"]},
@@ -244,6 +247,8 @@ class StorageBackend:
             if db and "users" in db and "exams" in db:
                 db.setdefault("assignments", [])
                 db.setdefault("submissions", [])
+                if not isinstance(db.get("assignment_drafts"), dict):
+                    db["assignment_drafts"] = {}
                 db.setdefault("models", [])
                 db.setdefault("posts", [])
                 db.setdefault("files", [])
@@ -294,6 +299,7 @@ class StorageBackend:
         db.setdefault("review_curriculum", None)
         db.setdefault("study_games", [])
         db.setdefault("study_game_progress", {})
+        db.setdefault("assignment_drafts", {})
         self._atomic_write_json(self.db_file, db)
         self._db_cache = db
         try:
@@ -321,7 +327,7 @@ class StorageBackend:
             payload = [
                 {
                     "key": k,
-                    "value": db.get(k) if db.get(k) is not None else ({} if k in ("teaching_log", "settings", "tuition", "tutoring", "k12_progress", "latex_bank", "analytics", "gradebook", "review_curriculum", "study_game_progress") else []),
+                    "value": db.get(k) if db.get(k) is not None else ({} if k in ("teaching_log", "settings", "tuition", "tutoring", "k12_progress", "latex_bank", "analytics", "gradebook", "review_curriculum", "study_game_progress", "assignment_drafts") else []),
                 }
                 for k in target_keys
             ]

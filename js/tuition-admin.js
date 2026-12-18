@@ -656,7 +656,7 @@ function openRatesModal({ classes, tuition, selMonth, uiHelpers, onSaveTuition }
           </div>
         </div>
         <div class="form-group" style="margin-bottom:0;">
-          <label>Ghi chú (tùy chọn)</label>
+          <label>Ghi chú</label>
           <input id="rateNoteInp" class="input-control" placeholder="VD: 3 tháng đầu 300k / Tăng buổi ôn thi lên 500k..." />
         </div>
       </div>
@@ -846,7 +846,7 @@ function openStudentOverrideModal({ student, tuition, selMonth, uiHelpers, onSav
         <div class="tui-k-preview" id="ovAmountPreview">= ${escapeHtml(formatVnd(info.monthFee))}</div>
       </div>
       <div class="form-group" style="margin-bottom:0;">
-        <label>Ghi chú (tùy chọn)</label>
+        <label>Ghi chú</label>
         <input id="ovNoteInp" class="input-control" placeholder="VD: Vào học giữa tháng (tính 1/2 tháng), Miễn giảm..." value="${escapeAttr(hasOverride ? tuition.studentOverrides[key].note || '' : '')}" />
       </div>
     `,
@@ -934,7 +934,7 @@ function openCollectPaymentModal({ student, tuition, selMonth, uiHelpers, onSave
         </div>
       </div>
       <div class="form-group" style="margin-bottom:0;">
-        <label>Ghi chú (tùy chọn)</label>
+        <label>Ghi chú</label>
         <input id="payNoteInp" class="input-control" placeholder="VD: Phụ huynh chuyển khoản..." value="${escapeAttr(info.payNote || '')}" />
       </div>
     `,

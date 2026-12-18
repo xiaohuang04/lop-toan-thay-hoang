@@ -1745,6 +1745,15 @@ def build_or_update_assignment(
 
     note = str(body.get("note", base.get("note", ""))).strip()
     post_link_id = linked_post_id if linked_post_id is not None else str(base.get("linkedPostId", "")).strip()
+    raw_pdf = body.get("pdfAttachment", base.get("pdfAttachment")) if "pdfAttachment" in body else base.get("pdfAttachment")
+    pdf_attachment = None
+    if isinstance(raw_pdf, dict) and str(raw_pdf.get("url") or "").strip():
+        pdf_attachment = {
+            "fileId": str(raw_pdf.get("fileId") or "").strip(),
+            "name": str(raw_pdf.get("name") or "de-bai.pdf").strip(),
+            "size": max(0, int(raw_pdf.get("size") or 0)),
+            "url": str(raw_pdf.get("url") or "").strip(),
+        }
 
     if submission_mode == "external_link":
         ext_url = normalize_external_url(body.get("externalUrl", base.get("externalUrl", "")))
@@ -1774,6 +1783,7 @@ def build_or_update_assignment(
             "timedMode": False,
             "durationMinutes": None,
             "allowRetake": False,
+            "pdfAttachment": pdf_attachment,
             "linkedPostId": post_link_id,
             "createdAt": base.get("createdAt") or now_iso(),
         }
@@ -1786,8 +1796,8 @@ def build_or_update_assignment(
         return None, "Đề thi được chọn không tồn tại."
     if asg_type == "test" and not open_at:
         return None, "Bài kiểm tra bắt buộc phải có thời gian mở đề."
-    if not due_at:
-        return None, "Vui lòng thiết lập thời gian nộp bài."
+    if asg_type == "test" and not due_at:
+        return None, "Bài kiểm tra bắt buộc phải có thời gian nộp bài."
 
     timed_mode = True if asg_type == "test" else bool(body.get("timedMode", base.get("timedMode", False)))
     dur_mins = max(1, int(body.get("durationMinutes") or base.get("durationMinutes") or exam.get("durationMinutes") or 45))
@@ -1812,6 +1822,7 @@ def build_or_update_assignment(
         "timedMode": timed_mode,
         "durationMinutes": dur_mins if timed_mode else None,
         "allowRetake": False,
+        "pdfAttachment": pdf_attachment,
         "linkedPostId": post_link_id,
         "createdAt": base.get("createdAt") or now_iso(),
     }
@@ -2837,7 +2848,9 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                         },
                     },
                     "top3": analytics_g["top3"],
-                    "leaderboard": analytics_g["leaderboard"],
+                    "leaderboard": analytics_g["leaderboard"] if is_admin_user else analytics_g["top3"],
+                    "students": analytics_g["students"] if is_admin_user else None,
+                    "classes": analytics_g["classes"] if is_admin_user else [],
                     "summary": analytics_g["summary"],
                     "myRank": my_rank_entry["rank"] if my_rank_entry else None,
                     "myMetrics": my_metrics,
@@ -3243,6 +3256,9 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                         safe_exams_by_id[exam["id"]] = exam
 
                     sanitized = {k: v for k, v in asg.items() if k != "manualChecks"}
+                    drafts_map = db.get("assignment_drafts") if isinstance(db.get("assignment_drafts"), dict) else {}
+                    draft_key = f"{asg['id']}:{user['id']}"
+                    my_draft = drafts_map.get(draft_key) if (not asg_subs and not asg.get("timedMode")) else None
                     assigned_list.append({
                         **sanitized,
                         "submissionMode": "online",
@@ -3254,6 +3270,7 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                         "isExpired": is_past_due(asg.get("dueAt")),
                         "exam": exam_payload,
                         "mySubmissions": asg_subs,
+                        "myDraft": my_draft if isinstance(my_draft, dict) else None,
                     })
 
                 stu_class = str(user.get("className", "")).strip().lower()
@@ -3563,18 +3580,60 @@ class EduLabHandler(SimpleHTTPRequestHandler):
 
                 is_reset = bool(body.get("reset"))
                 raw_solved = body.get("solvedIds") if isinstance(body.get("solvedIds"), list) else []
-                new_solved = [] if is_reset else [str(x) for x in raw_solved if str(x) in valid_ids]
+                incoming_solved = [str(x) for x in raw_solved if str(x) in valid_ids]
                 raw_unlocked = body.get("unlockedIds") if isinstance(body.get("unlockedIds"), list) else []
                 new_unlocked_extra = [str(x) for x in raw_unlocked if str(x) in valid_ids]
+
+                prev_pm = prev.get("progressMap") if isinstance(prev.get("progressMap"), dict) else {}
+                incoming_map = body.get("progressMap") if isinstance(body.get("progressMap"), dict) else {}
+
+                if is_reset:
+                    new_solved = []
+                    new_map = {}
+                    cur_idx = 0
+                    cur_sec = 0
+                else:
+                    # Monotonic merge: never lose already-solved questions on stale/out-of-order POSTs or multi-device reopens
+                    merged_map = {}
+                    for k_id, prev_e in prev_pm.items():
+                        sk = str(k_id)
+                        if sk in valid_ids and isinstance(prev_e, dict):
+                            merged_map[sk] = dict(prev_e)
+                    for k_id, inc_e in incoming_map.items():
+                        sk = str(k_id)
+                        if sk not in valid_ids or not isinstance(inc_e, dict):
+                            continue
+                        pe = merged_map.get(sk)
+                        if isinstance(pe, dict):
+                            was_solved = bool(pe.get("solved"))
+                            now_solved = bool(inc_e.get("solved"))
+                            merged_entry = {**pe, **inc_e}
+                            merged_entry["solved"] = was_solved or now_solved
+                            if pe.get("firstScore") is not None:
+                                merged_entry["firstScore"] = pe.get("firstScore")
+                            merged_entry["attempts"] = max(int(pe.get("attempts") or 0), int(inc_e.get("attempts") or 0))
+                            if merged_entry["solved"]:
+                                merged_entry["lastFailMsg"] = ""
+                            merged_map[sk] = merged_entry
+                        else:
+                            merged_map[sk] = dict(inc_e)
+                    map_solved = [sk for sk, ent in merged_map.items() if isinstance(ent, dict) and ent.get("solved")]
+                    new_solved = list(dict.fromkeys(prev_solved + incoming_solved + map_solved))
+                    for sk in new_solved:
+                        if sk not in merged_map:
+                            merged_map[sk] = {"solved": True, "attempts": 1, "wrongChoices": [], "firstScore": None}
+                        elif not merged_map[sk].get("solved"):
+                            merged_map[sk]["solved"] = True
+                    new_map = merged_map
+                    cur_idx = max(int(prev.get("currentIndex") or 0), max(0, int(body.get("currentIndex") or 0)))
+                    if len(qs_list) > 0:
+                        cur_idx = min(cur_idx, len(qs_list) - 1)
+                    cur_sec = max(int(prev.get("elapsedSec") or 0), max(0, int(body.get("elapsedSec") or 0)))
 
                 # Union preserves every question ever solved — even across resets!
                 merged_unlocked = list(dict.fromkeys(prev_unlocked + prev_solved + new_solved + new_unlocked_extra))
                 total_q = len(qs_list)
                 max_unlocked = min(total_q, max(int(prev.get("maxUnlockedCount") or 0), len(merged_unlocked)))
-
-                new_map = {} if is_reset else (body.get("progressMap") if isinstance(body.get("progressMap"), dict) else prev.get("progressMap") or {})
-                cur_idx = 0 if is_reset else max(0, int(body.get("currentIndex") or 0))
-                cur_sec = 0 if is_reset else max(0, int(body.get("elapsedSec") or 0))
 
                 # Permanently lock first-ever attempt score per question (never cleared or overwritten on reset!)
                 merged_first_scores = {}
@@ -3585,7 +3644,6 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                             merged_first_scores[str(k_id)] = float(v_sc)
                         except (TypeError, ValueError):
                             pass
-                prev_pm = prev.get("progressMap") if isinstance(prev.get("progressMap"), dict) else {}
                 for k_id, entry in prev_pm.items():
                     sk = str(k_id)
                     if sk in valid_ids and sk not in merged_first_scores and isinstance(entry, dict) and entry.get("firstScore") is not None:
@@ -3630,6 +3688,50 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                     },
                 })
 
+            # Student saves in-progress draft for untimed assignments (also supports POST/sendBeacon)
+            if path.startswith("/api/student/assignments/") and path.endswith("/draft"):
+                asg_id = path[len("/api/student/assignments/"):-len("/draft")].strip("/")
+                asg = next((a for a in db["assignments"] if a["id"] == asg_id), None)
+                if not asg:
+                    return self.send_json(404, {"error": "Không tìm thấy bài tập được giao."})
+                if asg.get("submissionMode") == "external_link" or asg.get("timedMode") or asg.get("assignmentType") == "test":
+                    return self.send_json(400, {"error": "Bài này không hỗ trợ lưu tiến độ làm tiếp."})
+                if user["role"] == "student":
+                    if not student_matches_assignment(user, asg):
+                        return self.send_json(403, {"error": "Bạn không có trong danh sách được giao bài tập này."})
+                    if is_before_open(asg.get("openAt")):
+                        return self.send_json(400, {"error": "Chưa đến thời gian mở đề."})
+                    if is_past_due(asg.get("dueAt")):
+                        return self.send_json(400, {"error": "Bài tập đã quá hạn nộp."})
+                    existing = [s for s in db["submissions"] if s["assignmentId"] == asg_id and s["studentId"] == user["id"]]
+                    if existing and not asg.get("allowRetake", False):
+                        return self.send_json(400, {"error": "Bạn đã nộp bài này rồi."})
+                drafts_map = db.get("assignment_drafts")
+                if not isinstance(drafts_map, dict):
+                    drafts_map = {}
+                    db["assignment_drafts"] = drafts_map
+                draft_key = f"{asg_id}:{user['id']}"
+                raw_answers = body.get("answers") if isinstance(body.get("answers"), dict) else {}
+                raw_flagged = body.get("flagged") if isinstance(body.get("flagged"), list) else []
+                draft_rec = {
+                    "assignmentId": asg_id,
+                    "studentId": user["id"],
+                    "answers": {
+                        "part1": raw_answers.get("part1") if isinstance(raw_answers.get("part1"), dict) else {},
+                        "part2": raw_answers.get("part2") if isinstance(raw_answers.get("part2"), dict) else {},
+                        "part3": raw_answers.get("part3") if isinstance(raw_answers.get("part3"), dict) else {},
+                    },
+                    "flagged": [str(x) for x in raw_flagged][:200],
+                    "answeredCount": max(0, int(body.get("answeredCount") or 0)),
+                    "totalCount": max(0, int(body.get("totalCount") or 0)),
+                    "elapsedSeconds": max(0, int(body.get("elapsedSeconds") or 0)),
+                    "examSnapshot": body.get("examSnapshot") if isinstance(body.get("examSnapshot"), dict) else None,
+                    "updatedAt": now_iso(),
+                }
+                drafts_map[draft_key] = draft_rec
+                save_db(db, keys=["assignment_drafts"])
+                return self.send_json(200, {"ok": True, "draft": draft_rec})
+
             # Student submits exam
             if path == "/api/student/submissions":
                 asg_id = str(body.get("assignmentId", ""))
@@ -3637,7 +3739,7 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 if not asg:
                     return self.send_json(404, {"error": "Không tìm thấy bài tập được giao."})
                 if user["role"] == "student":
-                    is_mine = asg.get("assignAll") or (user["id"] in asg.get("studentIds", []))
+                    is_mine = student_matches_assignment(user, asg)
                     if not is_mine:
                         return self.send_json(403, {"error": "Bạn không có trong danh sách được giao bài tập này."})
                     if is_before_open(asg.get("openAt")):
@@ -3665,7 +3767,10 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                     "submittedAt": now_iso(),
                 }
                 db["submissions"].insert(0, sub)
-                save_db(db)
+                draft_removed = False
+                if isinstance(db.get("assignment_drafts"), dict):
+                    draft_removed = db["assignment_drafts"].pop(f"{asg_id}:{user['id']}", None) is not None
+                save_db(db, keys=["submissions", "assignment_drafts"] if draft_removed else ["submissions"])
                 return self.send_json(201, {"submission": sub})
 
             # Toggle Like on a Classroom Newsfeed Post (Admin or eligible Student)
@@ -4165,6 +4270,35 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 save_db(db)
                 return self.send_json(201, {"student": public_user(new_student)})
 
+            # Preview / compile a single exam question instantly (LaTeX + TikZ)
+            if path == "/api/admin/exams/preview-question":
+                part_key = str(body.get("part") or "part1")
+                if part_key not in ("part1", "part2", "part3", "part4"):
+                    part_key = "part1"
+                q_obj = body.get("question")
+                if not isinstance(q_obj, dict):
+                    return self.send_json(400, {"error": "Thiếu dữ liệu câu hỏi cần xem trước."})
+                tmp_exam = {
+                    "part1": [],
+                    "part2": [],
+                    "part3": [],
+                    "part4": [],
+                }
+                tmp_exam[part_key] = [dict(q_obj)]
+                compile_warnings: list[str] = []
+                compiled_exam, pend_pdfs, batch_pdf = compile_exam_latex_fields(
+                    tmp_exam, return_pending=True, warnings_out=compile_warnings
+                )
+                compiled_q = (compiled_exam.get(part_key) or [q_obj])[0]
+                payload = {"question": compiled_q}
+                if pend_pdfs:
+                    payload["pendingTikzPdfs"] = pend_pdfs
+                if batch_pdf:
+                    payload["pendingTikzBatchPdf"] = batch_pdf
+                if compile_warnings:
+                    payload["warnings"] = compile_warnings
+                return self.send_json(200, payload)
+
             # Create Assignment (supports both Online Exam and External Link / Google Form)
             if path == "/api/admin/assignments":
                 asg, err = build_or_update_assignment(db, body)
@@ -4583,6 +4717,50 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                         s["studentClass"] = user["className"]
                 save_db(db)
                 return self.send_json(200, {"user": public_user(user)})
+
+            # Student saves in-progress draft for untimed assignments (PUT)
+            if path.startswith("/api/student/assignments/") and path.endswith("/draft"):
+                asg_id = path[len("/api/student/assignments/"):-len("/draft")].strip("/")
+                asg = next((a for a in db["assignments"] if a["id"] == asg_id), None)
+                if not asg:
+                    return self.send_json(404, {"error": "Không tìm thấy bài tập được giao."})
+                if asg.get("submissionMode") == "external_link" or asg.get("timedMode") or asg.get("assignmentType") == "test":
+                    return self.send_json(400, {"error": "Bài này không hỗ trợ lưu tiến độ làm tiếp."})
+                if user["role"] == "student":
+                    if not student_matches_assignment(user, asg):
+                        return self.send_json(403, {"error": "Bạn không có trong danh sách được giao bài tập này."})
+                    if is_before_open(asg.get("openAt")):
+                        return self.send_json(400, {"error": "Chưa đến thời gian mở đề."})
+                    if is_past_due(asg.get("dueAt")):
+                        return self.send_json(400, {"error": "Bài tập đã quá hạn nộp."})
+                    existing = [s for s in db["submissions"] if s["assignmentId"] == asg_id and s["studentId"] == user["id"]]
+                    if existing and not asg.get("allowRetake", False):
+                        return self.send_json(400, {"error": "Bạn đã nộp bài này rồi."})
+                drafts_map = db.get("assignment_drafts")
+                if not isinstance(drafts_map, dict):
+                    drafts_map = {}
+                    db["assignment_drafts"] = drafts_map
+                draft_key = f"{asg_id}:{user['id']}"
+                raw_answers = body.get("answers") if isinstance(body.get("answers"), dict) else {}
+                raw_flagged = body.get("flagged") if isinstance(body.get("flagged"), list) else []
+                draft_rec = {
+                    "assignmentId": asg_id,
+                    "studentId": user["id"],
+                    "answers": {
+                        "part1": raw_answers.get("part1") if isinstance(raw_answers.get("part1"), dict) else {},
+                        "part2": raw_answers.get("part2") if isinstance(raw_answers.get("part2"), dict) else {},
+                        "part3": raw_answers.get("part3") if isinstance(raw_answers.get("part3"), dict) else {},
+                    },
+                    "flagged": [str(x) for x in raw_flagged][:200],
+                    "answeredCount": max(0, int(body.get("answeredCount") or 0)),
+                    "totalCount": max(0, int(body.get("totalCount") or 0)),
+                    "elapsedSeconds": max(0, int(body.get("elapsedSeconds") or 0)),
+                    "examSnapshot": body.get("examSnapshot") if isinstance(body.get("examSnapshot"), dict) else None,
+                    "updatedAt": now_iso(),
+                }
+                drafts_map[draft_key] = draft_rec
+                save_db(db, keys=["assignment_drafts"])
+                return self.send_json(200, {"ok": True, "draft": draft_rec})
 
             # Admin-only PUT routes
             if user["role"] != "admin":
@@ -5249,7 +5427,13 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 for p in db.get("posts", []):
                     if p.get("linkedAssignmentId") == asg_id:
                         p["linkedAssignmentId"] = ""
-                save_db(db, keys=["assignments", "posts"])
+                draft_prefix = f"{asg_id}:"
+                drafts_changed = False
+                if isinstance(db.get("assignment_drafts"), dict):
+                    for dk in [k for k in db["assignment_drafts"] if k.startswith(draft_prefix)]:
+                        db["assignment_drafts"].pop(dk, None)
+                        drafts_changed = True
+                save_db(db, keys=["assignments", "posts", "assignment_drafts"] if drafts_changed else ["assignments", "posts"])
                 return self.send_json(200, {"ok": True})
 
             if path.startswith("/api/admin/posts/"):

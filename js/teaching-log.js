@@ -2104,7 +2104,7 @@ export function createTeachingLogController({ rootEl, uiHelpers, onRouteChange }
           </div>
         </div>
         <div class="form-group" style="margin-bottom:0;">
-          <label>Ghi chú (tùy chọn)</label>
+          <label>Ghi chú</label>
           <input id="swNote" class="input-control" placeholder="VD: Đổi lịch dạy bù" />
         </div>
       `,

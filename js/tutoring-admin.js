@@ -604,7 +604,7 @@ export function bindTutoringAdminEvents({ rootEl, tutoring, state, uiHelpers, on
             <input id="inpTutName" class="input-control" type="text" value="${escapeAttr(existing?.name || '')}" placeholder="VD: Minh Khang" autocomplete="off" />
           </div>
           <div class="form-group">
-            <label for="inpTutGrade">Lớp / Khối (tùy chọn)</label>
+            <label for="inpTutGrade">Lớp / Khối</label>
             <input id="inpTutGrade" class="input-control" type="text" value="${escapeAttr(existing?.grade || '')}" placeholder="VD: Lớp 12" autocomplete="off" />
           </div>
         </div>

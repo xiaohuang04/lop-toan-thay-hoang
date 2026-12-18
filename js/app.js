@@ -1,20 +1,20 @@
-import { api, setToken } from './api.js?v=20261216k';
-import { createExamRunner } from './exam-runner.js?v=20261216p';
-import { createTeacherController } from './teacher-ui.js?v=20261216p';
-import { createLatexBankController } from './latex-bank.js?v=20261217b';
-import { createStudentController } from './student-ui.js?v=20261205a';
+import { api, setToken } from './api.js?v=20261218a';
+import { createExamRunner } from './exam-runner.js?v=20261218a';
+import { createTeacherController } from './teacher-ui.js?v=20261218e';
+import { createLatexBankController } from './latex-bank.js?v=20261218b';
+import { createStudentController } from './student-ui.js?v=20261218d';
 import {
   registerPwaServiceWorker,
   createStudentNotificationBell,
 } from './notifications-client.js?v=20261205a';
-import { createHtmlLabController } from './html-lab.js?v=20261127u';
-import { createGameHubController } from './game-hub.js?v=20261213e';
-import { createTeachingLogController } from './teaching-log.js?v=20261125h';
-import { createGradebookController } from './gradebook.js?v=20261127u';
+import { createHtmlLabController } from './html-lab.js?v=20261218b';
+import { createGameHubController } from './game-hub.js?v=20261218e';
+import { createTeachingLogController } from './teaching-log.js?v=20261218b';
+import { createGradebookController } from './gradebook.js?v=20261218b';
 import { createLectureSlidesController } from './lecture-slides.js?v=20261216q';
-import { createOmrGraderController } from './omr-grader.js?v=20261212g';
-import { createMathReviewController } from './math-review.js?v=20261216p';
-import { escapeHtml, escapeAttr, formatDateOnlyVN, parseVnDateOnlyToIso } from './exam-engine.js?v=20261217b';
+import { createOmrGraderController } from './omr-grader.js?v=20261218b';
+import { createMathReviewController } from './math-review.js?v=20261218b';
+import { escapeHtml, escapeAttr, formatDateOnlyVN, parseVnDateOnlyToIso } from './exam-engine.js?v=20261218b';
 import { mountAnimatedDropzone } from './ux-dropzone.js?v=20261124z2';
 import { mountAvatarCropper } from './avatar-cropper.js?v=20261124z2';
 import {

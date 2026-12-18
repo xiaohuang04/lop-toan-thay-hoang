@@ -505,8 +505,17 @@ window.StudyGameCore = (function () {
   }
 
   let remoteContext = null;
-  let lastSyncSig = "";
+  let lastSyncedSig = "";
   let syncTimer = null;
+  let syncRetryTimer = null;
+  let syncRetryAttempt = 0;
+  let syncInFlight = false;
+  let pendingSyncItem = null;
+  let onlineRetryBound = false;
+
+  function getActiveUserId() {
+    return remoteContext && remoteContext.userId ? String(remoteContext.userId) : "";
+  }
 
   function readPreservedUnlocksLocal(uid, gameId) {
     if (!uid || !gameId) return [];
@@ -529,26 +538,68 @@ window.StudyGameCore = (function () {
     return merged;
   }
 
+  function mergeProgressMaps(remoteMap, localMap, remoteSolvedIds) {
+    const out = {};
+    const rMap = remoteMap && typeof remoteMap === "object" ? remoteMap : {};
+    const lMap = localMap && typeof localMap === "object" ? localMap : {};
+    const rSolvedSet = new Set((remoteSolvedIds || []).map(String));
+    const allKeys = new Set([...Object.keys(rMap), ...Object.keys(lMap), ...rSolvedSet]);
+
+    for (const qid of allKeys) {
+      const re = rMap[qid] && typeof rMap[qid] === "object" ? rMap[qid] : null;
+      const le = lMap[qid] && typeof lMap[qid] === "object" ? lMap[qid] : null;
+      const rSolved = Boolean(re?.solved || rSolvedSet.has(qid));
+      const lSolved = Boolean(le?.solved);
+      const solved = rSolved || lSolved;
+      const firstScore =
+        re && re.firstScore !== null && re.firstScore !== undefined
+          ? re.firstScore
+          : le && le.firstScore !== null && le.firstScore !== undefined
+          ? le.firstScore
+          : null;
+      const rAtt = Number(re?.attempts) || 0;
+      const lAtt = Number(le?.attempts) || 0;
+      const wrongChoices = Array.from(
+        new Set([...(Array.isArray(re?.wrongChoices) ? re.wrongChoices : []), ...(Array.isArray(le?.wrongChoices) ? le.wrongChoices : [])])
+      );
+      out[qid] = {
+        ...(le || {}),
+        ...(re || {}),
+        firstScore,
+        attempts: Math.max(rAtt, lAtt, solved ? 1 : 0),
+        wrongChoices,
+        solved,
+        lastMatchCount: solved ? (le?.lastMatchCount ?? re?.lastMatchCount ?? null) : (le?.lastMatchCount ?? re?.lastMatchCount ?? null),
+        lastFailMsg: solved ? "" : (le?.lastFailMsg || re?.lastFailMsg || ""),
+      };
+    }
+    return out;
+  }
+
   function hydrateProgressIfNeeded(storageKey) {
     if (!remoteContext || !storageKey) return;
     const { gameId, userId, studentProgress } = remoteContext;
     if (!userId || !gameId) return;
     const sp = studentProgress || {};
-    const remoteUnlocked = Array.isArray(sp.unlockedIds) ? sp.unlockedIds : [];
-    const remoteSolved = Array.isArray(sp.solvedIds) ? sp.solvedIds : [];
+    const remoteUnlocked = Array.isArray(sp.unlockedIds) ? sp.unlockedIds.map(String) : [];
+    const remoteSolved = Array.isArray(sp.solvedIds) ? sp.solvedIds.map(String) : [];
+    const remoteMap = sp.progressMap && typeof sp.progressMap === "object" ? sp.progressMap : {};
     writePreservedUnlocksLocal(userId, gameId, [...remoteUnlocked, ...remoteSolved]);
 
     try {
       const raw = localStorage.getItem(storageKey);
       const parsed = raw ? JSON.parse(raw) : null;
       const localOwner = parsed && parsed._userId ? String(parsed._userId) : "";
-      const localEntries = parsed && parsed.progress ? Object.keys(parsed.progress).length : 0;
-      const needsHydrate = !parsed || (localOwner && localOwner !== userId) || (!localOwner && localEntries === 0);
-      if (needsHydrate) {
-        if (remoteSolved.length > 0 && sp.progressMap && typeof sp.progressMap === "object") {
+      const isDifferentUser = Boolean(localOwner && localOwner !== userId);
+      const hasRemoteData = remoteSolved.length > 0 || Object.keys(remoteMap).length > 0;
+      let recoveredPayload = null;
+
+      if (!parsed || isDifferentUser) {
+        if (hasRemoteData) {
+          const mergedProg = mergeProgressMaps(remoteMap, {}, remoteSolved);
           const hydrated = {
             _userId: userId,
-            progress: sp.progressMap,
+            progress: mergedProg,
             currentIndex: Number(sp.currentIndex) || 0,
             elapsedSec: Number(sp.elapsedSec) || 0,
             lastSavedAt: Date.now(),
@@ -556,10 +607,32 @@ window.StudyGameCore = (function () {
             teacherPreview: false,
           };
           localStorage.setItem(storageKey, JSON.stringify(hydrated));
-        } else if (localOwner && localOwner !== userId) {
+        } else if (isDifferentUser) {
           localStorage.removeItem(storageKey);
         }
+      } else {
+        // Same user (or legacy local payload without _userId): merge remote + local monotonically
+        const localProg = parsed.progress && typeof parsed.progress === "object" ? parsed.progress : {};
+        const mergedProg = mergeProgressMaps(remoteMap, localProg, remoteSolved);
+        const mergedSolvedIds = Object.entries(mergedProg)
+          .filter(([, v]) => v && v.solved)
+          .map(([k]) => String(k));
+        const mergedState = {
+          ...parsed,
+          _userId: userId,
+          progress: mergedProg,
+          currentIndex: Math.max(Number(parsed.currentIndex) || 0, Number(sp.currentIndex) || 0),
+          elapsedSec: Math.max(Number(parsed.elapsedSec) || 0, Number(sp.elapsedSec) || 0),
+        };
+        localStorage.setItem(storageKey, JSON.stringify(mergedState));
+        // If local had unsynced solved questions beyond server (e.g. saved during a network blip), push them up immediately!
+        const remoteSet = new Set(remoteSolved);
+        const hasExtraLocal = mergedSolvedIds.some((id) => !remoteSet.has(id));
+        if (hasExtraLocal) {
+          recoveredPayload = mergedState;
+        }
       }
+
       // Also store user-scoped quick summary for Kho game hub
       const curRaw = localStorage.getItem(storageKey);
       const curParsed = curRaw ? JSON.parse(curRaw) : null;
@@ -567,7 +640,7 @@ window.StudyGameCore = (function () {
       const curSolvedIds = Object.entries(curProg)
         .filter(([, v]) => v && v.solved)
         .map(([k]) => String(k));
-      const mergedUnlocks = writePreservedUnlocksLocal(userId, gameId, curSolvedIds);
+      const mergedUnlocks = writePreservedUnlocksLocal(userId, gameId, [...remoteUnlocked, ...remoteSolved, ...curSolvedIds]);
       localStorage.setItem(
         `edu_sg_user_prog_v1_${userId}_${gameId}`,
         JSON.stringify({
@@ -579,78 +652,182 @@ window.StudyGameCore = (function () {
           updatedAt: Date.now(),
         })
       );
+
+      if (recoveredPayload) {
+        syncProgressToServer(recoveredPayload, { immediate: true });
+      }
     } catch (_) {}
   }
 
+  function flushSyncQueue() {
+    if (syncInFlight || !pendingSyncItem) return;
+    const item = pendingSyncItem;
+    pendingSyncItem = null;
+    const { gameId, payload, sig, beacon } = item;
+
+    const headers = { "Content-Type": "application/json" };
+    try {
+      const tok = localStorage.getItem("edulab_2025_auth_token") || "";
+      if (tok) headers["Authorization"] = `Bearer ${tok}`;
+    } catch (_) {}
+
+    const reqOpts = {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload),
+    };
+    if (beacon) {
+      reqOpts.keepalive = true;
+    }
+
+    syncInFlight = true;
+    fetch(`/api/study-games/${encodeURIComponent(gameId)}/progress`, reqOpts)
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        lastSyncedSig = sig;
+        syncRetryAttempt = 0;
+        if (syncRetryTimer) {
+          clearTimeout(syncRetryTimer);
+          syncRetryTimer = null;
+        }
+      })
+      .catch(() => {
+        // Re-queue failed sync (unless a newer payload already arrived) and retry with backoff
+        if (!pendingSyncItem) {
+          pendingSyncItem = { ...item, beacon: false };
+        }
+        if (syncRetryAttempt < 5 && !syncRetryTimer) {
+          const delays = [1500, 3500, 7000, 12000, 20000];
+          const delay = delays[Math.min(syncRetryAttempt, delays.length - 1)];
+          syncRetryAttempt += 1;
+          syncRetryTimer = setTimeout(() => {
+            syncRetryTimer = null;
+            flushSyncQueue();
+          }, delay);
+        }
+      })
+      .finally(() => {
+        syncInFlight = false;
+        if (pendingSyncItem && !syncRetryTimer) {
+          flushSyncQueue();
+        }
+      });
+  }
+
+  function ensureOnlineRetryListener() {
+    if (onlineRetryBound || typeof window === "undefined") return;
+    onlineRetryBound = true;
+    window.addEventListener("online", () => {
+      if (pendingSyncItem) {
+        syncRetryAttempt = 0;
+        if (syncRetryTimer) {
+          clearTimeout(syncRetryTimer);
+          syncRetryTimer = null;
+        }
+        flushSyncQueue();
+      }
+    });
+  }
+
   function syncProgressToServer(toSave, opts = {}) {
-    if (!remoteContext || !remoteContext.gameId || !remoteContext.userId) return;
+    if (!remoteContext || !remoteContext.gameId) return;
+    ensureOnlineRetryListener();
     const { gameId, userId } = remoteContext;
     const progMap = toSave && typeof toSave.progress === "object" ? toSave.progress : {};
     const solvedIds = Object.entries(progMap)
       .filter(([, v]) => v && v.solved)
       .map(([k]) => String(k));
-    const isReset = Boolean(opts.reset) || (solvedIds.length === 0 && Object.keys(progMap).length === 0);
-    const mergedUnlocks = writePreservedUnlocksLocal(userId, gameId, solvedIds);
+    const isReset = Boolean(opts.reset);
+    const mergedUnlocks = userId ? writePreservedUnlocksLocal(userId, gameId, solvedIds) : solvedIds;
 
-    // Stamp _userId onto the active localStorage payload so account switches never collide
-    try {
-      localStorage.setItem(
-        `edu_sg_user_prog_v1_${userId}_${gameId}`,
-        JSON.stringify({
-          solvedIds,
-          solvedCount: solvedIds.length,
-          unlockedIds: mergedUnlocks,
-          unlockedCount: Math.max(mergedUnlocks.length, Number(remoteContext.studentProgress?.unlockedCount) || 0),
-          totalCount: Number(remoteContext.studentProgress?.totalCount) || 0,
-          updatedAt: Date.now(),
-        })
-      );
-    } catch (_) {}
-
-    const sig = `${solvedIds.join(",")}|${mergedUnlocks.length}|${Number(toSave?.currentIndex) || 0}|${isReset ? 1 : 0}`;
-    if (!opts.immediate && sig === lastSyncSig) return;
-    lastSyncSig = sig;
-
-    const sendNow = () => {
+    // Stamp user-scoped quick summary for Kho game hub
+    if (userId) {
       try {
-        const headers = { "Content-Type": "application/json" };
-        const tok = localStorage.getItem("edulab_2025_auth_token") || "";
-        if (tok) headers["Authorization"] = `Bearer ${tok}`;
-        fetch(`/api/study-games/${encodeURIComponent(gameId)}/progress`, {
-          method: "POST",
-          headers,
-          keepalive: true,
-          body: JSON.stringify({
+        localStorage.setItem(
+          `edu_sg_user_prog_v1_${userId}_${gameId}`,
+          JSON.stringify({
             solvedIds,
+            solvedCount: solvedIds.length,
             unlockedIds: mergedUnlocks,
-            progressMap: progMap,
-            currentIndex: Number(toSave?.currentIndex) || 0,
-            elapsedSec: Number(toSave?.elapsedSec) || 0,
-            reset: isReset,
-          }),
-        }).catch(() => {});
+            unlockedCount: Math.max(mergedUnlocks.length, Number(remoteContext.studentProgress?.unlockedCount) || 0),
+            totalCount: Number(remoteContext.studentProgress?.totalCount) || 0,
+            updatedAt: Date.now(),
+          })
+        );
       } catch (_) {}
+    }
+
+    const attemptedCount = Object.values(progMap).filter((v) => v && (v.attempts > 0 || v.firstScore !== null)).length;
+    const sig = `${solvedIds.join(",")}|${attemptedCount}|${mergedUnlocks.length}|${Number(toSave?.currentIndex) || 0}|${isReset ? 1 : 0}`;
+    if (!opts.immediate && !opts.beacon && sig === lastSyncedSig && !pendingSyncItem) return;
+
+    const payload = {
+      solvedIds,
+      unlockedIds: mergedUnlocks,
+      progressMap: progMap,
+      currentIndex: Number(toSave?.currentIndex) || 0,
+      elapsedSec: Number(toSave?.elapsedSec) || 0,
+      reset: isReset,
+    };
+
+    const enqueueAndSend = () => {
+      pendingSyncItem = { gameId, payload, sig, beacon: Boolean(opts.beacon) };
+      if (opts.beacon) {
+        // On pagehide/back navigation, send immediately with keepalive even if a previous request was still running
+        try {
+          const headers = { "Content-Type": "application/json" };
+          const tok = localStorage.getItem("edulab_2025_auth_token") || "";
+          if (tok) headers["Authorization"] = `Bearer ${tok}`;
+          fetch(`/api/study-games/${encodeURIComponent(gameId)}/progress`, {
+            method: "POST",
+            headers,
+            keepalive: true,
+            body: JSON.stringify(payload),
+          }).catch(() => {});
+        } catch (_) {}
+        return;
+      }
+      if (syncRetryTimer) {
+        clearTimeout(syncRetryTimer);
+        syncRetryTimer = null;
+      }
+      syncRetryAttempt = 0;
+      flushSyncQueue();
     };
 
     if (syncTimer) clearTimeout(syncTimer);
-    if (opts.immediate) {
-      sendNow();
+    if (opts.immediate || opts.beacon) {
+      enqueueAndSend();
     } else {
-      syncTimer = setTimeout(sendNow, 180);
+      syncTimer = setTimeout(enqueueAndSend, 320);
     }
   }
 
   async function fetchRemotePackIfRequested() {
+    let gameId = "";
     try {
       const params = new URLSearchParams(window.location.search);
-      const gameId = params.get("gameId");
+      gameId = params.get("gameId") || "";
       if (!gameId) return null;
       const headers = {};
       const tok = localStorage.getItem("edulab_2025_auth_token") || "";
       if (tok) headers["Authorization"] = `Bearer ${tok}`;
-      const res = await fetch(`/api/study-games/${encodeURIComponent(gameId)}`, { headers });
-      if (!res.ok) return null;
-      const data = await res.json();
+
+      let data = null;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          const res = await fetch(`/api/study-games/${encodeURIComponent(gameId)}`, { headers });
+          if (res.ok) {
+            data = await res.json();
+            break;
+          }
+          if (res.status < 500) break;
+        } catch (_) {}
+        if (attempt < 2) {
+          await new Promise((r) => setTimeout(r, attempt === 0 ? 700 : 1600));
+        }
+      }
+
       if (data && data.game && Array.isArray(data.game.questions) && data.game.questions.length > 0) {
         remoteContext = {
           gameId: data.game.id || gameId,
@@ -664,6 +841,15 @@ window.StudyGameCore = (function () {
         return data.game;
       }
     } catch (_) {}
+    // Fallback: keep gameId bound so progress still syncs to server once connectivity recovers
+    if (gameId && !remoteContext) {
+      remoteContext = {
+        gameId,
+        userId: "",
+        packId: "",
+        studentProgress: null,
+      };
+    }
     return null;
   }
 
@@ -959,7 +1145,7 @@ window.StudyGameCore = (function () {
 
   function navigateBackToHub() {
     try {
-      if (typeof backSaveHook === "function") backSaveHook();
+      if (typeof backSaveHook === "function") backSaveHook({ beacon: true });
     } catch (_) {}
     window.location.href = "/kho-game";
   }
@@ -977,7 +1163,7 @@ window.StudyGameCore = (function () {
     });
     window.addEventListener("pagehide", () => {
       try {
-        if (typeof backSaveHook === "function") backSaveHook();
+        if (typeof backSaveHook === "function") backSaveHook({ beacon: true });
       } catch (_) {}
     });
   }
@@ -1001,6 +1187,7 @@ window.StudyGameCore = (function () {
     syncDocumentTitle,
     evaluateEnding,
     fetchRemotePackIfRequested,
+    getActiveUserId,
     hydrateProgressIfNeeded,
     syncProgressToServer,
     renderHubBackBtnHtml,

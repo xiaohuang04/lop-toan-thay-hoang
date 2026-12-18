@@ -1510,7 +1510,7 @@ export function createLatexBankController({ rootEl, api, uiHelpers, onExamPushed
 
               <div class="form-row-2" style="margin-top:8px;">
                 <div class="form-group" style="margin:0;">
-                  <label for="qbStSource">Nguồn đề (tùy chọn)</label>
+                  <label for="qbStSource">Nguồn đề</label>
                   <input id="qbStSource" type="text" class="input-control" value="${escapeAttr(initSource)}" placeholder="VD: Đề Sở Hà Nội 2026" />
                 </div>
                 <div class="form-group" style="margin:0;">

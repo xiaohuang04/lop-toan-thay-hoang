@@ -639,7 +639,7 @@ export function createGradebookController({ rootEl, uiHelpers, onRouteChange }) 
           <input id="gbEditStuName" class="input-control" value="${escapeAttr(stu.fullName || '')}" />
         </div>
         <div class="form-group" style="margin-bottom:0;">
-          <label>Ngày sinh (tùy chọn)</label>
+          <label>Ngày sinh</label>
           <input id="gbEditStuDob" class="input-control" placeholder="VD: 04/9/2011 hoặc 20/02/2011" maxlength="10" value="${escapeAttr(formatDobVNAdmin(stu.dob || ''))}" />
         </div>
       `,
@@ -1004,7 +1004,7 @@ export function createGradebookController({ rootEl, uiHelpers, onRouteChange }) 
           <input id="gbNewStuName" class="input-control" placeholder="VD: Nguyễn Văn An" />
         </div>
         <div class="form-group" style="margin-bottom:0;">
-          <label>Ngày sinh (tùy chọn)</label>
+          <label>Ngày sinh</label>
           <input id="gbNewStuDob" class="input-control" placeholder="dd/mm/yyyy" maxlength="10" />
         </div>
       `,

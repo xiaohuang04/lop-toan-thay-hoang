@@ -20,8 +20,14 @@ export function createExamRunner({ rootEl, uiHelpers }) {
   let enteredFullscreenOnce = false;
   let lastKeepAliveMs = 0;
   let isSubmitting = false;
+  let draftSaveTimer = null;
+  let draftSaveDirty = false;
+  let draftSaving = false;
+  let draftUnloadHandler = null;
+  let lastDraftSavedAt = '';
 
   const KEEP_ALIVE_INTERVAL_MS = 5 * 60 * 1000;
+  const DRAFT_LS_PREFIX = 'edulab_asg_draft_v1_';
 
   function isOutsideCronWindowVN(nowMs = Date.now()) {
     const vn = new Date(nowMs + 7 * 3600000);
@@ -61,9 +67,168 @@ export function createExamRunner({ rootEl, uiHelpers }) {
     result: null,
     showSolutions: true,
     onSubmitPersist: null,
+    onSaveDraft: null,
     onExit: null,
     onRetry: null,
+    studentId: '',
   };
+
+  function getDraftStorageKey() {
+    const asgId = state.assignment?.id || '';
+    const stuKey = state.studentId || state.studentName || '';
+    return asgId ? `${DRAFT_LS_PREFIX}${asgId}_${stuKey}` : '';
+  }
+
+  function clearLocalDraft() {
+    const k = getDraftStorageKey();
+    if (!k) return;
+    try {
+      localStorage.removeItem(k);
+    } catch {}
+  }
+
+  function readLocalDraft() {
+    const k = getDraftStorageKey();
+    if (!k) return null;
+    try {
+      const raw = localStorage.getItem(k);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function buildDraftPayload() {
+    const { done, total } = countAnswered();
+    return {
+      answers: {
+        part1: { ...(state.answers.part1 || {}) },
+        part2: JSON.parse(JSON.stringify(state.answers.part2 || {})),
+        part3: { ...(state.answers.part3 || {}) },
+      },
+      flagged: Array.from(state.flagged || []),
+      answeredCount: done,
+      totalCount: total,
+      elapsedSeconds: state.elapsedSeconds || 0,
+      examSnapshot: state.shuffle ? state.exam : null,
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  function updateDraftStatusUi(statusText, statusCls = '') {
+    const el = rootEl.querySelector('#draftSaveStatus');
+    if (!el) return;
+    el.className = `draft-save-status ${statusCls}`.trim();
+    el.textContent = statusText;
+  }
+
+  function formatShortClockHHMM(isoStr) {
+    try {
+      const d = isoStr ? new Date(isoStr) : new Date();
+      if (Number.isNaN(d.getTime())) return '';
+      const hh = String(d.getHours()).padStart(2, '0');
+      const mm = String(d.getMinutes()).padStart(2, '0');
+      return `${hh}:${mm}`;
+    } catch {
+      return '';
+    }
+  }
+
+  function persistLocalDraftNow() {
+    if (state.timedMode || state.isPreview || !state.assignment?.id) return null;
+    const payload = buildDraftPayload();
+    const k = getDraftStorageKey();
+    if (k) {
+      try {
+        localStorage.setItem(k, JSON.stringify(payload));
+      } catch {}
+    }
+    return payload;
+  }
+
+  async function flushDraftSave({ silent = true } = {}) {
+    if (draftSaveTimer) {
+      clearTimeout(draftSaveTimer);
+      draftSaveTimer = null;
+    }
+    if (state.mode !== 'taking' || state.timedMode || state.isPreview || typeof state.onSaveDraft !== 'function') {
+      return true;
+    }
+    const payload = persistLocalDraftNow();
+    if (!payload) return true;
+    draftSaveDirty = false;
+    draftSaving = true;
+    updateDraftStatusUi('Đang lưu tiến độ...', 'is-saving');
+    try {
+      const res = await state.onSaveDraft(payload);
+      lastDraftSavedAt = res?.draft?.updatedAt || payload.updatedAt;
+      const hm = formatShortClockHHMM(lastDraftSavedAt);
+      updateDraftStatusUi(hm ? `✓ Đã tự động lưu lúc ${hm}` : '✓ Đã tự động lưu', 'is-saved');
+      return true;
+    } catch {
+      draftSaveDirty = true;
+      updateDraftStatusUi('Đã lưu tạm trên máy (đang chờ đồng bộ)', 'is-warn');
+      if (!silent) {
+        showToast('Chưa đồng bộ được lên máy chủ, tiến độ đã được lưu tạm trên thiết bị này.', 'warning');
+      }
+      return false;
+    } finally {
+      draftSaving = false;
+    }
+  }
+
+  function scheduleDraftAutoSave() {
+    if (state.mode !== 'taking' || state.timedMode || state.isPreview || typeof state.onSaveDraft !== 'function') {
+      return;
+    }
+    persistLocalDraftNow();
+    draftSaveDirty = true;
+    updateDraftStatusUi('Đang lưu tiến độ...', 'is-saving');
+    if (draftSaveTimer) clearTimeout(draftSaveTimer);
+    draftSaveTimer = setTimeout(() => {
+      draftSaveTimer = null;
+      flushDraftSave({ silent: true });
+    }, 650);
+  }
+
+  function teardownDraftAutoSave() {
+    if (draftSaveTimer) {
+      clearTimeout(draftSaveTimer);
+      draftSaveTimer = null;
+    }
+    if (draftUnloadHandler) {
+      window.removeEventListener('beforeunload', draftUnloadHandler);
+      window.removeEventListener('pagehide', draftUnloadHandler);
+      draftUnloadHandler = null;
+    }
+    draftSaveDirty = false;
+    draftSaving = false;
+  }
+
+  function setupDraftUnloadGuard() {
+    teardownDraftAutoSave();
+    if (state.timedMode || state.isPreview || !state.assignment?.id) return;
+    draftUnloadHandler = () => {
+      if (state.mode !== 'taking' || state.timedMode || state.isPreview) return;
+      const payload = persistLocalDraftNow();
+      if (!payload || !draftSaveDirty) return;
+      try {
+        const token = localStorage.getItem('edulab_2025_auth_token') || '';
+        const headers = { 'Content-Type': 'application/json' };
+        if (token) headers['Authorization'] = `Bearer ${token}`;
+        fetch(`/api/student/assignments/${encodeURIComponent(state.assignment.id)}/draft`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(payload),
+          keepalive: true,
+        }).catch(() => {});
+      } catch {}
+    };
+    window.addEventListener('beforeunload', draftUnloadHandler);
+    window.addEventListener('pagehide', draftUnloadHandler);
+  }
 
   let banner5MinTimerId = null;
 
@@ -252,6 +417,7 @@ export function createExamRunner({ rootEl, uiHelpers }) {
   function startTaking({
     exam,
     assignment = null,
+    studentId = '',
     studentName = 'Thí sinh',
     studentClass = '',
     isPreview = false,
@@ -259,27 +425,56 @@ export function createExamRunner({ rootEl, uiHelpers }) {
     shuffle = false,
     timedMode = true,
     durationMinutes = null,
+    initialDraft = null,
+    onSaveDraft = null,
     onSubmitPersist = null,
     onExit = null,
   }) {
     clearTimer();
     teardownStrictMode(false);
+    teardownDraftAutoSave();
     state.mode = 'taking';
-    state.exam = prepareExamInstance(exam, { shuffle });
     state.assignment = assignment;
+    state.studentId = studentId || '';
     state.studentName = studentName;
     state.studentClass = studentClass;
     state.isPreview = isPreview;
     state.strictTestMode = Boolean(strictTestMode && !isPreview);
     state.violations = 0;
     state.shuffle = shuffle;
-    state.timedMode = timedMode;
-    state.answers = { part1: {}, part2: {}, part3: {} };
-    state.flagged = new Set();
+    state.timedMode = Boolean(timedMode);
+    state.onSaveDraft = !state.timedMode && !isPreview ? onSaveDraft : null;
+
+    // Pick newest draft between server draft & local backup for untimed homework
+    let activeDraft = null;
+    if (!state.timedMode && !isPreview) {
+      const localDraft = readLocalDraft();
+      const srvTime = initialDraft?.updatedAt ? Date.parse(initialDraft.updatedAt) || 0 : 0;
+      const locTime = localDraft?.updatedAt ? Date.parse(localDraft.updatedAt) || 0 : 0;
+      if (initialDraft && localDraft) {
+        activeDraft = locTime > srvTime ? localDraft : initialDraft;
+      } else {
+        activeDraft = initialDraft || localDraft || null;
+      }
+    }
+
+    if (activeDraft?.examSnapshot && typeof activeDraft.examSnapshot === 'object' && state.shuffle) {
+      state.exam = activeDraft.examSnapshot;
+    } else {
+      state.exam = prepareExamInstance(exam, { shuffle });
+    }
+
+    state.answers = {
+      part1: { ...(activeDraft?.answers?.part1 || {}) },
+      part2: JSON.parse(JSON.stringify(activeDraft?.answers?.part2 || {})),
+      part3: { ...(activeDraft?.answers?.part3 || {}) },
+    };
+    state.flagged = new Set(Array.isArray(activeDraft?.flagged) ? activeDraft.flagged : []);
     state.filter = 'all';
     state.result = null;
     state.showSolutions = true;
-    state.elapsedSeconds = 0;
+    state.elapsedSeconds = Math.max(0, Number(activeDraft?.elapsedSeconds || 0));
+    lastDraftSavedAt = activeDraft?.updatedAt || '';
     const mins = Number(durationMinutes) || Number(assignment?.durationMinutes) || Number(state.exam.durationMinutes) || 45;
     state.secondsLeft = mins * 60;
     state.initialDurationSeconds = mins * 60;
@@ -293,6 +488,9 @@ export function createExamRunner({ rootEl, uiHelpers }) {
     setHeaderStatus('');
     if (state.strictTestMode) {
       setupStrictMode();
+    }
+    if (!state.timedMode && !isPreview) {
+      setupDraftUnloadGuard();
     }
 
     timerId = setInterval(() => {
@@ -315,12 +513,16 @@ export function createExamRunner({ rootEl, uiHelpers }) {
           showToast('Đã hết thời gian làm bài! Hệ thống tự động nộp bài.', 'error');
           finalizeSubmission();
         }
-      } else {
-        updateTimerDom();
       }
     }, 1000);
 
     render(false);
+    if (activeDraft) {
+      const { done, total } = countAnswered();
+      if (done > 0) {
+        showToast(`Đã khôi phục tiến độ đang làm dở (${done}/${total} câu).`, 'info');
+      }
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -416,7 +618,7 @@ export function createExamRunner({ rootEl, uiHelpers }) {
           ${
             isReview
               ? `<button type="button" class="icon-back-btn is-primary" id="btnBackRunner" data-tooltip="Quay lại" aria-label="Quay lại">${BACK_ICON_SVG}</button>`
-              : `<button type="button" class="icon-back-btn ${state.strictTestMode ? 'is-danger' : ''}" id="btnExitExam" data-tooltip="${state.strictTestMode ? 'Thoát (Nộp bài)' : 'Thoát phòng thi'}" aria-label="${state.strictTestMode ? 'Thoát và nộp bài' : 'Thoát phòng thi'}">${BACK_ICON_SVG}</button>`
+              : `<button type="button" class="icon-back-btn ${state.strictTestMode ? 'is-danger' : ''}" id="btnExitExam" data-tooltip="${state.strictTestMode ? 'Thoát (Nộp bài)' : !state.timedMode && !state.isPreview ? 'Lưu tiến độ & Quay lại' : 'Thoát phòng thi'}" aria-label="${state.strictTestMode ? 'Thoát và nộp bài' : !state.timedMode && !state.isPreview ? 'Lưu tiến độ và quay lại' : 'Thoát phòng thi'}">${BACK_ICON_SVG}</button>`
           }
           <div class="exam-topbar-info">
             <h2>${escapeHtml(state.assignment?.title || ex.title)}</h2>
@@ -543,14 +745,29 @@ export function createExamRunner({ rootEl, uiHelpers }) {
           ${
             !isReview
               ? `
-                <div class="card timer-card ${!isReview && state.timedMode && state.secondsLeft <= 300 ? 'is-warn' : ''}">
-                  <div class="timer-label">${state.timedMode ? 'Thời gian còn lại' : 'Thời gian làm bài'}</div>
-                  <div class="timer-clock-wrap">
-                    ${renderFlipClockHtml(state.timedMode ? state.secondsLeft : state.elapsedSeconds, {
-                      id: 'examClock',
-                      warnUnder: state.timedMode ? 300 : 0,
-                    })}
-                  </div>
+                <div class="card timer-card ${!isReview && state.timedMode && state.secondsLeft <= 300 ? 'is-warn' : ''} ${!state.timedMode ? 'is-untimed' : ''}">
+                  ${
+                    state.timedMode
+                      ? `
+                        <div class="timer-label">Thời gian còn lại</div>
+                        <div class="timer-clock-wrap">
+                          ${renderFlipClockHtml(state.secondsLeft, {
+                            id: 'examClock',
+                            warnUnder: 300,
+                          })}
+                        </div>
+                      `
+                      : `
+                        <div class="untimed-head">
+                          <span class="untimed-pill">Không giới hạn thời gian</span>
+                          ${
+                            !state.isPreview
+                              ? `<div class="draft-save-status ${lastDraftSavedAt ? 'is-saved' : ''}" id="draftSaveStatus">${lastDraftSavedAt ? `✓ Đã tự động lưu lúc ${formatShortClockHHMM(lastDraftSavedAt)}` : 'Làm đến đâu tự lưu đến đó'}</div>`
+                              : `<div class="draft-save-status">Chế độ xem trước</div>`
+                          }
+                        </div>
+                      `
+                  }
                   ${
                     total > 0
                       ? `
@@ -570,8 +787,17 @@ export function createExamRunner({ rootEl, uiHelpers }) {
                       `
                   }
                   <button class="btn btn-primary" id="btnSubmitExam" style="width:100%; margin-top:16px;">
-                    ${state.isPreview ? (total > 0 ? 'Kết thúc xem trước & Chấm thử' : 'Xem lời giải tất cả câu') : 'Nộp bài thi'}
+                    ${state.isPreview ? (total > 0 ? 'Kết thúc xem trước & Chấm thử' : 'Xem lời giải tất cả câu') : 'Nộp bài'}
                   </button>
+                  ${
+                    !state.timedMode && !state.isPreview
+                      ? `
+                        <button type="button" class="btn btn-secondary" id="btnSavePauseExam" style="width:100%; margin-top:8px;">
+                          Lưu &amp; Tạm nghỉ
+                        </button>
+                      `
+                      : ''
+                  }
                 </div>
               `
               : ''
@@ -663,13 +889,19 @@ export function createExamRunner({ rootEl, uiHelpers }) {
               class="exam-float-timer ${state.timedMode && state.secondsLeft <= 300 ? 'is-warn' : ''}"
               id="examFloatTimer"
               title="Chạm để chuyển xuống phiếu trả lời và nút Nộp bài"
-              aria-label="Đồng hồ làm bài"
+              aria-label="${state.timedMode ? 'Đồng hồ làm bài' : 'Tiến độ làm bài'}"
             >
-              <svg class="exam-float-timer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/>
-              </svg>
-              <span class="exam-float-timer-val" id="examFloatTimerVal">${formatTime(state.timedMode ? state.secondsLeft : state.elapsedSeconds)}</span>
-              <span class="exam-float-timer-sep" aria-hidden="true">•</span>
+              ${
+                state.timedMode
+                  ? `
+                    <svg class="exam-float-timer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/>
+                    </svg>
+                    <span class="exam-float-timer-val" id="examFloatTimerVal">${formatTime(state.secondsLeft)}</span>
+                    <span class="exam-float-timer-sep" aria-hidden="true">•</span>
+                  `
+                  : `<span class="exam-float-timer-val" style="font-size:0.78rem;">Tự lưu</span><span class="exam-float-timer-sep" aria-hidden="true">•</span>`
+              }
               <span class="exam-float-timer-prog" id="examFloatTimerProg">${done}/${total}</span>
             </button>
           `
@@ -1076,8 +1308,25 @@ export function createExamRunner({ rootEl, uiHelpers }) {
         const chipCnt = rootEl.querySelector('#flaggedCountChip');
         if (chipCnt) chipCnt.textContent = String(state.flagged.size);
         rootEl.querySelector(`[data-omr="${qId}"]`)?.classList.toggle('flagged', isFlagged);
+        scheduleDraftAutoSave();
       });
     });
+
+    const handleSaveAndPause = async () => {
+      const btn = rootEl.querySelector('#btnSavePauseExam');
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Đang lưu tiến độ...';
+      }
+      await flushDraftSave({ silent: false });
+      clearTimer();
+      teardownStrictMode(true);
+      teardownDraftAutoSave();
+      showToast('Đã lưu tiến độ bài làm! Bạn có thể quay lại làm tiếp bất cứ lúc nào.', 'success');
+      state.onExit?.();
+    };
+
+    rootEl.querySelector('#btnSavePauseExam')?.addEventListener('click', handleSaveAndPause);
 
     rootEl.querySelector('#btnSubmitExam')?.addEventListener('click', () => {
       const { total } = countAnswered();
@@ -1092,6 +1341,10 @@ export function createExamRunner({ rootEl, uiHelpers }) {
         clearTimer();
         teardownStrictMode(true);
         state.onExit?.();
+        return;
+      }
+      if (!state.timedMode) {
+        handleSaveAndPause();
         return;
       }
       openExitConfirmModal();
@@ -1116,6 +1369,7 @@ export function createExamRunner({ rootEl, uiHelpers }) {
     if (floatProg) floatProg.textContent = `${done}/${total}`;
     const omrBtn = rootEl.querySelector(`[data-omr="${qId}"]`);
     if (omrBtn) omrBtn.className = `omr-cell ${getOmrCellClass(part, qId, false, null)}`;
+    scheduleDraftAutoSave();
   }
 
   function openSubmitConfirmModal() {
@@ -1244,6 +1498,8 @@ export function createExamRunner({ rootEl, uiHelpers }) {
       }
     }
     isSubmitting = false;
+    teardownDraftAutoSave();
+    clearLocalDraft();
     state.result = res;
     state.mode = 'review';
     state.strictTestMode = false;
@@ -1260,6 +1516,7 @@ export function createExamRunner({ rootEl, uiHelpers }) {
     cleanup: () => {
       clearTimer();
       teardownStrictMode(true);
+      teardownDraftAutoSave();
     },
     isTaking: () => state.mode === 'taking' && timerId !== null,
   };

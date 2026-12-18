@@ -481,8 +481,8 @@ function readStudentGameProgress(game, userId) {
       if (uRaw) {
         const up = JSON.parse(uRaw);
         if (Array.isArray(up?.solvedIds)) {
-          solvedIds = up.solvedIds.map(String);
-          solved = solvedIds.length;
+          solvedIds = Array.from(new Set([...solvedIds, ...up.solvedIds.map(String)]));
+          solved = Math.max(solved, solvedIds.length);
         }
         if (Array.isArray(up?.unlockedIds)) {
           unlockedIds = Array.from(new Set([...unlockedIds, ...up.unlockedIds.map(String)]));
@@ -1366,7 +1366,7 @@ export function createGameHubController({ rootEl, uiHelpers, api, getUser, getTe
                     </div>
                   </div>
                   <div class="form-group">
-                    <label>Ảnh lời giải (tùy chọn)</label>
+                    <label>Ảnh lời giải</label>
                     <div class="gh-imp-row">
                       <input type="text" class="input-control" data-q-field="solutionImageUrl" value="${escapeAttr(q.solutionImageUrl || '')}" placeholder="https://... hoặc tải ảnh" />
                       <label class="btn btn-secondary btn-sm" style="cursor:pointer;white-space:nowrap;">
@@ -1377,7 +1377,7 @@ export function createGameHubController({ rootEl, uiHelpers, api, getUser, getTe
                   </div>
                 </div>
                 <div class="form-group" style="margin-bottom:0;">
-                  <label>Mã TikZ (tùy chọn)</label>
+                  <label>Mã TikZ</label>
                   <textarea class="input-control gh-code-area" rows="2" data-q-field="tikz" placeholder="\\begin{tikzpicture}...\\end{tikzpicture}">${escapeHtml(q.figure?.tikz || '')}</textarea>
                 </div>
               </div>`
@@ -1458,7 +1458,7 @@ export function createGameHubController({ rootEl, uiHelpers, api, getUser, getTe
               <input id="ghEdTitle" class="input-control" value="${escapeAttr(g.title)}" placeholder="${escapeAttr(shell.defaultTitle)}" />
             </div>
             <div class="form-group">
-              <label for="ghEdSub">Mô tả ngắn (tùy chọn)</label>
+              <label for="ghEdSub">Mô tả ngắn</label>
               <input id="ghEdSub" class="input-control" value="${escapeAttr(g.subtitle)}" placeholder="Bỏ trống để ẩn mô tả" />
             </div>
           </div>
@@ -1841,7 +1841,7 @@ export function createGameHubController({ rootEl, uiHelpers, api, getUser, getTe
           </div>
 
           <div class="gh-vis-sec">
-            <div class="gh-vis-sec-top"><strong>Hẹn giờ mở / đóng (tùy chọn)</strong></div>
+            <div class="gh-vis-sec-top"><strong>Hẹn giờ mở / đóng</strong></div>
             <div class="gh-grid-2">
               <div class="form-group">
                 <label>Tự động mở lúc</label>
@@ -2768,7 +2768,7 @@ export function createGameHubController({ rootEl, uiHelpers, api, getUser, getTe
     return `
       <div class="gh-hof-picker ${state.hofPickerOpen ? 'is-open' : ''}" id="ghHofPicker">
         <button type="button" class="gh-hof-picker-btn" id="ghHofPickerBtn" aria-haspopup="listbox" aria-expanded="${state.hofPickerOpen ? 'true' : 'false'}">
-          <span class="gh-hgp-dot ${activeLive ? 'is-live' : ''}" aria-hidden="true"></span>
+          <span class="gh-hgp-dot is-live" aria-hidden="true"></span>
           <span class="gh-hof-picker-txt">
             <strong>${escapeHtml(activeTitle)}</strong>
             ${activeMeta ? `<span>${escapeHtml(activeMeta)}</span>` : ''}
@@ -2785,7 +2785,7 @@ export function createGameHubController({ rootEl, uiHelpers, api, getUser, getTe
               const shortMeta = [g.grade, g.chapter].filter(Boolean).join(' · ');
               return `
                 <button type="button" class="gh-hof-opt ${isSel ? 'is-selected' : ''}" style="--i:${idx}" role="option" aria-selected="${isSel ? 'true' : 'false'}" data-hof-pick-game="${escapeAttr(g.id)}">
-                  <span class="gh-hgp-dot ${rankedCount > 0 ? 'is-live' : ''}" aria-hidden="true"></span>
+                  <span class="gh-hgp-dot is-live" aria-hidden="true"></span>
                   <span class="gh-hof-opt-txt">
                     <strong>${escapeHtml(g.title || getShellById(g.shellId).defaultTitle)}</strong>
                     ${shortMeta ? `<span>${escapeHtml(shortMeta)}</span>` : ''}
@@ -2916,6 +2916,8 @@ export function createGameHubController({ rootEl, uiHelpers, api, getUser, getTe
 
   function renderHofDetailsHtml(activeId, activeGame, data, adminMode) {
     const lb = data && Array.isArray(data.leaderboard) ? data.leaderboard : [];
+    const allStudents = adminMode && data && Array.isArray(data.students) ? data.students : null;
+    const rows = adminMode ? (allStudents || lb) : lb.slice(0, 3);
     const hasPart3 = Number(data?.game?.counts?.short_answer ?? activeGame?.counts?.short_answer ?? 0) > 0;
     const myM = data?.myMetrics || null;
 
@@ -2949,16 +2951,11 @@ export function createGameHubController({ rootEl, uiHelpers, api, getUser, getTe
     }
 
     const fullTableHtml =
-      lb.length > 0
+      rows.length > 0
         ? `
       <div class="gh-hof-table-card">
         <div class="gh-hof-table-head">
-          <strong>Bảng xếp hạng chi tiết</strong>
-          ${
-            adminMode
-              ? `<button type="button" class="btn btn-secondary btn-sm" data-stats-game="${escapeAttr(activeId)}">Xem toàn bộ HS</button>`
-              : ''
-          }
+          <strong>${adminMode ? 'Bảng xếp hạng chi tiết' : 'Top 3 Bảng vàng'}</strong>
         </div>
         <div class="table-wrap gh-stats-table-wrap">
           <table class="gh-stats-table">
@@ -2972,16 +2969,28 @@ export function createGameHubController({ rootEl, uiHelpers, api, getUser, getTe
               </tr>
             </thead>
             <tbody>
-              ${lb
+              ${rows
                 .map((row) => {
                   const isMe = !adminMode && row.userId === currentUserId();
-                  const accTone = row.accuracyPct >= 80 ? 'is-high' : row.accuracyPct >= 55 ? 'is-mid' : 'is-low';
+                  const hasAcc = row.accuracyPct !== null && row.accuracyPct !== undefined;
+                  const accTone = hasAcc ? (row.accuracyPct >= 80 ? 'is-high' : row.accuracyPct >= 55 ? 'is-mid' : 'is-low') : '';
                   const partBits = [];
                   if (adminMode) {
                     if (row.p1?.total > 0) partBits.push(`P1 ${row.p1.solved}/${row.p1.total}`);
                     if (row.p2?.total > 0) partBits.push(`P2 ${row.p2.solved}/${row.p2.total}`);
                     if (row.p3?.total > 0) partBits.push(`P3 ${row.p3.solved}/${row.p3.total}`);
                   }
+                  const isQual = row.qualified !== undefined ? Boolean(row.qualified) : row.honorScore !== null && row.honorScore !== undefined;
+                  const accCellHtml = hasAcc
+                    ? `<span class="gh-acc-pill ${accTone}">${formatNumVN(row.accuracyPct, 1)}%</span>
+                       ${adminMode ? `<div class="gh-st-parts">${formatNumVN(row.firstEarned, 2)}/${formatNumVN(row.attemptedMax, 2)}đ</div>` : ''}`
+                    : `<span class="gh-muted-tag">Chưa làm</span>`;
+                  const honorCellHtml = isQual
+                    ? `<strong class="gh-honor-val">${formatNumVN(row.honorScore, 1)}</strong><span class="gh-honor-den">/100</span>
+                       ${adminMode && hasPart3 ? `<div class="gh-st-parts">Nền ${formatNumVN(row.p12BasePts, 1)} + TLN ${formatNumVN(row.p3BonusPts, 1)}</div>` : ''}`
+                    : row.started
+                      ? `<span class="gh-pending-tag">Chưa xong P1+P2</span>`
+                      : `<span class="gh-muted-tag">Chưa tham gia</span>`;
                   return `
                     <tr class="${isMe ? 'is-me-row' : ''}">
                       <td>${renderMedalBadge(row.rank)}</td>
@@ -2990,7 +2999,7 @@ export function createGameHubController({ rootEl, uiHelpers, api, getUser, getTe
                           ${renderAvatarMini(row.avatar, row.fullName)}
                           <div>
                             <div class="gh-st-name">${escapeHtml(row.fullName)}${isMe ? ' <span class="gh-me-tag">Em</span>' : ''}</div>
-                            ${row.className ? `<div class="gh-st-cls">Lớp ${escapeHtml(row.className)}</div>` : ''}
+                            ${row.className ? `<div class="gh-st-cls">Lớp ${escapeHtml(row.className)}</div>` : row.username ? `<div class="gh-st-cls">@${escapeHtml(row.username)}</div>` : ''}
                           </div>
                         </div>
                       </td>
@@ -3001,14 +3010,8 @@ export function createGameHubController({ rootEl, uiHelpers, api, getUser, getTe
                         </div>
                         ${adminMode && partBits.length ? `<div class="gh-st-parts">${escapeHtml(partBits.join(' · '))}</div>` : ''}
                       </td>
-                      <td>
-                        <span class="gh-acc-pill ${accTone}">${formatNumVN(row.accuracyPct, 1)}%</span>
-                        ${adminMode ? `<div class="gh-st-parts">${formatNumVN(row.firstEarned, 2)}/${formatNumVN(row.attemptedMax, 2)}đ</div>` : ''}
-                      </td>
-                      <td style="text-align:right;">
-                        <strong class="gh-honor-val">${formatNumVN(row.honorScore, 1)}</strong><span class="gh-honor-den">/100</span>
-                        ${adminMode && hasPart3 ? `<div class="gh-st-parts">Nền ${formatNumVN(row.p12BasePts, 1)} + TLN ${formatNumVN(row.p3BonusPts, 1)}</div>` : ''}
-                      </td>
+                      <td>${accCellHtml}</td>
+                      <td style="text-align:right;">${honorCellHtml}</td>
                     </tr>
                   `;
                 })

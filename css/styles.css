@@ -31706,3 +31706,750 @@ button.qb-src-tag.is-clickable:hover {
     justify-content: flex-end;
   }
 }
+
+/* =========================================================================
+   UNTIMED HOMEWORK AUTO-SAVE & OPTIONAL DEADLINE UI
+   ========================================================================= */
+.asg-nodue-chk {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--primary);
+  cursor: pointer;
+  user-select: none;
+}
+
+.asg-nodue-chk input {
+  margin: 0;
+  cursor: pointer;
+}
+
+.asg-timed-hint {
+  margin-top: 8px;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+
+.timer-card.is-untimed {
+  border-color: #dbeafe;
+  background: linear-gradient(180deg, #f8fbff 0%, #ffffff 100%);
+}
+
+.untimed-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 14px;
+  text-align: center;
+}
+
+.untimed-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1d4ed8;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.draft-save-status {
+  font-size: 0.77rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.draft-save-status.is-saving {
+  color: #2563eb;
+}
+
+.draft-save-status.is-saved {
+  color: #15803d;
+}
+
+.draft-save-status.is-warn {
+  color: #b45309;
+}
+
+/* =========================================================================
+   EXAM EDITOR: PER-QUESTION LIVE PREVIEW & INSTANT UPDATE
+   ========================================================================= */
+.ed-q-preview-box {
+  margin-top: 14px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #f8fafc;
+  overflow: hidden;
+}
+
+.ed-q-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  background: #f1f5f9;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.ed-q-preview-box.is-collapsed .ed-q-preview-head {
+  border-bottom: none;
+}
+
+.ed-q-preview-head-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.ed-q-preview-title {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #1e293b;
+  letter-spacing: 0.01em;
+}
+
+.ed-q-preview-status {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: #64748b;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+}
+
+.ed-q-preview-status.is-dirty {
+  color: #b45309;
+  background: #fffbeb;
+  border-color: #fde68a;
+}
+
+.ed-q-preview-status.is-saved {
+  color: #15803d;
+  background: #f0fdf4;
+  border-color: #bbf7d0;
+}
+
+.ed-q-preview-head-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ed-q-instant-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px !important;
+  font-size: 0.78rem !important;
+}
+
+.ed-q-toggle-prev-btn {
+  padding: 5px 9px !important;
+  font-size: 0.78rem !important;
+}
+
+.ed-q-preview-body {
+  padding: 14px 16px;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ed-prev-stem {
+  font-size: 0.94rem;
+  line-height: 1.65;
+  color: #0f172a;
+}
+
+.ed-prev-empty {
+  color: #94a3b8;
+  font-style: italic;
+}
+
+.ed-prev-fig {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.ed-prev-fig .q-figure {
+  margin: 4px auto;
+  padding: 6px;
+}
+
+.ed-prev-fig img,
+.ed-prev-fig svg {
+  max-width: min(100%, 340px);
+  max-height: 220px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+}
+
+.ed-tikz-preview-note {
+  padding: 9px 12px;
+  border-radius: 9px;
+  border: 1px dashed #93c5fd;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 0.82rem;
+}
+
+.ed-prev-mcq-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .ed-prev-mcq-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ed-prev-mcq-opt {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 11px;
+  border-radius: 9px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  font-size: 0.89rem;
+}
+
+.ed-prev-mcq-opt.is-correct {
+  background: #f0fdf4;
+  border-color: #86efac;
+}
+
+.ed-prev-opt-key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 800;
+  background: #e2e8f0;
+  color: #334155;
+  flex-shrink: 0;
+}
+
+.ed-prev-mcq-opt.is-correct .ed-prev-opt-key {
+  background: #16a34a;
+  color: #ffffff;
+}
+
+.ed-prev-opt-val {
+  min-width: 0;
+  flex: 1;
+}
+
+.ed-prev-tf-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ed-prev-tf-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  font-size: 0.89rem;
+}
+
+.ed-prev-tf-key {
+  font-weight: 800;
+  color: var(--p2-text);
+  flex-shrink: 0;
+}
+
+.ed-prev-tf-val {
+  min-width: 0;
+  flex: 1;
+}
+
+.ed-prev-tf-ans {
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.ed-prev-tf-ans.is-true {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.ed-prev-tf-ans.is-false {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.ed-prev-short-ans {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border-radius: 9px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  font-size: 0.88rem;
+  width: fit-content;
+}
+
+.ed-prev-sol {
+  margin-top: 2px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+}
+
+.ed-prev-sol-lbl {
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: #2563eb;
+  margin-bottom: 5px;
+}
+
+.ed-prev-sol-body {
+  font-size: 0.88rem;
+  line-height: 1.6;
+  color: #1e293b;
+}
+
+/* =========================================================================
+   EXAM EDITOR: LEFT QUESTION / RIGHT PREVIEW SPLIT LAYOUT
+   ========================================================================= */
+.ed-q-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.06fr) minmax(0, 0.94fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.ed-q-split.is-prev-collapsed {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.ed-q-edit-col,
+.ed-q-prev-col {
+  min-width: 0;
+}
+
+.ed-q-prev-col .ed-q-preview-box {
+  margin-top: 0;
+}
+
+@media (min-width: 1041px) {
+  .ed-q-prev-col {
+    position: sticky;
+    top: 14px;
+  }
+}
+
+@media (max-width: 1040px) {
+  .ed-q-split {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+}
+
+/* =========================================================================
+   CLEAN ASSIGNMENTS LIST & SUBMISSIONS POPUP MODAL
+   ========================================================================= */
+.asg-clean-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.asg-clean-toolbar-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.asg-clean-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.asg-clean-card {
+  padding: 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.asg-clean-card:hover {
+  border-color: #cbd5e1;
+}
+
+.asg-clean-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.asg-clean-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+  flex: 1;
+}
+
+.asg-clean-title {
+  margin: 0;
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: var(--text);
+  line-height: 1.35;
+}
+
+.asg-pdf-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: #fef2f2;
+  color: #dc2626;
+  border: 1px solid #fecaca;
+  text-decoration: none;
+}
+
+.asg-pdf-chip:hover {
+  background: #fee2e2;
+}
+
+.asg-clean-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px solid #f1f5f9;
+}
+
+.asg-clean-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 0.83rem;
+  color: var(--text-secondary);
+}
+
+.asg-clean-meta .asg-dot {
+  font-style: normal;
+  color: #cbd5e1;
+}
+
+.asg-clean-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+/* PDF picker in assignment & post modal */
+.asg-pdf-picker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.asg-pdf-chip-wrap {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  flex: 1;
+}
+
+.asg-pdf-empty {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.asg-pdf-selected {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  font-size: 0.82rem;
+  color: #b91c1c;
+  max-width: 100%;
+}
+
+.asg-pdf-selected a {
+  color: #b91c1c;
+  font-weight: 600;
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 280px;
+}
+
+.asg-pdf-selected a:hover {
+  text-decoration: underline;
+}
+
+.asg-pdf-selected small {
+  color: #dc2626;
+  opacity: 0.78;
+}
+
+.asg-pdf-rm {
+  border: none;
+  background: transparent;
+  color: #dc2626;
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+}
+
+/* Submissions Popup Modal */
+.subm-pop-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.subm-pop-stat {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.subm-pop-stat span {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.subm-pop-stat strong {
+  font-size: 1.05rem;
+  color: var(--text);
+}
+
+.subm-pop-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+  max-height: 440px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.subm-pop-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 14px;
+  border-radius: 11px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  text-align: left;
+  font-family: inherit;
+  transition: border-color 0.14s ease, background-color 0.14s ease, transform 0.12s ease;
+}
+
+.subm-pop-row.is-clickable {
+  cursor: pointer;
+}
+
+.subm-pop-row.is-clickable:hover {
+  border-color: #93c5fd;
+  background: #f8fbff;
+}
+
+.subm-pop-row-main {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.subm-pop-row.is-unsub .subm-pop-row-main {
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.subm-pop-name-line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  font-size: 0.92rem;
+  color: var(--text);
+}
+
+.subm-pop-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.subm-pop-meta i {
+  font-style: normal;
+  color: #cbd5e1;
+}
+
+.subm-pop-sub {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.subm-pop-wrong-pill {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #fef2f2;
+  color: #dc2626;
+  border: 1px solid #fecaca;
+}
+
+.subm-pop-perfect-pill {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #f0fdf4;
+  color: #15803d;
+  border: 1px solid #bbf7d0;
+}
+
+.subm-pop-row-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.subm-pop-score {
+  font-size: 0.95rem;
+  font-weight: 800;
+}
+
+.subm-pop-score.is-high {
+  color: #15803d;
+}
+
+.subm-pop-score.is-mid {
+  color: #1d4ed8;
+}
+
+.subm-pop-score.is-low {
+  color: #dc2626;
+}
+
+.subm-pop-open-lbl {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--primary);
+}
+
+@media (max-width: 640px) {
+  .subm-pop-stats {
+    grid-template-columns: 1fr;
+  }
+  .subm-pop-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .subm-pop-row-right {
+    flex-direction: row;
+    align-items: center;
+    width: 100%;
+    justify-content: space-between;
+  }
+}
+
+/* Highlighted Teacher Note Callout on Assignment Cards (Feed & Student) */
+.feed-asg-note {
+  margin-top: 8px;
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 7px 11px;
+  border-radius: 9px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-left: 3px solid #f59e0b;
+  color: #92400e;
+  font-size: 0.84rem;
+  font-weight: 600;
+  line-height: 1.45;
+  max-width: 100%;
+}
+
+.feed-asg-note-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 999px;
+  background: #f59e0b;
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 800;
+  flex-shrink: 0;
+  margin-top: 1px;
+}

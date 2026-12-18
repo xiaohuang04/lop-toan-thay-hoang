@@ -962,7 +962,7 @@ export function createOmrGraderController({ uiHelpers }) {
             </select>
           </div>
           <div class="omr-field-group">
-            <label for="inpOmrClass">Lớp học (tùy chọn)</label>
+            <label for="inpOmrClass">Lớp học</label>
             <input id="inpOmrClass" class="input-control" type="text" value="${escapeAttr(draft.className)}" placeholder="VD: 12A1" autocomplete="off" />
           </div>
         </div>
@@ -1423,7 +1423,7 @@ export function createOmrGraderController({ uiHelpers }) {
             <datalist id="omrCodesDatalist">${codes.map((c) => `<option value="${escapeAttr(c)}"></option>`).join('')}</datalist>
           </label>
           <label class="omr-field-group">
-            <span>Tên học sinh (tùy chọn)</span>
+            <span>Tên học sinh</span>
             <input id="inpEditShName" class="input-control" value="${escapeAttr(draft.studentName || '')}" placeholder="Nhập tên nếu muốn xuất bảng điểm" />
           </label>
         </div>

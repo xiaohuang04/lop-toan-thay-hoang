@@ -52,6 +52,7 @@ export const api = {
   getPresentationSample: () => request('/api/admin/presentation-sample'),
   createExams: (examsOrExam) => request('/api/admin/exams', { method: 'POST', body: examsOrExam }),
   updateExam: (id, exam) => request(`/api/admin/exams/${encodeURIComponent(id)}`, { method: 'PUT', body: exam }),
+  previewExamQuestion: (payload) => request('/api/admin/exams/preview-question', { method: 'POST', body: payload }),
   deleteExam: (id) => request(`/api/admin/exams/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   createStudent: (student) => request('/api/admin/students', { method: 'POST', body: student }),
@@ -165,6 +166,8 @@ export const api = {
 
   // Student
   studentDashboard: () => request('/api/student/dashboard'),
+  saveAssignmentDraft: (asgId, payload) =>
+    request(`/api/student/assignments/${encodeURIComponent(asgId)}/draft`, { method: 'PUT', body: payload }),
   submitExam: (payload) => request('/api/student/submissions', { method: 'POST', body: payload }),
 
   // Interactive HTML Models

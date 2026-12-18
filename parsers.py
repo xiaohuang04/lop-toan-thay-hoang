@@ -1560,13 +1560,8 @@ def parse_extest_latex(raw_tex: str, filename: str = "") -> dict:
     Preserves pure LaTeX in `stemTex`, `figureTex`, `explanationTex` for clean editing.
     """
     warnings: list[str] = []
-    # Extract title hint from comments or \title / section if present
+    # Leave exam title blank by default so teacher sets a required title explicitly
     title_hint = ""
-    m_title = re.search(r"\\title\{([^}]+)\}", raw_tex)
-    if m_title:
-        title_hint = re.sub(r"\\[a-zA-Z]+\s*", "", m_title.group(1)).replace("\\_", "_").replace("\\&", "&").strip()
-    elif filename:
-        title_hint = re.sub(r"\.tex$", "", filename, flags=re.IGNORECASE).strip()
 
     # Compile all TikZ diagrams before stripping LaTeX comments/commands
     processed_tex, tikz_tokens, pending_tikz_pdfs, pending_tikz_batch_pdf, tikz_sources = compile_tikz_blocks_in_tex(raw_tex, warnings)
@@ -1803,7 +1798,7 @@ def parse_extest_latex(raw_tex: str, filename: str = "") -> dict:
 
     return {
         "exam": {
-            "title": title_hint or "Đề thi nạp từ LaTeX (ex_test)",
+            "title": title_hint,
             "subject": "Toán học 12",
             "code": f"TEX-{stamp[-3:].upper()}",
             "durationMinutes": 90 if len(part1) >= 10 else 45,

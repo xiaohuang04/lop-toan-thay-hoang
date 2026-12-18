@@ -998,12 +998,12 @@ export function createHtmlLabController({
 
         <div class="form-row-2">
           <div class="form-group">
-            <label>${existing ? 'Thay file mô hình .html (tùy chọn)' : 'Chọn file mô hình (.html) *'}</label>
+            <label>${existing ? 'Thay file mô hình .html' : 'Chọn file mô hình (.html) *'}</label>
             <div id="mdlHtmlDrop"></div>
           </div>
 
           <div class="form-group">
-            <label>Ảnh xem trước (tùy chọn)</label>
+            <label>Ảnh xem trước</label>
             <div id="mdlThumbDrop"></div>
             <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:6px;">
               ${

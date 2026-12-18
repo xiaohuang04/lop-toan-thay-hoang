@@ -1,4 +1,4 @@
-import { api } from './api.js?v=20261204j';
+import { api } from './api.js?v=20261218a';
 import {
   escapeHtml,
   escapeAttr,
@@ -7,8 +7,8 @@ import {
   formatDateTimeVN,
   parseVnDateTime,
   getDeadlineStatus,
-} from './exam-engine.js?v=20261127p';
-import { renderFeedList, bindFeedEvents } from './classroom-feed.js?v=20261204j';
+} from './exam-engine.js?v=20261218b';
+import { renderFeedList, bindFeedEvents, openPdfViewerModal } from './classroom-feed.js?v=20261218d';
 
 function formatVnd(amount) {
   const n = Math.max(0, Math.round(Number(amount) || 0));
@@ -468,6 +468,11 @@ export function createStudentController({ rootEl, examRunner, uiHelpers, onUserU
                     </div>
                     <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
                       ${
+                        asg.pdfAttachment?.url
+                          ? `<button type="button" class="btn btn-primary btn-sm" data-stu-view-pdf="${escapeAttr(asg.pdfAttachment.url)}" data-pdf-title="${escapeAttr(asg.pdfAttachment.name || asg.title || 'Đề bài PDF')}">Xem PDF</button>`
+                          : ''
+                      }
+                      ${
                         asg.linkedPostId
                           ? `<button type="button" class="btn btn-secondary btn-sm" data-stu-goto-post="${escapeAttr(asg.linkedPostId)}">Xem bài giảng &amp; tài liệu</button>`
                           : ''
@@ -484,7 +489,13 @@ export function createStudentController({ rootEl, examRunner, uiHelpers, onUserU
             const ex = asg.exam;
             if (!ex) return '';
             const latestSub = asg.mySubmissions?.[0] || null;
+            const myDraft = !asg.timedMode && !latestSub ? (asg.myDraft || null) : null;
+            const draftDone = Number(myDraft?.answeredCount || 0);
+            const draftTotal = Number(myDraft?.totalCount || 0);
+            const hasDraftProgress = Boolean(myDraft && draftDone > 0);
             const canStart = !notOpen && !expired && !latestSub;
+            const dueBadgeCls = !asg.dueAt && !notOpen ? 'badge-success' : statusBadgeCls;
+            const dueBadgeTxt = !asg.dueAt && !notOpen ? 'Không hạn nộp' : dl.label;
 
             return `
               <article class="exam-card" style="cursor:default;">
@@ -496,16 +507,18 @@ export function createStudentController({ rootEl, examRunner, uiHelpers, onUserU
                       </span>
                       <h3 class="exam-card-title" style="margin:0;">${escapeHtml(asg.title)}</h3>
                     </div>
-                    ${asg.note ? `<p class="exam-card-desc">${escapeHtml(asg.note)}</p>` : ''}
+                    ${asg.note ? `<div class="feed-asg-note" style="margin-top:8px;"><span class="feed-asg-note-ico" aria-hidden="true">!</span><span>${escapeHtml(asg.note)}</span></div>` : ''}
                   </div>
                   <div style="display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end;">
                     ${
                       latestSub
                         ? `<span class="badge badge-success">Đã nộp • ${formatScoreVN(latestSub.result?.totalScore ?? 0)}/${formatScoreVN(latestSub.result?.maxScore ?? 10)}đ</span>`
-                        : ''
+                        : hasDraftProgress
+                          ? `<span class="badge badge-warning">Đang làm dở • ${draftDone}${draftTotal ? `/${draftTotal}` : ''} câu</span>`
+                          : ''
                     }
-                    <span class="badge ${statusBadgeCls}">
-                      ${escapeHtml(dl.label)}
+                    <span class="badge ${dueBadgeCls}">
+                      ${escapeHtml(dueBadgeTxt)}
                     </span>
                   </div>
                 </div>
@@ -513,9 +526,15 @@ export function createStudentController({ rootEl, examRunner, uiHelpers, onUserU
                 <div class="exam-card-footer">
                   <div class="exam-meta-inline" style="flex-wrap:wrap;">
                     ${asg.openAt ? `<span><strong>Mở đề:</strong> ${escapeHtml(formatDateTimeVN(asg.openAt))}</span>` : ''}
-                    <span><strong>${asgType === 'test' ? 'Đóng đề / Hạn nộp:' : 'Hạn nộp:'}</strong> ${escapeHtml(formatDateTimeVN(asg.dueAt))}</span>
+                    <span><strong>${asgType === 'test' ? 'Đóng đề / Hạn nộp:' : 'Hạn nộp:'}</strong> ${asg.dueAt ? escapeHtml(formatDateTimeVN(asg.dueAt)) : 'Không giới hạn'}</span>
+                    <span>• ${asg.timedMode ? `<strong>Tính giờ:</strong> ${Number(asg.durationMinutes || ex.durationMinutes || 45)} phút` : '<strong>Tự lưu tiến độ</strong> (không tính giờ)'}</span>
                   </div>
                   <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                    ${
+                      asg.pdfAttachment?.url
+                        ? `<button type="button" class="btn btn-primary btn-sm" data-stu-view-pdf="${escapeAttr(asg.pdfAttachment.url)}" data-pdf-title="${escapeAttr(asg.pdfAttachment.name || asg.title || 'Đề bài PDF')}">Xem PDF</button>`
+                        : ''
+                    }
                     ${
                       asg.linkedPostId
                         ? `<button type="button" class="btn btn-ghost btn-sm" data-stu-goto-post="${escapeAttr(asg.linkedPostId)}">Xem bài viết</button>`
@@ -528,12 +547,12 @@ export function createStudentController({ rootEl, examRunner, uiHelpers, onUserU
                     }
                     ${
                       canStart
-                        ? `<button class="btn btn-primary btn-sm btn-start-exam" data-take-asg="${asg.id}"><span>Bắt đầu</span><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7.5 5.65A1.5 1.5 0 0 1 9.78 4.38l10.22 6.35a1.5 1.5 0 0 1 0 2.54L9.78 19.62A1.5 1.5 0 0 1 7.5 18.35V5.65Z"/></svg></button>`
+                        ? `<button class="btn btn-primary btn-sm btn-start-exam" data-take-asg="${asg.id}"><span>${hasDraftProgress ? 'Làm tiếp' : 'Bắt đầu'}</span><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7.5 5.65A1.5 1.5 0 0 1 9.78 4.38l10.22 6.35a1.5 1.5 0 0 1 0 2.54L9.78 19.62A1.5 1.5 0 0 1 7.5 18.35V5.65Z"/></svg></button>`
                         : notOpen
                           ? `<span class="badge badge-neutral">Chưa đến giờ mở đề</span>`
                           : latestSub
                             ? `<span class="badge badge-success">Đã hoàn thành</span>`
-                            : `<span class="badge badge-danger">Đã khóa (Quá hạn)</span>`
+                            : `<span class="badge badge-danger">Quá hạn</span>`
                     }
                   </div>
                 </div>
@@ -606,6 +625,12 @@ export function createStudentController({ rootEl, examRunner, uiHelpers, onUserU
 
     rootEl.querySelectorAll('[data-review-sub]').forEach((btn) => {
       btn.addEventListener('click', () => openSubmissionReview(btn.dataset.reviewSub));
+    });
+
+    rootEl.querySelectorAll('[data-stu-view-pdf]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        openPdfViewerModal(btn.dataset.stuViewPdf, btn.dataset.pdfTitle || 'Đề bài PDF', uiHelpers);
+      });
     });
 
     rootEl.querySelectorAll('[data-stu-goto-post]').forEach((btn) => {
@@ -683,6 +708,8 @@ export function createStudentController({ rootEl, examRunner, uiHelpers, onUserU
     const u = state.data.user;
     const isStrictTest = asg.assignmentType === 'test';
     const isTimed = Boolean(asg.timedMode);
+    const myDraft = !isTimed ? (asg.myDraft || null) : null;
+    const hasDraft = Boolean(myDraft && Number(myDraft.answeredCount || 0) > 0);
     const durationMins = Number(asg.durationMinutes || asg.exam.durationMinutes || 45);
     const totalQ =
       (asg.exam.part1?.length || 0) +
@@ -691,7 +718,7 @@ export function createStudentController({ rootEl, examRunner, uiHelpers, onUserU
       (asg.exam.part4?.length || 0);
 
     openModal({
-      title: 'Xác nhận vào làm bài',
+      title: hasDraft ? 'Tiếp tục làm bài đang dở' : 'Xác nhận vào làm bài',
       bodyHtml: `
         <div class="stu-start-confirm">
           <div class="stu-start-confirm-head">
@@ -705,7 +732,7 @@ export function createStudentController({ rootEl, examRunner, uiHelpers, onUserU
             <div class="stu-start-confirm-row">
               <span class="stu-start-confirm-lbl">Thời gian làm bài</span>
               <strong class="stu-start-confirm-val ${isTimed ? 'is-timed' : ''}">
-                ${isTimed ? `${durationMins} phút` : 'Không giới hạn thời gian'}
+                ${isTimed ? `${durationMins} phút (có đồng hồ đếm ngược)` : 'Không giới hạn · Tự động lưu tiến độ'}
               </strong>
             </div>
             ${
@@ -718,12 +745,18 @@ export function createStudentController({ rootEl, examRunner, uiHelpers, onUserU
                 `
                 : ''
             }
+            <div class="stu-start-confirm-row">
+              <span class="stu-start-confirm-lbl">${isStrictTest ? 'Đóng đề / Hạn nộp' : 'Hạn nộp'}</span>
+              <strong class="stu-start-confirm-val">${asg.dueAt ? escapeHtml(formatDateTimeVN(asg.dueAt)) : 'Không giới hạn'}</strong>
+            </div>
             ${
-              asg.dueAt
+              hasDraft
                 ? `
                   <div class="stu-start-confirm-row">
-                    <span class="stu-start-confirm-lbl">${isStrictTest ? 'Đóng đề / Hạn nộp' : 'Hạn nộp'}</span>
-                    <strong class="stu-start-confirm-val">${escapeHtml(formatDateTimeVN(asg.dueAt))}</strong>
+                    <span class="stu-start-confirm-lbl">Tiến độ đã lưu</span>
+                    <strong class="stu-start-confirm-val" style="color:var(--primary);">
+                      ${Number(myDraft.answeredCount || 0)} / ${Number(myDraft.totalCount || totalQ)} câu${myDraft.updatedAt ? ` • ${escapeHtml(formatDateTimeVN(myDraft.updatedAt))}` : ''}
+                    </strong>
                   </div>
                 `
                 : ''
@@ -742,7 +775,7 @@ export function createStudentController({ rootEl, examRunner, uiHelpers, onUserU
                   ${
                     isTimed
                       ? `Đồng hồ đếm ngược <strong>${durationMins} phút</strong> sẽ bắt đầu ngay khi bạn xác nhận. Hệ thống tự động nộp bài khi hết giờ.`
-                      : 'Bạn chỉ được nộp bài <strong>1 lần duy nhất</strong>. Hãy chuẩn bị sẵn sàng trước khi bắt đầu.'
+                      : 'Bài tập <strong>không tính giờ</strong>: hệ thống tự động lưu đáp án sau mỗi câu để bạn có thể tạm nghỉ và hôm sau quay lại làm tiếp trước khi bấm Nộp bài.'
                   }
                 </div>
               `
@@ -751,7 +784,7 @@ export function createStudentController({ rootEl, examRunner, uiHelpers, onUserU
       `,
       footerHtml: `
         <button type="button" class="btn btn-secondary" id="btnCancelStartExam">Huỷ</button>
-        <button type="button" class="btn btn-primary btn-start-exam" id="btnConfirmStartExam"><span>Bắt đầu</span><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7.5 5.65A1.5 1.5 0 0 1 9.78 4.38l10.22 6.35a1.5 1.5 0 0 1 0 2.54L9.78 19.62A1.5 1.5 0 0 1 7.5 18.35V5.65Z"/></svg></button>
+        <button type="button" class="btn btn-primary btn-start-exam" id="btnConfirmStartExam"><span>${hasDraft ? 'Làm tiếp' : 'Bắt đầu'}</span><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7.5 5.65A1.5 1.5 0 0 1 9.78 4.38l10.22 6.35a1.5 1.5 0 0 1 0 2.54L9.78 19.62A1.5 1.5 0 0 1 7.5 18.35V5.65Z"/></svg></button>
       `,
       onMount: (modalEl) => {
         modalEl.querySelector('#btnCancelStartExam')?.addEventListener('click', closeModal);
@@ -765,6 +798,7 @@ export function createStudentController({ rootEl, examRunner, uiHelpers, onUserU
           examRunner.startTaking({
             exam: asg.exam,
             assignment: asg,
+            studentId: u.id,
             studentName: u.fullName,
             studentClass: u.className,
             isPreview: false,
@@ -772,6 +806,8 @@ export function createStudentController({ rootEl, examRunner, uiHelpers, onUserU
             shuffle: Boolean(asg.shuffle),
             timedMode: isTimed,
             durationMinutes: durationMins,
+            initialDraft: myDraft,
+            onSaveDraft: !isTimed ? (draftPayload) => api.saveAssignmentDraft(asg.id, draftPayload) : null,
             onSubmitPersist: async ({ answers, result, elapsedSeconds, examSnapshot }) => {
               await api.submitExam({
                 assignmentId: asg.id,

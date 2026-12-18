@@ -1,4 +1,4 @@
-import { api } from './api.js?v=20261215a';
+import { api } from './api.js?v=20261218a';
 import {
   extractTextFromPdfFile,
   renderPdfBase64ToPngDataUrl,
@@ -51,6 +51,7 @@ async function resolveExamPendingTikzPdfs(exam, batchPdf, pendingPdfs, onStatus)
 import {
   escapeHtml,
   escapeAttr,
+  sanitizeMathHtml,
   formatScoreVN,
   formatTime,
   formatDateTimeVN,
@@ -60,13 +61,13 @@ import {
   parseVnDateOnlyToIso,
   getDeadlineStatus,
   defaultVnDateTime,
-} from './exam-engine.js?v=20261127p';
+} from './exam-engine.js?v=20261218b';
 import {
   renderFeedList,
   bindFeedEvents,
   openPostComposerModal,
   getTargetStudentsForAssignment,
-} from './classroom-feed.js?v=20261204j';
+} from './classroom-feed.js?v=20261218d';
 import {
   formatDateVNAdmin,
   getCurrentMonthKey,
@@ -74,7 +75,7 @@ import {
   countMonthUnpaid,
   renderTuitionAdminSection,
   bindTuitionAdminEvents,
-} from './tuition-admin.js?v=20261124s';
+} from './tuition-admin.js?v=20261218b';
 import {
   renderAnalyticsAdminSection,
   bindAnalyticsAdminEvents,
@@ -87,7 +88,7 @@ import {
   getTutoringCurrentMonthKey,
   renderTutoringAdminSection,
   bindTutoringAdminEvents,
-} from './tutoring-admin.js?v=20261209b';
+} from './tutoring-admin.js?v=20261218b';
 import {
   getK12DefaultMonthKey,
   renderK12ProgressAdminSection,
@@ -546,14 +547,10 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
               <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><polyline points="9 15 12 12 15 15"/>
             </svg>
-            Nạp đề LaTeX (ex_test)
+            Nạp đề LaTeX
           </button>
           <button class="btn btn-secondary" id="btnImportWordPdf">Nạp file Word / PDF</button>
           <button class="btn btn-secondary" id="btnNewExam">+ Tạo đề thủ công</button>
-          <button class="btn btn-secondary" id="btnOpenLatexBankShortcut">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/><path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3"/></svg>
-            Mở Ngân hàng câu hỏi LaTeX
-          </button>
         </div>
       </div>
 
@@ -561,7 +558,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
         ${
           exams.length === 0
             ? `<div class="card panel-card" style="text-align:center; padding:40px; color:var(--text-muted);">
-                Chưa có đề thi nào. Nhấn <strong>"Nạp đề LaTeX (ex_test)"</strong> hoặc <strong>"+ Tạo đề thủ công"</strong> để bắt đầu.
+                Chưa có đề thi nào. Nhấn <strong>"Nạp đề LaTeX"</strong> hoặc <strong>"+ Tạo đề thủ công"</strong> để bắt đầu.
               </div>`
             : exams
                 .map((ex) => {
@@ -916,6 +913,287 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
     `;
 
     bindEditorEvents();
+    const qListEl = rootEl.querySelector('#editorQuestionsList');
+    if (qListEl) renderMath?.(qListEl);
+  }
+
+  function readBalancedEditorArg(str, startIdx, openCh = '{', closeCh = '}') {
+    let i = startIdx;
+    while (i < str.length && /\s/.test(str[i])) i++;
+    if (i >= str.length || str[i] !== openCh) return [null, startIdx];
+    let depth = 0;
+    const contentStart = i + 1;
+    while (i < str.length) {
+      if (str[i] === '\\' && i + 1 < str.length) {
+        i += 2;
+        continue;
+      }
+      if (str[i] === openCh) depth++;
+      else if (str[i] === closeCh) {
+        depth--;
+        if (depth === 0) return [str.slice(contentStart, i), i + 1];
+      }
+      i++;
+    }
+    return [null, startIdx];
+  }
+
+  function formatEditorLatexFragmentForPreview(raw) {
+    let s = String(raw || '').trim();
+    if (!s) return '';
+    if (/<(?:table|div\s+class="tex-list|div\s+class="q-figure)/i.test(s)) {
+      return sanitizeMathHtml(s);
+    }
+
+    const placeholders = [];
+    const addPh = (html) => {
+      placeholders.push(html);
+      return `@@EDPH_${placeholders.length - 1}@@`;
+    };
+
+    s = s.replace(
+      /\\begin\{tikzpicture\}[\s\S]*?\\end\{tikzpicture\}/g,
+      () => addPh('<div class="ed-tikz-preview-note">Hình vẽ TikZ — bấm <strong>Cập nhật tức thì</strong> để dựng hình vẽ sắc nét</div>')
+    );
+
+    s = s.replace(/\\begin\{tabular\}(?:\[[^\]]*\])?\{[^}]*\}([\s\S]*?)\\end\{tabular\}/g, (_, body) => {
+      const cleaned = body.replace(/\\(?:hline|cline\{[^}]*\}|toprule|midrule|bottomrule)/g, '');
+      const rows = cleaned
+        .split(/\\\\/)
+        .map((r) => r.trim())
+        .filter(Boolean);
+      if (!rows.length) return '';
+      const htmlRows = rows.map((row, ri) => {
+        const tag = ri === 0 ? 'th' : 'td';
+        const cells = row
+          .split('&')
+          .map((c) => `<${tag}>${formatEditorLatexFragmentForPreview(c.trim())}</${tag}>`)
+          .join('');
+        return `<tr>${cells}</tr>`;
+      });
+      const tbl =
+        htmlRows.length > 1
+          ? `<div class="q-table-wrap"><table class="q-table"><thead>${htmlRows[0]}</thead><tbody>${htmlRows.slice(1).join('')}</tbody></table></div>`
+          : `<div class="q-table-wrap"><table class="q-table"><tbody>${htmlRows.join('')}</tbody></table></div>`;
+      return addPh(tbl);
+    });
+
+    const replaceCmd1 = (input, cmd, fn) => {
+      const tok = '\\' + cmd;
+      let out = '';
+      let i = 0;
+      while (i < input.length) {
+        const idx = input.indexOf(tok, i);
+        if (idx === -1) {
+          out += input.slice(i);
+          break;
+        }
+        const after = idx + tok.length;
+        if (after < input.length && /[A-Za-z]/.test(input[after])) {
+          out += input.slice(i, after);
+          i = after;
+          continue;
+        }
+        const [inner, endPos] = readBalancedEditorArg(input, after, '{', '}');
+        if (inner === null) {
+          out += input.slice(i, after);
+          i = after;
+          continue;
+        }
+        out += input.slice(i, idx) + fn(inner);
+        i = endPos;
+      }
+      return out;
+    };
+
+    s = replaceCmd1(s, 'heva', (inn) => `\\left\\{\\begin{aligned}${inn}\\end{aligned}\\right.`);
+    s = replaceCmd1(s, 'hoac', (inn) => `\\left[\\begin{aligned}${inn}\\end{aligned}\\right.`);
+    s = s.replace(/\\vec\{([^}]+)\}/g, '\\overrightarrow{$1}');
+    s = s.replace(/\\vec\s+([A-Za-z0-9])\b/g, '\\overrightarrow{$1}');
+
+    s = escapeHtml(s);
+
+    s = replaceCmd1(s, 'textbf', (inn) => `<strong>${inn}</strong>`);
+    s = replaceCmd1(s, 'textit', (inn) => `<em>${inn}</em>`);
+    s = replaceCmd1(s, 'underline', (inn) => `<u>${inn}</u>`);
+
+    s = s.replace(/\\begin\{itemchoice\}([\s\S]*?)\\end\{itemchoice\}/g, (_, body) => {
+      const parts = body.split(/\\itemch\b/).map((x) => x.trim()).filter(Boolean);
+      const lbls = ['a', 'b', 'c', 'd'];
+      return `<div class="tex-list is-enum">${parts
+        .map((p, idx) => `<div class="tex-list-item"><span class="tex-list-lbl">${lbls[idx] || idx + 1})</span><div class="tex-list-body">${p}</div></div>`)
+        .join('')}</div>`;
+    });
+
+    const listRe = /\\begin\{(itemize|enumerate|listEX)\}(?:\[([^\]]*)\])?(?:\[([^\]]*)\])?((?:(?!\\begin\{(?:itemize|enumerate|listEX)\})[\s\S])*?)\\end\{\1\}/g;
+    for (let pass = 0; pass < 6; pass++) {
+      let changed = false;
+      s = s.replace(listRe, (_, env, opt1, opt2, body) => {
+        changed = true;
+        const isEnum = env === 'enumerate' || env === 'listEX';
+        let labelSpec = '';
+        if (env === 'listEX') {
+          for (const cand of [opt1, opt2]) {
+            const c = String(cand || '').trim();
+            if (c && !/^\d+$/.test(c)) {
+              labelSpec = c;
+              break;
+            }
+          }
+        } else {
+          labelSpec = String(opt1 || opt2 || '').trim();
+        }
+        const parts = body.split(/\\item\b/).map((x) => x.trim()).filter(Boolean);
+        if (!parts.length) return '';
+        let idx = 0;
+        const htmlItems = parts.map((seg) => {
+          idx += 1;
+          const mCustom = /^\[([^\]]+)\]\s*([\s\S]*)$/.exec(seg);
+          if (mCustom) {
+            return `<div class="tex-list-item"><span class="tex-list-lbl">${mCustom[1].trim()}</span><div class="tex-list-body">${mCustom[2].trim()}</div></div>`;
+          }
+          if (isEnum) {
+            let lbl = `${idx}.`;
+            const cleanSpec = labelSpec.replace(/\\(?:textbf|bfseries|itshape|emph)\b/g, '').replace(/[{}]/g, '').trim();
+            if (/\ba\b|^\(?a[\)\.]/.test(cleanSpec)) lbl = cleanSpec.replace('a', String.fromCharCode(96 + idx));
+            else if (/\bA\b|^\(?A[\)\.]/.test(cleanSpec)) lbl = cleanSpec.replace('A', String.fromCharCode(64 + idx));
+            return `<div class="tex-list-item"><span class="tex-list-lbl">${lbl}</span><div class="tex-list-body">${seg}</div></div>`;
+          }
+          return `<div class="tex-list-item"><span class="tex-list-lbl is-bullet">•</span><div class="tex-list-body">${seg}</div></div>`;
+        });
+        return `<div class="tex-list ${isEnum ? 'is-enum' : 'is-itemize'}">${htmlItems.join('')}</div>`;
+      });
+      if (!changed) break;
+    }
+
+    s = s.replace(/\\\\(?:\s*\[[^\]]*\])?/g, (m, offset, full) => {
+      const before = full.slice(0, offset);
+      const opens = (before.match(/\\begin\{(aligned|array|matrix|pmatrix|bmatrix|cases|tabular)\}/g) || []).length;
+      const closes = (before.match(/\\end\{(aligned|array|matrix|pmatrix|bmatrix|cases|tabular)\}/g) || []).length;
+      return opens > closes ? m : '<br/>';
+    });
+    s = s.replace(/\n{2,}/g, '<br/>').replace(/\n/g, '<br/>');
+
+    placeholders.forEach((ph, idx) => {
+      s = s.replace(`@@EDPH_${idx}@@`, ph);
+    });
+    return sanitizeMathHtml(s.trim());
+  }
+
+  function renderEditorQuestionPreviewInnerHtml(part, q) {
+    const stemSrc = typeof q.stemTex === 'string' && q.stemTex.trim() ? q.stemTex : q.stem || '';
+    const stemHtml = formatEditorLatexFragmentForPreview(stemSrc);
+    const hasFigHtml = Boolean(String(q.figureHtml || '').trim());
+    const hasUncompiledFigTex = Boolean(String(q.figureTex || '').trim()) && !hasFigHtml;
+    const figBlock = hasFigHtml
+      ? `<div class="ed-prev-fig">${q.figureHtml}</div>`
+      : hasUncompiledFigTex
+        ? `<div class="ed-tikz-preview-note">Có mã ảnh TikZ — bấm <strong>Cập nhật tức thì</strong> để dựng ảnh thật</div>`
+        : '';
+
+    let bodyHtml = '';
+    if (part === 'part1') {
+      const opts = Array.isArray(q.options) ? q.options : [];
+      bodyHtml = `
+        <div class="ed-prev-mcq-grid">
+          ${opts
+            .map((opt) => {
+              const isAns = opt.key === q.answer;
+              return `
+                <div class="ed-prev-mcq-opt ${isAns ? 'is-correct' : ''}">
+                  <span class="ed-prev-opt-key">${escapeHtml(opt.key)}</span>
+                  <div class="ed-prev-opt-val">${formatEditorLatexFragmentForPreview(opt.text || '') || '<em class="ed-prev-empty">(Trống)</em>'}</div>
+                </div>
+              `;
+            })
+            .join('')}
+        </div>
+      `;
+    } else if (part === 'part2') {
+      const stmts = Array.isArray(q.statements) ? q.statements : [];
+      bodyHtml = `
+        <div class="ed-prev-tf-list">
+          ${stmts
+            .map(
+              (st) => `
+                <div class="ed-prev-tf-row">
+                  <span class="ed-prev-tf-key">${escapeHtml(st.key)})</span>
+                  <div class="ed-prev-tf-val">${formatEditorLatexFragmentForPreview(st.text || '') || '<em class="ed-prev-empty">(Trống)</em>'}</div>
+                  <span class="ed-prev-tf-ans ${st.answer ? 'is-true' : 'is-false'}">${st.answer ? 'Đúng' : 'Sai'}</span>
+                </div>
+              `
+            )
+            .join('')}
+        </div>
+      `;
+    } else if (part === 'part3') {
+      bodyHtml = `
+        <div class="ed-prev-short-ans">
+          <span>Đáp số chuẩn:</span>
+          <strong>${escapeHtml(q.answer || '—')}</strong>
+        </div>
+      `;
+    } else if (part === 'part4' && String(q.answer || '').trim()) {
+      bodyHtml = `
+        <div class="ed-prev-short-ans is-essay">
+          <span>Đáp số:</span>
+          <div>${formatEditorLatexFragmentForPreview(q.answer || '')}</div>
+        </div>
+      `;
+    }
+
+    const expSrc = typeof q.explanationTex === 'string' && q.explanationTex.trim() ? q.explanationTex : q.explanation || '';
+    const expHtml = expSrc
+      ? `
+        <div class="ed-prev-sol">
+          <div class="ed-prev-sol-lbl">Lời giải / Hướng dẫn chấm</div>
+          <div class="ed-prev-sol-body">${formatEditorLatexFragmentForPreview(expSrc)}</div>
+        </div>
+      `
+      : '';
+
+    return `
+      <div class="ed-prev-stem q-stem">${stemHtml || '<em class="ed-prev-empty">Chưa nhập đề bài...</em>'}</div>
+      ${figBlock}
+      ${bodyHtml}
+      ${expHtml}
+    `;
+  }
+
+  function renderEditorQuestionPreviewBox(part, q, idx, displayNum) {
+    const collapsed = Boolean(q._previewCollapsed);
+    const hasExamId = Boolean(state.editingExam?.id);
+    return `
+      <div class="ed-q-preview-box ${collapsed ? 'is-collapsed' : ''}" data-ed-preview-box="${idx}">
+        <div class="ed-q-preview-head">
+          <div class="ed-q-preview-head-left">
+            <span class="ed-q-preview-title">Xem trước · Câu ${displayNum}</span>
+            <span class="ed-q-preview-status" data-ed-preview-status="${idx}">Tự động hiển thị</span>
+          </div>
+          <div class="ed-q-preview-head-right">
+            <button
+              type="button"
+              class="btn btn-primary btn-sm ed-q-instant-btn"
+              data-ed-instant-update="${idx}"
+              title="${hasExamId ? 'Cập nhật xem trước (gồm cả TikZ) và lưu tức thì câu này lên đề thi' : 'Cập nhật xem trước tức thì (gồm cả biên dịch TikZ)'}"
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+              </svg>
+              <span>${hasExamId ? 'Cập nhật tức thì' : 'Cập nhật preview'}</span>
+            </button>
+            <button
+              type="button"
+              class="btn btn-ghost btn-sm ed-q-toggle-prev-btn"
+              data-ed-toggle-preview="${idx}"
+            >${collapsed ? 'Hiện' : 'Thu gọn'}</button>
+          </div>
+        </div>
+        <div class="ed-q-preview-body ${collapsed ? 'hidden' : ''}" data-ed-preview-body="${idx}">
+          ${renderEditorQuestionPreviewInnerHtml(part, q)}
+        </div>
+      </div>
+    `;
   }
 
   function renderEditorQuestionOrderControls(idx, total, startNum = 1) {
@@ -954,32 +1232,39 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
           <span class="badge badge-p1">Phần I • Câu ${startNum + idx}</span>
           ${renderEditorQuestionOrderControls(idx, list.length, startNum)}
         </div>
-        <div class="form-group">
-          <label>Đề bài</label>
-          <textarea class="input-control ed-latex-ta" rows="3" data-field="stemTex">${escapeHtml(q.stemTex)}</textarea>
-          ${renderEditorQuestionMediaBar(q, idx)}
-        </div>
-        <div class="form-row-2">
-          ${q.options
-            .map(
-              (opt, oi) => `
-            <div class="form-group" style="margin-bottom:8px;">
-              <label style="display:flex; justify-content:space-between;">
-                <span>Đáp án ${opt.key}</span>
-                <label style="display:inline-flex; align-items:center; gap:4px; cursor:pointer; font-weight:700; color:${q.answer === opt.key ? 'var(--success)' : 'var(--text-muted)'};">
-                  <input type="radio" name="p1-ans-${idx}" value="${opt.key}" data-field="answer" ${q.answer === opt.key ? 'checked' : ''} />
-                  Đáp án đúng
-                </label>
-              </label>
-              <input class="input-control ed-latex-inp" data-opt-idx="${oi}" value="${escapeAttr(opt.text)}" />
+        <div class="ed-q-split ${q._previewCollapsed ? 'is-prev-collapsed' : ''}" data-ed-split="${idx}">
+          <div class="ed-q-edit-col">
+            <div class="form-group">
+              <label>Đề bài</label>
+              <textarea class="input-control ed-latex-ta" rows="3" data-field="stemTex">${escapeHtml(q.stemTex)}</textarea>
+              ${renderEditorQuestionMediaBar(q, idx)}
             </div>
-          `
-            )
-            .join('')}
-        </div>
-        <div class="form-group" style="margin-bottom:0;">
-          <label>Lời giải / Hướng dẫn chấm</label>
-          <textarea class="input-control ed-latex-ta" rows="2" data-field="explanationTex">${escapeHtml(q.explanationTex || '')}</textarea>
+            <div class="form-row-2">
+              ${q.options
+                .map(
+                  (opt, oi) => `
+                <div class="form-group" style="margin-bottom:8px;">
+                  <label style="display:flex; justify-content:space-between;">
+                    <span>Đáp án ${opt.key}</span>
+                    <label style="display:inline-flex; align-items:center; gap:4px; cursor:pointer; font-weight:700; color:${q.answer === opt.key ? 'var(--success)' : 'var(--text-muted)'};">
+                      <input type="radio" name="p1-ans-${idx}" value="${opt.key}" data-field="answer" ${q.answer === opt.key ? 'checked' : ''} />
+                      Đáp án đúng
+                    </label>
+                  </label>
+                  <input class="input-control ed-latex-inp" data-opt-idx="${oi}" value="${escapeAttr(opt.text)}" />
+                </div>
+              `
+                )
+                .join('')}
+            </div>
+            <div class="form-group" style="margin-bottom:0;">
+              <label>Lời giải / Hướng dẫn chấm</label>
+              <textarea class="input-control ed-latex-ta" rows="2" data-field="explanationTex">${escapeHtml(q.explanationTex || '')}</textarea>
+            </div>
+          </div>
+          <div class="ed-q-prev-col">
+            ${renderEditorQuestionPreviewBox('part1', q, idx, startNum + idx)}
+          </div>
         </div>
       </div>
     `;
@@ -1001,30 +1286,37 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
           <span class="badge badge-p2">Phần II • Câu ${startNum + idx}</span>
           ${renderEditorQuestionOrderControls(idx, list.length, startNum)}
         </div>
-        <div class="form-group">
-          <label>Đề dẫn</label>
-          <textarea class="input-control ed-latex-ta" rows="3" data-field="stemTex">${escapeHtml(q.stemTex)}</textarea>
-          ${renderEditorQuestionMediaBar(q, idx)}
-        </div>
-        <div style="display:flex; flex-direction:column; gap:8px; margin-bottom:12px;">
-          ${q.statements
-            .map(
-              (st, si) => `
-            <div style="display:grid; grid-template-columns: 28px 1fr 120px; gap:8px; align-items:center;">
-              <strong style="color:var(--p2-text);">${st.key})</strong>
-              <input class="input-control ed-latex-inp" data-st-text="${si}" value="${escapeAttr(st.text)}" />
-              <select class="input-control" data-st-ans="${si}">
-                <option value="true" ${st.answer ? 'selected' : ''}>Đúng</option>
-                <option value="false" ${!st.answer ? 'selected' : ''}>Sai</option>
-              </select>
+        <div class="ed-q-split ${q._previewCollapsed ? 'is-prev-collapsed' : ''}" data-ed-split="${idx}">
+          <div class="ed-q-edit-col">
+            <div class="form-group">
+              <label>Đề dẫn</label>
+              <textarea class="input-control ed-latex-ta" rows="3" data-field="stemTex">${escapeHtml(q.stemTex)}</textarea>
+              ${renderEditorQuestionMediaBar(q, idx)}
             </div>
-          `
-            )
-            .join('')}
-        </div>
-        <div class="form-group" style="margin-bottom:0;">
-          <label>Lời giải / Hướng dẫn chấm</label>
-          <textarea class="input-control ed-latex-ta" rows="2" data-field="explanationTex">${escapeHtml(q.explanationTex || '')}</textarea>
+            <div style="display:flex; flex-direction:column; gap:8px; margin-bottom:12px;">
+              ${q.statements
+                .map(
+                  (st, si) => `
+                <div style="display:grid; grid-template-columns: 28px 1fr 112px; gap:8px; align-items:center;">
+                  <strong style="color:var(--p2-text);">${st.key})</strong>
+                  <input class="input-control ed-latex-inp" data-st-text="${si}" value="${escapeAttr(st.text)}" />
+                  <select class="input-control" data-st-ans="${si}">
+                    <option value="true" ${st.answer ? 'selected' : ''}>Đúng</option>
+                    <option value="false" ${!st.answer ? 'selected' : ''}>Sai</option>
+                  </select>
+                </div>
+              `
+                )
+                .join('')}
+            </div>
+            <div class="form-group" style="margin-bottom:0;">
+              <label>Lời giải / Hướng dẫn chấm</label>
+              <textarea class="input-control ed-latex-ta" rows="2" data-field="explanationTex">${escapeHtml(q.explanationTex || '')}</textarea>
+            </div>
+          </div>
+          <div class="ed-q-prev-col">
+            ${renderEditorQuestionPreviewBox('part2', q, idx, startNum + idx)}
+          </div>
         </div>
       </div>
     `;
@@ -1046,18 +1338,25 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
           <span class="badge badge-p3">Phần III • Câu ${startNum + idx}</span>
           ${renderEditorQuestionOrderControls(idx, list.length, startNum)}
         </div>
-        <div class="form-group">
-          <label>Đề bài</label>
-          <textarea class="input-control ed-latex-ta" rows="3" data-field="stemTex">${escapeHtml(q.stemTex)}</textarea>
-          ${renderEditorQuestionMediaBar(q, idx)}
-        </div>
-        <div class="form-group">
-          <label>Đáp án chuẩn (tối đa 4 ký tự, VD: -3 hoặc 4,5)</label>
-          <input class="input-control" style="max-width:260px;" maxlength="4" data-field="answer" value="${escapeAttr(q.answer)}" />
-        </div>
-        <div class="form-group" style="margin-bottom:0;">
-          <label>Lời giải / Hướng dẫn chấm</label>
-          <textarea class="input-control ed-latex-ta" rows="2" data-field="explanationTex">${escapeHtml(q.explanationTex || '')}</textarea>
+        <div class="ed-q-split ${q._previewCollapsed ? 'is-prev-collapsed' : ''}" data-ed-split="${idx}">
+          <div class="ed-q-edit-col">
+            <div class="form-group">
+              <label>Đề bài</label>
+              <textarea class="input-control ed-latex-ta" rows="3" data-field="stemTex">${escapeHtml(q.stemTex)}</textarea>
+              ${renderEditorQuestionMediaBar(q, idx)}
+            </div>
+            <div class="form-group">
+              <label>Đáp án chuẩn (tối đa 4 ký tự, VD: -3 hoặc 4,5)</label>
+              <input class="input-control" style="max-width:260px;" maxlength="4" data-field="answer" value="${escapeAttr(q.answer)}" />
+            </div>
+            <div class="form-group" style="margin-bottom:0;">
+              <label>Lời giải / Hướng dẫn chấm</label>
+              <textarea class="input-control ed-latex-ta" rows="2" data-field="explanationTex">${escapeHtml(q.explanationTex || '')}</textarea>
+            </div>
+          </div>
+          <div class="ed-q-prev-col">
+            ${renderEditorQuestionPreviewBox('part3', q, idx, startNum + idx)}
+          </div>
         </div>
       </div>
     `;
@@ -1079,18 +1378,25 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
           <span class="badge badge-neutral">Phần IV (Tự luận) • Câu ${startNum + idx}</span>
           ${renderEditorQuestionOrderControls(idx, list.length, startNum)}
         </div>
-        <div class="form-group">
-          <label>Đề bài</label>
-          <textarea class="input-control ed-latex-ta" rows="4" data-field="stemTex">${escapeHtml(q.stemTex)}</textarea>
-          ${renderEditorQuestionMediaBar(q, idx)}
-        </div>
-        <div class="form-group">
-          <label>Đáp số (tùy chọn — hỗ trợ LaTeX, VD: $M(1;2;6)$)</label>
-          <input class="input-control ed-latex-inp" data-field="answer" value="${escapeAttr(q.answer || '')}" placeholder="VD: $M(1;2;6)$ hoặc $x = 2$" />
-        </div>
-        <div class="form-group" style="margin-bottom:0;">
-          <label>Lời giải / Hướng dẫn chấm</label>
-          <textarea class="input-control ed-latex-ta" rows="3" data-field="explanationTex">${escapeHtml(q.explanationTex || '')}</textarea>
+        <div class="ed-q-split ${q._previewCollapsed ? 'is-prev-collapsed' : ''}" data-ed-split="${idx}">
+          <div class="ed-q-edit-col">
+            <div class="form-group">
+              <label>Đề bài</label>
+              <textarea class="input-control ed-latex-ta" rows="4" data-field="stemTex">${escapeHtml(q.stemTex)}</textarea>
+              ${renderEditorQuestionMediaBar(q, idx)}
+            </div>
+            <div class="form-group">
+              <label>Đáp số (hỗ trợ LaTeX, VD: $M(1;2;6)$)</label>
+              <input class="input-control ed-latex-inp" data-field="answer" value="${escapeAttr(q.answer || '')}" placeholder="VD: $M(1;2;6)$ hoặc $x = 2$" />
+            </div>
+            <div class="form-group" style="margin-bottom:0;">
+              <label>Lời giải / Hướng dẫn chấm</label>
+              <textarea class="input-control ed-latex-ta" rows="3" data-field="explanationTex">${escapeHtml(q.explanationTex || '')}</textarea>
+            </div>
+          </div>
+          <div class="ed-q-prev-col">
+            ${renderEditorQuestionPreviewBox('part4', q, idx, startNum + idx)}
+          </div>
         </div>
       </div>
     `;
@@ -1443,12 +1749,209 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
       });
     });
 
+    // Live per-question preview on typing/changing + Instant Update button per question
+    const previewTimers = new Map();
+    const syncSingleQuestionFromCard = (card, q, part) => {
+      const stemTexEl = card.querySelector('[data-field="stemTex"]');
+      const figTexEl = card.querySelector('[data-field="figureTex"]');
+      const expTexEl = card.querySelector('[data-field="explanationTex"]');
+      if (stemTexEl) {
+        q.stemTex = stemTexEl.value;
+        q.stem = stemTexEl.value;
+      }
+      if (figTexEl) q.figureTex = figTexEl.value;
+      if (expTexEl) {
+        q.explanationTex = expTexEl.value;
+        q.explanation = expTexEl.value;
+      }
+      if (part === 'part1') {
+        card.querySelectorAll('[data-opt-idx]').forEach((inp) => {
+          q.options[Number(inp.dataset.optIdx)].text = inp.value;
+        });
+        const checked = card.querySelector('input[data-field="answer"]:checked');
+        if (checked) q.answer = checked.value;
+      } else if (part === 'part2') {
+        card.querySelectorAll('[data-st-text]').forEach((inp) => {
+          q.statements[Number(inp.dataset.stText)].text = inp.value;
+        });
+        card.querySelectorAll('[data-st-ans]').forEach((sel) => {
+          q.statements[Number(sel.dataset.stAns)].answer = sel.value === 'true';
+        });
+      } else if (part === 'part3' || part === 'part4') {
+        const ansEl = card.querySelector('[data-field="answer"]');
+        if (ansEl) q.answer = ansEl.value.trim();
+      }
+    };
+
+    const repaintCardPreview = (card, idx, statusTxt = '') => {
+      const part = state.editorPartTab;
+      const q = state.editingExam?.[part]?.[idx];
+      if (!q) return;
+      syncSingleQuestionFromCard(card, q, part);
+      const bodyEl = card.querySelector(`[data-ed-preview-body="${idx}"]`);
+      if (bodyEl && !bodyEl.classList.contains('hidden')) {
+        bodyEl.innerHTML = renderEditorQuestionPreviewInnerHtml(part, q);
+        renderMath?.(bodyEl);
+      }
+      const stEl = card.querySelector(`[data-ed-preview-status="${idx}"]`);
+      if (stEl && statusTxt) {
+        stEl.textContent = statusTxt;
+        stEl.classList.toggle('is-dirty', statusTxt.includes('Chưa lưu'));
+        stEl.classList.toggle('is-saved', statusTxt.includes('✓'));
+      }
+    };
+
+    rootEl.querySelectorAll('.editor-q-card').forEach((card) => {
+      const idx = Number(card.dataset.qIdx);
+      const onFieldMutate = () => {
+        const prev = previewTimers.get(idx);
+        if (prev) clearTimeout(prev);
+        previewTimers.set(
+          idx,
+          setTimeout(() => {
+            previewTimers.delete(idx);
+            repaintCardPreview(card, idx, state.editingExam?.id ? 'Chưa lưu lên đề' : 'Đã cập nhật nhanh');
+          }, 180)
+        );
+      };
+      card.querySelectorAll('textarea, input[type="text"], input:not([type])').forEach((el) => {
+        el.addEventListener('input', onFieldMutate);
+      });
+      card.querySelectorAll('input[type="radio"], select[data-st-ans]').forEach((el) => {
+        el.addEventListener('change', () => {
+          if (el.type === 'radio') {
+            card.querySelectorAll('input[data-field="answer"]').forEach((r) => {
+              const lbl = r.closest('label');
+              if (lbl) lbl.style.color = r.checked ? 'var(--success)' : 'var(--text-muted)';
+            });
+          }
+          repaintCardPreview(card, idx, state.editingExam?.id ? 'Chưa lưu lên đề' : 'Đã cập nhật nhanh');
+        });
+      });
+    });
+
+    rootEl.querySelectorAll('[data-ed-toggle-preview]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.edTogglePreview);
+        const card = btn.closest('.editor-q-card');
+        const q = state.editingExam?.[state.editorPartTab]?.[idx];
+        if (!q || !card) return;
+        q._previewCollapsed = !q._previewCollapsed;
+        const splitEl = card.querySelector(`[data-ed-split="${idx}"]`);
+        const box = card.querySelector(`[data-ed-preview-box="${idx}"]`);
+        const bodyEl = card.querySelector(`[data-ed-preview-body="${idx}"]`);
+        splitEl?.classList.toggle('is-prev-collapsed', q._previewCollapsed);
+        box?.classList.toggle('is-collapsed', q._previewCollapsed);
+        bodyEl?.classList.toggle('hidden', q._previewCollapsed);
+        btn.textContent = q._previewCollapsed ? 'Hiện' : 'Thu gọn';
+        if (!q._previewCollapsed && bodyEl) {
+          repaintCardPreview(card, idx);
+        }
+      });
+    });
+
+    rootEl.querySelectorAll('[data-ed-instant-update]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const idx = Number(btn.dataset.edInstantUpdate);
+        const card = btn.closest('.editor-q-card');
+        const part = state.editorPartTab;
+        const ex = state.editingExam;
+        const q = ex?.[part]?.[idx];
+        if (!q || !card) return;
+
+        syncEditorMetadataFromDom();
+        syncSingleQuestionFromCard(card, q, part);
+
+        const prevHtml = btn.innerHTML;
+        btn.disabled = true;
+        btn.innerHTML = '<span>Đang cập nhật...</span>';
+        const stEl = card.querySelector(`[data-ed-preview-status="${idx}"]`);
+        if (stEl) {
+          stEl.textContent = 'Đang biên dịch & lưu...';
+          stEl.classList.remove('is-saved', 'is-dirty');
+        }
+
+        try {
+          if (ex.id) {
+            syncCurrentPartQuestionsFromDom();
+            const saveRes = await api.updateExam(ex.id, ex);
+            const savedExam = saveRes?.exam || null;
+            if (savedExam && (saveRes?.pendingTikzBatchPdf || saveRes?.pendingTikzPdfs)) {
+              const resolved = await resolveExamPendingTikzPdfs(
+                savedExam,
+                saveRes.pendingTikzBatchPdf,
+                saveRes.pendingTikzPdfs
+              );
+              if (resolved) {
+                await api.updateExam(savedExam.id, { ...savedExam, _skipLatexCompile: true });
+              }
+            }
+            if (savedExam) {
+              const freshQ = savedExam[part]?.[idx];
+              if (freshQ) {
+                Object.assign(q, freshQ);
+                normalizeQuestionForLatexEditor(q);
+              }
+              const listIdx = state.data.exams.findIndex((e) => e.id === savedExam.id);
+              if (listIdx >= 0) state.data.exams[listIdx] = savedExam;
+              onExamsLoaded?.(state.data.exams);
+            }
+          } else {
+            const prevRes = await api.previewExamQuestion({ part, question: q });
+            if (prevRes?.question) {
+              const tmpWrap = { part1: [], part2: [], part3: [], part4: [] };
+              tmpWrap[part] = [prevRes.question];
+              if (prevRes.pendingTikzBatchPdf || prevRes.pendingTikzPdfs) {
+                await resolveExamPendingTikzPdfs(tmpWrap, prevRes.pendingTikzBatchPdf, prevRes.pendingTikzPdfs);
+              }
+              Object.assign(q, tmpWrap[part][0]);
+              normalizeQuestionForLatexEditor(q);
+            }
+          }
+
+          q._previewCollapsed = false;
+          const splitEl = card.querySelector(`[data-ed-split="${idx}"]`);
+          const box = card.querySelector(`[data-ed-preview-box="${idx}"]`);
+          const bodyEl = card.querySelector(`[data-ed-preview-body="${idx}"]`);
+          const togBtn = card.querySelector(`[data-ed-toggle-preview="${idx}"]`);
+          splitEl?.classList.remove('is-prev-collapsed');
+          box?.classList.remove('is-collapsed');
+          bodyEl?.classList.remove('hidden');
+          if (togBtn) togBtn.textContent = 'Thu gọn';
+          if (bodyEl) {
+            bodyEl.innerHTML = renderEditorQuestionPreviewInnerHtml(part, q);
+            renderMath?.(bodyEl);
+          }
+          if (stEl) {
+            stEl.textContent = ex.id ? '✓ Đã cập nhật & lưu tức thì' : '✓ Đã cập nhật xem trước';
+            stEl.classList.remove('is-dirty');
+            stEl.classList.add('is-saved');
+          }
+          const startNum = Math.max(1, Math.floor(Number(ex?.startQuestionNumber) || 1));
+          showToast(
+            ex.id ? `Đã cập nhật và lưu tức thì Câu ${startNum + idx}!` : `Đã cập nhật xem trước Câu ${startNum + idx}!`,
+            'success'
+          );
+        } catch (err) {
+          if (stEl) {
+            stEl.textContent = 'Lỗi cập nhật';
+            stEl.classList.add('is-dirty');
+          }
+          showToast(err?.message || 'Không thể cập nhật câu hỏi.', 'error');
+        } finally {
+          btn.disabled = false;
+          btn.innerHTML = prevHtml;
+        }
+      });
+    });
+
     rootEl.querySelector('#btnSaveExamEditor')?.addEventListener('click', async () => {
       syncEditorMetadataFromDom();
       syncCurrentPartQuestionsFromDom();
       const ex = state.editingExam;
       if (!ex.title) {
         showToast('Vui lòng nhập tên đề thi.', 'error');
+        rootEl.querySelector('#edTitle')?.focus();
         return;
       }
       const totalQ = ex.part1.length + ex.part2.length + ex.part3.length + (ex.part4?.length || 0);
@@ -1517,19 +2020,35 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
   // SUB-TAB 2: ASSIGNMENTS & DEADLINES
   // =========================================================
   function renderAssignmentsSection() {
-    const { assignments, exams, students, submissions, posts } = state.data;
+    const { assignments, exams, students, submissions } = state.data;
     const examsById = new Map(exams.map((e) => [e.id, e]));
-    const postsById = new Map((posts || []).map((p) => [p.id, p]));
+
+    const formatTargetLabel = (a, list) => {
+      if (a.assignAll) return 'Tất cả các lớp';
+      const clsSet = new Set();
+      (a.targetClasses || []).forEach((c) => {
+        const v = String(c || '').trim();
+        if (v) clsSet.add(v);
+      });
+      (list || []).forEach((s) => {
+        const v = String(s?.className || '').trim();
+        if (v) clsSet.add(v);
+      });
+      const classes = Array.from(clsSet).sort((x, y) => x.localeCompare(y, 'vi'));
+      if (classes.length > 0) return `Lớp ${classes.join(', ')}`;
+      return list.length > 0 ? `${list.length} HS` : 'Chưa chọn';
+    };
 
     return `
-      <div class="section-toolbar">
-        <p style="margin:0; font-size:0.88rem; color:var(--text-secondary);">
-          Quản lý cả <strong>bài làm Online</strong> (từ Ngân hàng đề) và <strong>bài nộp qua Link / Google Form</strong> (tự động đồng bộ từ Bảng tin).
-        </p>
-        <button class="btn btn-primary" id="btnNewAssignment">+ Giao bài tập mới</button>
+      <div class="asg-clean-toolbar">
+        <div class="asg-clean-toolbar-left">
+          <h3 style="margin:0;">Đợt giao bài &amp; Hạn nộp</h3>
+          <span class="badge badge-p1">${assignments.length} đợt giao</span>
+        </div>
+        <button class="btn btn-primary btn-sm" id="btnNewAssignment">+ Giao bài tập mới</button>
       </div>
 
-      <div class="exam-list">
+      <div class="asg-clean-list">
         ${
           assignments.length === 0
             ? `<div class="card panel-card" style="text-align:center; padding:40px; color:var(--text-muted);">
@@ -1539,85 +2058,55 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
                 .map((asg) => {
                   const isExternal = asg.submissionMode === 'external_link';
                   const exam = !isExternal ? examsById.get(asg.examId) : null;
-                  const linkedPost = asg.linkedPostId ? postsById.get(asg.linkedPostId) : null;
                   const asgType = asg.assignmentType === 'test' ? 'test' : 'homework';
                   const dl = getDeadlineStatus(asg.dueAt, asg.openAt);
                   const targetStudents = getTargetStudentsForAssignment(asg, students);
-                  const statusBadgeCls = dl.expired
-                    ? 'badge-danger'
-                    : dl.notOpen
-                      ? 'badge-neutral'
-                      : dl.urgent
-                        ? 'badge-warning'
-                        : 'badge-success';
+                  const targetSummary = formatTargetLabel(asg, targetStudents);
+                  const statusBadgeCls = !asg.dueAt && !dl.notOpen
+                    ? 'badge-success'
+                    : dl.expired
+                      ? 'badge-danger'
+                      : dl.notOpen
+                        ? 'badge-neutral'
+                        : dl.urgent
+                          ? 'badge-warning'
+                          : 'badge-success';
+                  const statusLabel = !asg.dueAt && !dl.notOpen ? 'Không hạn nộp' : dl.label;
+                  const pdfLinkHtml = asg.pdfAttachment?.url
+                    ? `<a href="${escapeAttr(asg.pdfAttachment.url)}" target="_blank" rel="noopener noreferrer" class="asg-pdf-chip" title="${escapeAttr(asg.pdfAttachment.name || 'Tải file PDF')}">PDF</a>`
+                    : '';
 
                   if (isExternal) {
                     const checks = asg.manualChecks && typeof asg.manualChecks === 'object' ? asg.manualChecks : {};
                     const checkedCount = targetStudents.filter((s) => Boolean(checks[s.id]?.checked)).length;
-                    const allDone = targetStudents.length > 0 && checkedCount === targetStudents.length;
-                    const formatTargetClasses = (a, list) => {
-                      if (a.assignAll) return 'Tất cả các lớp';
-                      const clsSet = new Set();
-                      (a.targetClasses || []).forEach((c) => {
-                        const v = String(c || '').trim();
-                        if (v) clsSet.add(v);
-                      });
-                      (list || []).forEach((s) => {
-                        const v = String(s?.className || '').trim();
-                        if (v) clsSet.add(v);
-                      });
-                      const classes = Array.from(clsSet).sort((x, y) => x.localeCompare(y, 'vi'));
-                      if (classes.length > 0) return `Lớp ${classes.join(', ')}`;
-                      return list.length > 0 ? `${list.length} học sinh` : 'Chưa chọn';
-                    };
-                    const targetSummary = formatTargetClasses(asg, targetStudents);
+                    const metaBits = [
+                      'Nộp qua Link',
+                      asg.dueAt ? `Hạn: ${formatDateTimeVN(asg.dueAt)}` : 'Không hạn nộp',
+                      `Đã tick: ${checkedCount}/${targetStudents.length} HS`,
+                      targetSummary,
+                    ];
 
                     return `
-                      <article class="exam-card is-external-asg" style="cursor:default;" data-asg-card="${escapeAttr(asg.id)}">
-                        <div class="exam-card-top">
-                          <div>
-                            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:4px;">
-                              <span class="badge ${asgType === 'test' ? 'badge-danger' : 'badge-p1'}">
-                                ${asgType === 'test' ? 'Bài kiểm tra' : 'Bài tập'}
-                              </span>
-                              <span class="badge badge-p3">Nộp qua Link / Form</span>
-                              ${linkedPost ? `<span class="badge badge-neutral">Liên kết Bảng tin</span>` : ''}
-                              <h3 class="exam-card-title" style="margin:0;">${escapeHtml(asg.title)}</h3>
-                            </div>
-                            <p class="exam-card-desc">
-                              Link nộp bài: <a href="${escapeAttr(asg.externalUrl)}" target="_blank" rel="noopener noreferrer" class="feed-inline-link">${escapeHtml(asg.externalUrl)}</a>
-                              ${asg.note ? ` • ${escapeHtml(asg.note)}` : ''}
-                            </p>
+                      <article class="card asg-clean-card is-external-asg" data-asg-card="${escapeAttr(asg.id)}">
+                        <div class="asg-clean-top">
+                          <div class="asg-clean-title-row">
+                            <span class="badge ${asgType === 'test' ? 'badge-danger' : 'badge-p1'}">
+                              ${asgType === 'test' ? 'Bài kiểm tra' : 'Bài tập'}
+                            </span>
+                            <h3 class="asg-clean-title">${escapeHtml(asg.title)}</h3>
+                            ${pdfLinkHtml}
                           </div>
-                          ${
-                            asg.dueAt
-                              ? `<span class="badge ${statusBadgeCls}">${escapeHtml(dl.label)}</span>`
-                              : `<span class="badge badge-success">Đang mở</span>`
-                          }
+                          <span class="badge ${statusBadgeCls}">${escapeHtml(statusLabel)}</span>
                         </div>
-
-                        <div class="exam-card-badges">
-                          ${asg.dueAt ? `<span class="badge badge-p1">Hạn nộp: ${escapeHtml(formatDateTimeVN(asg.dueAt))}</span>` : `<span class="badge badge-neutral">Không giới hạn hạn nộp</span>`}
-                          <span class="badge ${allDone ? 'badge-success' : 'badge-p2'}">GV đã tick nộp: ${checkedCount} / ${targetStudents.length} HS</span>
-                          <span class="badge badge-neutral">${asg.assignAll ? 'Giao tất cả HS' : `${targetStudents.length} HS được giao`}</span>
-                        </div>
-
-                        <div class="exam-card-footer">
-                          <div class="exam-meta-inline" style="flex-wrap:wrap;">
-                            <span>Đối tượng: ${escapeHtml(targetSummary)}</span>
-                          </div>
-                          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                        <div class="asg-clean-bottom">
+                          <div class="asg-clean-meta">${metaBits.map((b) => `<span>${escapeHtml(b)}</span>`).join('<i class="asg-dot">·</i>')}</div>
+                          <div class="asg-clean-actions">
                             <button class="btn btn-primary btn-sm" data-manual-check-asg="${escapeAttr(asg.id)}">
-                              ✓ Tick đã nộp (${checkedCount}/${targetStudents.length})
+                              Tick nộp (${checkedCount}/${targetStudents.length})
                             </button>
                             <a class="btn btn-secondary btn-sm" href="${escapeAttr(asg.externalUrl)}" target="_blank" rel="noopener noreferrer">
                               Mở link ↗
                             </a>
-                            ${
-                              linkedPost
-                                ? `<button class="btn btn-ghost btn-sm" data-goto-post="${escapeAttr(linkedPost.id)}">Xem bài viết</button>`
-                                : ''
-                            }
                             <button class="btn btn-secondary btn-sm" data-edit-asg="${escapeAttr(asg.id)}">Sửa</button>
                             <button class="btn btn-danger-outline btn-sm" data-del-asg="${escapeAttr(asg.id)}">Xóa</button>
                           </div>
@@ -1629,64 +2118,31 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
                   const submittedStudentIds = new Set(
                     submissions.filter((s) => s.assignmentId === asg.id).map((s) => s.studentId)
                   );
-                  const onlineTargetSummary = (() => {
-                    if (asg.assignAll) return 'Tất cả các lớp';
-                    const clsSet = new Set();
-                    (asg.targetClasses || []).forEach((c) => {
-                      const v = String(c || '').trim();
-                      if (v) clsSet.add(v);
-                    });
-                    (targetStudents || []).forEach((s) => {
-                      const v = String(s?.className || '').trim();
-                      if (v) clsSet.add(v);
-                    });
-                    const classes = Array.from(clsSet).sort((x, y) => x.localeCompare(y, 'vi'));
-                    if (classes.length > 0) return `Lớp ${classes.join(', ')}`;
-                    return targetStudents.length > 0 ? `${targetStudents.length} học sinh` : 'Chưa chọn';
-                  })();
+                  const metaBits = [
+                    asg.dueAt ? `Hạn: ${formatDateTimeVN(asg.dueAt)}` : 'Không hạn nộp',
+                    `Đã nộp: ${submittedStudentIds.size}/${targetStudents.length} HS`,
+                    asg.timedMode ? `${asg.durationMinutes || exam?.durationMinutes || 45} phút` : 'Tự lưu tiến độ',
+                    targetSummary,
+                  ];
                   return `
-                    <article class="exam-card" style="cursor:default;" data-asg-card="${escapeAttr(asg.id)}">
-                      <div class="exam-card-top">
-                        <div>
-                          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:4px;">
-                            <span class="badge ${asgType === 'test' ? 'badge-danger' : 'badge-p1'}">
-                              ${asgType === 'test' ? 'Bài kiểm tra' : 'Bài tập'}
-                            </span>
-                            <span class="badge badge-p2">Làm Online</span>
-                            ${linkedPost ? `<span class="badge badge-neutral">Liên kết Bảng tin</span>` : ''}
-                            <h3 class="exam-card-title" style="margin:0;">${escapeHtml(asg.title)}</h3>
-                          </div>
-                          <p class="exam-card-desc">
-                            Đề thi gốc: <strong>${escapeHtml(exam?.title || 'Đề đã xóa')}</strong>
-                            ${asg.note ? ` • ${escapeHtml(asg.note)}` : ''}
-                          </p>
+                    <article class="card asg-clean-card" data-asg-card="${escapeAttr(asg.id)}">
+                      <div class="asg-clean-top">
+                        <div class="asg-clean-title-row">
+                          <span class="badge ${asgType === 'test' ? 'badge-danger' : 'badge-p1'}">
+                            ${asgType === 'test' ? 'Bài kiểm tra' : 'Bài tập'}
+                          </span>
+                          <h3 class="asg-clean-title">${escapeHtml(asg.title)}</h3>
+                          ${pdfLinkHtml}
                         </div>
-                        <span class="badge ${statusBadgeCls}">
-                          ${escapeHtml(dl.label)}
-                        </span>
+                        <span class="badge ${statusBadgeCls}">${escapeHtml(statusLabel)}</span>
                       </div>
-
-                      <div class="exam-card-badges">
-                        ${asg.openAt ? `<span class="badge badge-neutral">Mở đề: ${escapeHtml(formatDateTimeVN(asg.openAt))}</span>` : ''}
-                        <span class="badge badge-p1">Hạn nộp: ${escapeHtml(formatDateTimeVN(asg.dueAt))}</span>
-                        <span class="badge badge-p2">Đã nộp: ${submittedStudentIds.size} / ${targetStudents.length} HS</span>
-                        <span class="badge badge-neutral">${asg.timedMode ? `Tính giờ: ${asg.durationMinutes || exam?.durationMinutes || 45} phút` : 'Không giới hạn giờ'}</span>
-                        <span class="badge badge-neutral">${asg.assignAll ? 'Giao tất cả HS' : `Chọn riêng ${targetStudents.length} HS`}</span>
-                        ${asg.shuffle ? `<span class="badge badge-p3">Trộn câu nội bộ</span>` : ''}
-                      </div>
-
-                      <div class="exam-card-footer">
-                        <div class="exam-meta-inline" style="flex-wrap:wrap;">
-                          <span>Đối tượng: ${escapeHtml(onlineTargetSummary)}</span>
-                        </div>
-                        <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                          <button class="btn btn-secondary btn-sm" data-view-asg-subs="${escapeAttr(asg.id)}">Xem bài nộp</button>
-                          ${
-                            linkedPost
-                              ? `<button class="btn btn-ghost btn-sm" data-goto-post="${escapeAttr(linkedPost.id)}">Xem bài viết</button>`
-                              : ''
-                          }
-                          <button class="btn btn-secondary btn-sm" data-edit-asg="${escapeAttr(asg.id)}">Sửa hạn nộp / HS</button>
+                      <div class="asg-clean-bottom">
+                        <div class="asg-clean-meta">${metaBits.map((b) => `<span>${escapeHtml(b)}</span>`).join('<i class="asg-dot">·</i>')}</div>
+                        <div class="asg-clean-actions">
+                          <button class="btn btn-primary btn-sm" data-view-asg-subs="${escapeAttr(asg.id)}">
+                            Xem bài nộp (${submittedStudentIds.size}/${targetStudents.length})
+                          </button>
+                          <button class="btn btn-secondary btn-sm" data-edit-asg="${escapeAttr(asg.id)}">Sửa</button>
                           <button class="btn btn-danger-outline btn-sm" data-del-asg="${escapeAttr(asg.id)}">Xóa</button>
                         </div>
                       </div>
@@ -1697,6 +2153,191 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
         }
       </div>
     `;
+  }
+
+  function openAssignmentSubmissionsModal(asgId) {
+    const asg = state.data.assignments.find((a) => a.id === asgId);
+    if (!asg) return;
+    const students = state.data.students || [];
+    const targetStudents = getTargetStudentsForAssignment(asg, students);
+    const asgSubs = (state.data.submissions || [])
+      .filter((s) => s.assignmentId === asg.id)
+      .sort((a, b) => String(b.submittedAt || '').localeCompare(String(a.submittedAt || '')));
+    const submittedIds = new Set(asgSubs.map((s) => s.studentId));
+    const unsubmitted = targetStudents.filter((s) => !submittedIds.has(s.id));
+
+    const scores = asgSubs.map((s) => Number(s.result?.totalScore ?? 0));
+    const avgScore = scores.length ? scores.reduce((acc, v) => acc + v, 0) / scores.length : 0;
+    const maxScoreVal = scores.length ? Math.max(...scores) : 0;
+
+    let tabFilter = 'submitted';
+    let query = '';
+
+    const summarizeSubParts = (sub) => {
+      const r = sub.result || {};
+      const segs = [];
+      let wrongCount = 0;
+      if (r.part1 && r.part1.total > 0) {
+        segs.push(`P.I: ${r.part1.correct}/${r.part1.total}`);
+        wrongCount += Math.max(0, r.part1.total - r.part1.correct);
+      }
+      if (r.part2 && r.part2.totalStatements > 0) {
+        segs.push(`P.II: ${r.part2.totalStatementsRight}/${r.part2.totalStatements} ý`);
+        wrongCount += Math.max(0, r.part2.totalStatements - r.part2.totalStatementsRight);
+      }
+      if (r.part3 && r.part3.total > 0) {
+        segs.push(`P.III: ${r.part3.correct}/${r.part3.total}`);
+        wrongCount += Math.max(0, r.part3.total - r.part3.correct);
+      }
+      return { text: segs.join(' · '), wrongCount };
+    };
+
+    openModal({
+      title: `Bài nộp — ${asg.title}`,
+      wide: true,
+      bodyHtml: `
+        <div class="subm-pop-stats">
+          <div class="subm-pop-stat">
+            <span>Đã nộp</span>
+            <strong>${asgSubs.length} / ${targetStudents.length} HS</strong>
+          </div>
+          <div class="subm-pop-stat">
+            <span>Điểm trung bình</span>
+            <strong>${asgSubs.length ? `${formatScoreVN(avgScore)} đ` : '—'}</strong>
+          </div>
+          <div class="subm-pop-stat">
+            <span>Cao nhất</span>
+            <strong>${asgSubs.length ? `${formatScoreVN(maxScoreVal)} đ` : '—'}</strong>
+          </div>
+        </div>
+
+        <div class="mc-filter-bar" style="margin-top:12px;">
+          <input id="submPopSearch" type="search" class="input-control input-compact" placeholder="Tìm tên hoặc lớp học sinh..." style="flex:1; min-width:180px;" />
+          <div class="mc-pills">
+            <button type="button" class="btn btn-sm btn-primary" data-subm-tab="submitted">Đã nộp (${asgSubs.length})</button>
+            <button type="button" class="btn btn-sm btn-secondary" data-subm-tab="unsubmitted">Chưa nộp (${unsubmitted.length})</button>
+          </div>
+        </div>
+
+        <div class="subm-pop-list" id="submPopList"></div>
+      `,
+      footerHtml: `<button type="button" class="btn btn-primary" id="submPopClose">Đóng</button>`,
+      onMount: (m) => {
+        const listEl = m.querySelector('#submPopList');
+
+        const paintList = () => {
+          if (tabFilter === 'unsubmitted') {
+            const rows = unsubmitted.filter((s) => {
+              if (!query) return true;
+              return `${s.fullName} ${s.className || ''} ${s.username || ''}`.toLowerCase().includes(query);
+            });
+            if (!rows.length) {
+              listEl.innerHTML = `<div class="mc-empty">${unsubmitted.length === 0 ? 'Tất cả học sinh được giao đều đã nộp bài!' : 'Không tìm thấy học sinh phù hợp.'}</div>`;
+              return;
+            }
+            listEl.innerHTML = rows
+              .map(
+                (s) => `
+                  <div class="subm-pop-row is-unsub">
+                    <div class="subm-pop-row-main">
+                      <strong>${escapeHtml(s.fullName)}</strong>
+                      ${s.className ? `<span class="badge badge-neutral">Lớp ${escapeHtml(s.className)}</span>` : ''}
+                      <span class="subm-pop-sub">@${escapeHtml(s.username)}</span>
+                    </div>
+                    <span class="badge badge-warning">Chưa nộp</span>
+                  </div>
+                `
+              )
+              .join('');
+            return;
+          }
+
+          const rows = asgSubs.filter((s) => {
+            if (!query) return true;
+            return `${s.studentName} ${s.studentClass || ''} ${s.studentUsername || ''}`.toLowerCase().includes(query);
+          });
+          if (!rows.length) {
+            listEl.innerHTML = `<div class="mc-empty">${asgSubs.length === 0 ? 'Chưa có học sinh nào nộp bài.' : 'Không tìm thấy bài nộp phù hợp.'}</div>`;
+            return;
+          }
+
+          listEl.innerHTML = rows
+            .map((sub) => {
+              const score = Number(sub.result?.totalScore ?? 0);
+              const maxS = Number(sub.result?.maxScore ?? 10);
+              const pct = maxS > 0 ? score / maxS : 0;
+              const scoreCls = pct >= 0.8 ? 'is-high' : pct >= 0.5 ? 'is-mid' : 'is-low';
+              const { text: partInfo, wrongCount } = summarizeSubParts(sub);
+              return `
+                <button type="button" class="subm-pop-row is-clickable" data-pop-open-sub="${escapeAttr(sub.id)}">
+                  <div class="subm-pop-row-main">
+                    <div class="subm-pop-name-line">
+                      <strong>${escapeHtml(sub.studentName)}</strong>
+                      ${sub.studentClass ? `<span class="badge badge-neutral">Lớp ${escapeHtml(sub.studentClass)}</span>` : ''}
+                      ${wrongCount > 0 ? `<span class="subm-pop-wrong-pill">Sai ${wrongCount}</span>` : `<span class="subm-pop-perfect-pill">Đúng hết</span>`}
+                    </div>
+                    <div class="subm-pop-meta">
+                      ${partInfo ? `<span>${escapeHtml(partInfo)}</span><i>·</i>` : ''}
+                      <span>Thời gian: ${escapeHtml(formatTime(sub.elapsedSeconds || 0))}</span>
+                      <i>·</i>
+                      <span>Nộp: ${escapeHtml(formatDateTimeVN(sub.submittedAt))}</span>
+                    </div>
+                  </div>
+                  <div class="subm-pop-row-right">
+                    <span class="subm-pop-score ${scoreCls}">${formatScoreVN(score)} / ${formatScoreVN(maxS)}đ</span>
+                    <span class="subm-pop-open-lbl">Xem chi tiết →</span>
+                  </div>
+                </button>
+              `;
+            })
+            .join('');
+
+          listEl.querySelectorAll('[data-pop-open-sub]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const sub = state.data.submissions.find((x) => x.id === btn.dataset.popOpenSub);
+              const exam = state.data.exams.find((e) => e.id === sub?.examId);
+              if (!sub || !exam) {
+                showToast('Không tìm thấy đề gốc của bài nộp này.', 'error');
+                return;
+              }
+              closeModal();
+              state.inRunner = true;
+              examRunner.openReview({
+                exam: sub.examSnapshot || exam,
+                answers: sub.answers,
+                result: sub.result,
+                studentName: sub.studentName,
+                studentClass: sub.studentClass,
+                elapsedSeconds: sub.elapsedSeconds,
+                assignment: { title: sub.assignmentTitle },
+                onExit: () => {
+                  state.inRunner = false;
+                  render();
+                  openAssignmentSubmissionsModal(asg.id);
+                },
+              });
+            });
+          });
+        };
+
+        paintList();
+
+        m.querySelector('#submPopSearch')?.addEventListener('input', (e) => {
+          query = e.target.value.trim().toLowerCase();
+          paintList();
+        });
+        m.querySelectorAll('[data-subm-tab]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            tabFilter = btn.dataset.submTab;
+            m.querySelectorAll('[data-subm-tab]').forEach((b) => {
+              b.className = `btn btn-sm ${b === btn ? 'btn-primary' : 'btn-secondary'}`;
+            });
+            paintList();
+          });
+        });
+        m.querySelector('#submPopClose')?.addEventListener('click', closeModal);
+      },
+    });
   }
 
   function openManualCheckModal(asgId) {
@@ -1943,9 +2584,12 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
       : defaultVnDateTime(0, '08:00');
     const dueParts = existing?.dueAt
       ? splitIsoToVnDateTime(existing.dueAt)
-      : initSubMode === 'external_link'
+      : existing
         ? { date: '', time: '23:59' }
-        : defaultVnDateTime(5, '23:59');
+        : initSubMode === 'external_link'
+          ? { date: '', time: '23:59' }
+          : defaultVnDateTime(5, '23:59');
+    const initNoDue = initType === 'homework' && Boolean(existing && !existing.dueAt);
 
     openModal({
       title: existing ? 'Chỉnh sửa đợt giao bài' : 'Giao bài tập / bài kiểm tra cho học sinh',
@@ -1956,11 +2600,11 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
           <div class="asg-type-switch" id="asgSubModeSwitch">
             <label class="asg-type-opt is-compact ${initSubMode === 'online' ? 'active' : ''}">
               <input type="radio" name="asgSubMode" value="online" ${initSubMode === 'online' ? 'checked' : ''} ${existing ? 'disabled' : ''} />
-              <strong>Làm bài Online (Từ đề thi)</strong>
+              <strong>Làm bài Online</strong>
             </label>
             <label class="asg-type-opt is-compact ${initSubMode === 'external_link' ? 'active' : ''}">
               <input type="radio" name="asgSubMode" value="external_link" ${initSubMode === 'external_link' ? 'checked' : ''} ${existing ? 'disabled' : ''} />
-              <strong>Nộp qua Link / Google Form</strong>
+              <strong>Nộp qua link</strong>
             </label>
           </div>
         </div>
@@ -1987,16 +2631,16 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
               <input id="asgExtTitle" class="input-control" placeholder="VD: Bài tập tuần 1 — Nộp qua Google Form" value="${escapeAttr(existing?.title || '')}" />
             </div>
             <div class="form-group">
-              <label>Nhãn nút nộp bài (tùy chọn)</label>
+              <label>Nhãn nút nộp bài</label>
               <input id="asgExtLabel" class="input-control" placeholder="Nộp bài" value="${escapeAttr(existing?.externalLabel || '')}" />
             </div>
           </div>
           <div class="form-group">
-            <label>Link nộp bài (Google Form / Link ngoài) *</label>
+            <label>Link nộp bài *</label>
             <input id="asgExtUrl" class="input-control" placeholder="https://docs.google.com/forms/d/e/..." value="${escapeAttr(existing?.externalUrl || '')}" />
           </div>
           <div class="form-group">
-            <label>Hạn nộp (dd/mm/yyyy — để trống nếu không giới hạn)</label>
+            <label>Hạn nộp (dd/mm/yyyy)</label>
             <div class="vn-datetime-pair" style="max-width:320px;">
               <input id="asgExtDueDate" type="text" class="input-control" placeholder="dd/mm/yyyy" maxlength="10" value="${escapeAttr(existing?.dueAt ? dueParts.date : '')}" />
               <input id="asgExtDueTime" type="text" class="input-control vn-time-input" placeholder="HH:mm" maxlength="5" value="${escapeAttr(dueParts.time || '23:59')}" />
@@ -2040,11 +2684,17 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
                   </div>
 
                   <div class="form-group">
-                    <label id="dueAtLabel">
-                      ${initType === 'test' ? 'Thời gian nộp bài / đóng đề (dd/mm/yyyy) *' : 'Hạn nộp bài tập (dd/mm/yyyy) *'}
-                    </label>
-                    <div class="vn-datetime-pair">
-                      <input id="asgDueDate" type="text" class="input-control" placeholder="dd/mm/yyyy" maxlength="10" value="${escapeAttr(dueParts.date || defaultVnDateTime(5, '23:59').date)}" />
+                    <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px; flex-wrap:wrap;">
+                      <label id="dueAtLabel" style="margin:0;">
+                        ${initType === 'test' ? 'Thời gian nộp bài / đóng đề *' : 'Hạn nộp bài tập'}
+                      </label>
+                      <label class="asg-nodue-chk ${initType === 'test' ? 'hidden' : ''}" id="asgNoDueWrap">
+                        <input type="checkbox" id="asgNoDue" ${initNoDue ? 'checked' : ''} />
+                        <span>Không có hạn nộp</span>
+                      </label>
+                    </div>
+                    <div class="vn-datetime-pair" id="asgDuePair" style="${initNoDue ? 'opacity:0.45; pointer-events:none;' : ''}">
+                      <input id="asgDueDate" type="text" class="input-control" placeholder="dd/mm/yyyy" maxlength="10" value="${escapeAttr(initNoDue ? '' : dueParts.date)}" />
                       <input id="asgDueTime" type="text" class="input-control vn-time-input" placeholder="HH:mm" maxlength="5" value="${escapeAttr(dueParts.time || '23:59')}" />
                     </div>
                   </div>
@@ -2055,7 +2705,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
                     <div class="asg-opt-left">
                       <label class="checkbox-pill" style="margin:0;">
                         <input type="checkbox" id="asgTimed" ${initTimed ? 'checked' : ''} ${initType === 'test' ? 'disabled' : ''} />
-                        <span>Tính thời gian làm bài</span>
+                        <span>Có đồng hồ đếm ngược</span>
                       </label>
                       <div id="asgDurationWrap" class="asg-duration-inline ${initTimed ? '' : 'hidden'}">
                         <span>Làm trong</span>
@@ -2068,9 +2718,25 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
                       <span>Trộn câu hỏi</span>
                     </label>
                   </div>
+                  <div class="asg-timed-hint" id="asgTimedHint">
+                    ${
+                      initTimed
+                        ? 'Đồng hồ đếm ngược sẽ chạy khi HS bắt đầu và tự động nộp bài khi hết giờ.'
+                        : 'Không giới hạn đồng hồ — HS làm đến đâu hệ thống tự lưu đến đó, hôm sau quay lại làm tiếp được.'
+                    }
+                  </div>
                 </div>
               `
           }
+        </div>
+
+        <div class="form-group" style="margin-top:12px;">
+          <label>File đề PDF đính kèm</label>
+          <div class="asg-pdf-picker" id="asgPdfPicker">
+            <input type="file" id="asgPdfInput" accept="application/pdf,.pdf" class="hidden" />
+            <button type="button" class="btn btn-secondary btn-sm" id="btnPickAsgPdf">Chọn file PDF</button>
+            <div id="asgPdfChipWrap" class="asg-pdf-chip-wrap"></div>
+          </div>
         </div>
 
         <div class="form-group" style="margin-top:12px;">
@@ -2166,6 +2832,35 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
         const openTimeInp = modalEl.querySelector('#asgOpenTime');
         const openLabel = modalEl.querySelector('#openAtLabel');
         const dueLabel = modalEl.querySelector('#dueAtLabel');
+        const noDueWrap = modalEl.querySelector('#asgNoDueWrap');
+        const noDueChk = modalEl.querySelector('#asgNoDue');
+        const duePair = modalEl.querySelector('#asgDuePair');
+        const dueDateInp = modalEl.querySelector('#asgDueDate');
+        const dueTimeInp = modalEl.querySelector('#asgDueTime');
+        const timedHint = modalEl.querySelector('#asgTimedHint');
+
+        const syncTimedHint = () => {
+          if (!timedHint || !timedChk) return;
+          timedHint.textContent = timedChk.checked
+            ? 'Đồng hồ đếm ngược sẽ chạy khi HS bắt đầu và tự động nộp bài khi hết giờ.'
+            : 'Không giới hạn đồng hồ — HS làm đến đâu hệ thống tự lưu đến đó, hôm sau quay lại làm tiếp được.';
+        };
+
+        const syncNoDueUi = () => {
+          if (!noDueChk || !duePair) return;
+          const off = Boolean(noDueChk.checked);
+          duePair.style.opacity = off ? '0.45' : '1';
+          duePair.style.pointerEvents = off ? 'none' : 'auto';
+          if (off && dueDateInp) {
+            dueDateInp.value = '';
+          } else if (!off && dueDateInp && !dueDateInp.value.trim()) {
+            const defDue = defaultVnDateTime(5, '23:59');
+            dueDateInp.value = defDue.date;
+            if (dueTimeInp && !dueTimeInp.value.trim()) dueTimeInp.value = defDue.time;
+          }
+        };
+
+        noDueChk?.addEventListener('change', syncNoDueUi);
 
         const getSubMode = () => modalEl.querySelector('input[name="asgSubMode"]:checked')?.value || initSubMode;
 
@@ -2191,7 +2886,12 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
             timedChk.disabled = true;
             durWrap.classList.remove('hidden');
             openLabel.textContent = 'Thời gian mở đề *';
-            dueLabel.textContent = 'Thời gian nộp bài / đóng đề (dd/mm/yyyy) *';
+            dueLabel.textContent = 'Thời gian nộp bài / đóng đề *';
+            noDueWrap?.classList.add('hidden');
+            if (noDueChk) {
+              noDueChk.checked = false;
+              syncNoDueUi();
+            }
             if (openDateInp && !openDateInp.value.trim()) {
               const defOpen = defaultVnDateTime(0, '08:00');
               openDateInp.value = defOpen.date;
@@ -2201,8 +2901,10 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
             timedChk.disabled = false;
             durWrap.classList.toggle('hidden', !timedChk.checked);
             openLabel.textContent = 'Thời gian mở đề';
-            dueLabel.textContent = 'Hạn nộp bài tập (dd/mm/yyyy) *';
+            dueLabel.textContent = 'Hạn nộp bài tập';
+            noDueWrap?.classList.remove('hidden');
           }
+          syncTimedHint();
         }
 
         modalEl.querySelectorAll('input[name="asgType"]').forEach((rad) => {
@@ -2212,6 +2914,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
         if (timedChk && durWrap) {
           timedChk.addEventListener('change', () => {
             durWrap.classList.toggle('hidden', !timedChk.checked);
+            syncTimedHint();
           });
         }
 
@@ -2226,6 +2929,73 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
         }
 
         const allChk = modalEl.querySelector('#asgAssignAll');
+        let attachedPdf = existing?.pdfAttachment?.url ? { ...existing.pdfAttachment } : null;
+        const pdfInp = modalEl.querySelector('#asgPdfInput');
+        const pdfBtn = modalEl.querySelector('#btnPickAsgPdf');
+        const pdfWrap = modalEl.querySelector('#asgPdfChipWrap');
+        const renderPdfChip = () => {
+          if (!pdfWrap) return;
+          if (!attachedPdf) {
+            pdfWrap.innerHTML = `<span class="asg-pdf-empty">Chưa gắn file PDF</span>`;
+            return;
+          }
+          const kb = attachedPdf.size ? `${Math.max(1, Math.round(attachedPdf.size / 1024))} KB` : '';
+          pdfWrap.innerHTML = `
+            <span class="asg-pdf-selected">
+              <a href="${escapeAttr(attachedPdf.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(attachedPdf.name || 'de-bai.pdf')}</a>
+              ${kb ? `<small>(${kb})</small>` : ''}
+              <button type="button" class="asg-pdf-rm" id="btnRemoveAsgPdf" aria-label="Gỡ file PDF">×</button>
+            </span>
+          `;
+          pdfWrap.querySelector('#btnRemoveAsgPdf')?.addEventListener('click', () => {
+            attachedPdf = null;
+            renderPdfChip();
+          });
+        };
+        renderPdfChip();
+        pdfBtn?.addEventListener('click', () => pdfInp?.click());
+        pdfInp?.addEventListener('change', async () => {
+          const f = pdfInp.files?.[0];
+          pdfInp.value = '';
+          if (!f) return;
+          if (!/\.pdf$/i.test(f.name) && f.type !== 'application/pdf') {
+            showToast('Vui lòng chọn tệp định dạng PDF (.pdf).', 'error');
+            return;
+          }
+          if (f.size > 20 * 1024 * 1024) {
+            showToast('File PDF vượt quá giới hạn 20MB.', 'error');
+            return;
+          }
+          const origTxt = pdfBtn.textContent;
+          pdfBtn.disabled = true;
+          pdfBtn.textContent = 'Đang tải PDF...';
+          try {
+            const b64 = await fileToBase64(f);
+            const res = await api.uploadFile({
+              name: f.name,
+              mime: f.type || 'application/pdf',
+              size: f.size,
+              base64Data: b64,
+            });
+            const uploaded = res?.file;
+            if (uploaded?.url) {
+              attachedPdf = {
+                fileId: uploaded.id || '',
+                name: uploaded.name || f.name,
+                size: uploaded.size || f.size,
+                url: uploaded.url,
+              };
+              renderPdfChip();
+              showToast(`Đã đính kèm file "${attachedPdf.name}"!`, 'success');
+            }
+          } catch (err) {
+            showToast(err?.message || 'Không thể tải file PDF lên.', 'error');
+          } finally {
+            pdfBtn.disabled = false;
+            pdfBtn.textContent = origTxt;
+          }
+        });
+
         const asgNtfEnabled = modalEl.querySelector('#asgNotifyEnabled');
         const asgNtfBody = modalEl.querySelector('#asgNotifyBody');
         const asgNtfCustom = modalEl.querySelector('#asgNotifCustomTime');
@@ -2298,6 +3068,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
               externalLabel: modalEl.querySelector('#asgExtLabel').value.trim(),
               dueAt: dueAtIso,
               note: modalEl.querySelector('#asgNote').value.trim(),
+              pdfAttachment: attachedPdf,
               assignAll: allChk.checked,
               targetClasses: [],
               studentIds: selectedStudentIds,
@@ -2317,16 +3088,19 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
               if (openDateVal) {
                 openAtIso = parseVnDateTimeToIso(openDateVal, openTimeInp.value.trim() || '00:00', 'Thời gian mở đề');
               }
-              const dueDateVal = modalEl.querySelector('#asgDueDate').value.trim();
-              if (!dueDateVal) {
-                throw new Error('Vui lòng nhập ngày nộp bài theo định dạng dd/mm/yyyy.');
+              const isNoDue = asgType === 'homework' && Boolean(noDueChk?.checked);
+              const dueDateVal = isNoDue ? '' : modalEl.querySelector('#asgDueDate').value.trim();
+              if (asgType === 'test' && !dueDateVal) {
+                throw new Error('Bài kiểm tra bắt buộc phải nhập ngày nộp bài theo định dạng dd/mm/yyyy.');
               }
-              dueAtIso = parseVnDateTimeToIso(
-                dueDateVal,
-                modalEl.querySelector('#asgDueTime').value.trim() || '23:59',
-                asgType === 'test' ? 'Thời gian nộp bài' : 'Hạn nộp bài tập'
-              );
-              if (openAtIso && new Date(dueAtIso) <= new Date(openAtIso)) {
+              if (dueDateVal) {
+                dueAtIso = parseVnDateTimeToIso(
+                  dueDateVal,
+                  modalEl.querySelector('#asgDueTime').value.trim() || '23:59',
+                  asgType === 'test' ? 'Thời gian nộp bài' : 'Hạn nộp bài tập'
+                );
+              }
+              if (openAtIso && dueAtIso && new Date(dueAtIso) <= new Date(openAtIso)) {
                 throw new Error('Thời gian nộp bài phải sau thời gian mở đề.');
               }
             } catch (err) {
@@ -2348,6 +3122,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
               durationMinutes: timedMode ? durationMinutes : null,
               shuffle: modalEl.querySelector('#asgShuffle').checked,
               allowRetake: false,
+              pdfAttachment: attachedPdf,
               assignAll: allChk.checked,
               targetClasses: [],
               studentIds: selectedStudentIds,
@@ -2357,6 +3132,10 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
           if (!existing && asgNtfEnabled?.checked) {
             const nMode = modalEl.querySelector('input[name="asgNotifMode"]:checked')?.value || 'before24';
             const onlyUnsub = Boolean(modalEl.querySelector('#asgNotifOnlyUnsub')?.checked);
+            if ((nMode === 'before24' || nMode === 'before12') && !payload.dueAt) {
+              showToast('Bài không có hạn nộp — hãy chọn "Push ngay", "Tự chọn giờ" hoặc "Lưu nháp" cho thông báo.', 'warning');
+              return;
+            }
             if (nMode === 'before24' || nMode === 'before12') {
               payload.notifyConfig = {
                 enabled: true,
@@ -2414,20 +3193,9 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
   // SUB-TAB: MERGED HOMEWORK (ASSIGNMENTS + SUBMISSIONS)
   // =========================================================
   function renderMergedHomeworkSection() {
-    const { assignments, submissions } = state.data;
     return `
       <div class="stu-exam-merged">
-        <div class="stu-section-heading">
-          <h3>Đợt giao bài &amp; Hạn nộp</h3>
-          <span class="badge badge-p1">${assignments.length} đợt giao</span>
-        </div>
         ${renderAssignmentsSection()}
-
-        <div id="teacherSubmissionsSection" class="stu-section-heading" style="margin-top:28px;">
-          <h3>Kết quả &amp; Bài nộp của học sinh</h3>
-          <span class="badge badge-neutral">${submissions.length} lượt nộp</span>
-        </div>
-        ${renderSubmissionsSection()}
       </div>
     `;
   }
@@ -2598,16 +3366,16 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
         <div class="form-row-2">
           <div class="form-group">
             <label>Số báo danh / Mã HS</label>
-            <input id="stuCode" class="input-control" placeholder="Nhập mã HS (tùy chọn)" value="${escapeAttr(existing?.studentCode || '')}" />
+            <input id="stuCode" class="input-control" placeholder="Nhập mã HS" value="${escapeAttr(existing?.studentCode || '')}" />
           </div>
           <div class="form-group">
             <label>Số điện thoại</label>
-            <input id="stuPhone" class="input-control" placeholder="Nhập số điện thoại (tùy chọn)" value="${escapeAttr(existing?.phone || '')}" />
+            <input id="stuPhone" class="input-control" placeholder="Nhập số điện thoại" value="${escapeAttr(existing?.phone || '')}" />
           </div>
         </div>
         <div class="form-group" style="margin-bottom:12px;">
           <label>Email</label>
-          <input id="stuEmail" type="email" class="input-control" placeholder="Nhập email (tùy chọn)" value="${escapeAttr(existing?.email || '')}" />
+          <input id="stuEmail" type="email" class="input-control" placeholder="Nhập email" value="${escapeAttr(existing?.email || '')}" />
         </div>
         <div class="stu-demo-toggle-wrap">
           <label class="stu-demo-toggle-lbl">
@@ -2862,10 +3630,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
           }
         },
         onViewSubs: (asgId) => {
-          state.subFilterAsg = asgId;
-          state.subTab = 'assignments';
-          render();
-          rootEl.querySelector('#teacherSubmissionsSection')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          openAssignmentSubmissionsModal(asgId);
         },
       });
     };
@@ -2912,7 +3677,6 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
     rootEl.querySelector('#btnImportLatex')?.addEventListener('click', () => openSmartImportModal('latex'));
     rootEl.querySelector('#btnImportWordPdf')?.addEventListener('click', () => openSmartImportModal('word'));
     rootEl.querySelector('#btnNewExam')?.addEventListener('click', openNewExamEditor);
-    rootEl.querySelector('#btnOpenLatexBankShortcut')?.addEventListener('click', () => onOpenLatexBank?.());
 
     rootEl.querySelectorAll('[data-edit-exam]').forEach((btn) => {
       btn.addEventListener('click', () => openEditExamEditor(btn.dataset.editExam));
@@ -3004,10 +3768,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
     });
     rootEl.querySelectorAll('[data-view-asg-subs]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        state.subFilterAsg = btn.dataset.viewAsgSubs;
-        state.subTab = 'assignments';
-        render();
-        rootEl.querySelector('#teacherSubmissionsSection')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        openAssignmentSubmissionsModal(btn.dataset.viewAsgSubs);
       });
     });
     rootEl.querySelectorAll('[data-del-asg]').forEach((btn) => {
@@ -3237,7 +3998,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
     const renderBody = () => `
       <div class="import-mode-tabs">
         <button type="button" class="import-mode-btn ${mode === 'latex' ? 'active' : ''}" data-imp-mode="latex">
-          LaTeX (ex_test) <span class="badge badge-p1">Chính</span>
+          LaTeX <span class="badge badge-p1">Chính</span>
         </button>
         <button type="button" class="import-mode-btn ${mode === 'word' ? 'active' : ''}" data-imp-mode="word">
           Word (.docx)
@@ -3284,7 +4045,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
     `;
 
     openModal({
-      title: options?.title || 'Nạp đề thi vào ngân hàng (LaTeX ex_test / Word / PDF)',
+      title: options?.title || 'Nạp đề thi vào ngân hàng (LaTeX / Word / PDF)',
       wide: true,
       bodyHtml: renderBody(),
       footerHtml: onApplyExam
@@ -3327,8 +4088,8 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
             <div class="import-preview-card">
               <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
                 <div style="flex:1; min-width:220px;">
-                  <label style="font-size:0.75rem; font-weight:700; color:var(--text-muted); display:block; margin-bottom:4px;">TÊN ĐỀ THI NHẬN DIỆN ĐƯỢC (CÓ THỂ SỬA NHANH):</label>
-                  <input id="impExamTitleEdit" class="input-control input-compact" value="${escapeAttr(ex.title)}" />
+                  <label for="impExamTitleEdit" style="font-size:0.75rem; font-weight:700; color:var(--text-muted); display:block; margin-bottom:4px;">TÊN ĐỀ THI${onApplyExam ? '' : ' *'}</label>
+                  <input id="impExamTitleEdit" class="input-control input-compact" value="${escapeAttr(ex.title || '')}" placeholder="Nhập tên đề thi..." ${onApplyExam ? '' : 'required'} />
                 </div>
                 <div style="display:flex; gap:6px; flex-wrap:wrap; align-self:flex-end;">
                   <span class="badge badge-p1">Phần I: ${p1n} câu</span>
@@ -3406,7 +4167,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
           if (btnSaveParsed) btnSaveParsed.classList.remove('hidden');
           previewEl.querySelector('#impPresentationOnly')?.addEventListener('change', (ev) => {
             const titleEl = previewEl.querySelector('#impExamTitleEdit');
-            if (titleEl && titleEl.value.trim()) res.exam.title = titleEl.value.trim();
+            if (titleEl) res.exam.title = titleEl.value.trim();
             res.exam.presentationOnly = Boolean(ev.target.checked);
             if (!res.exam.presentationOnly) res.exam.startQuestionNumber = 1;
             showParsedPreview(res);
@@ -3647,7 +4408,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
         const syncImportMeta = () => {
           if (!parsedResult?.exam) return;
           const titleEl = m.querySelector('#impExamTitleEdit');
-          if (titleEl && titleEl.value.trim()) parsedResult.exam.title = titleEl.value.trim();
+          if (titleEl) parsedResult.exam.title = titleEl.value.trim();
           const presChk = m.querySelector('#impPresentationOnly');
           if (presChk) parsedResult.exam.presentationOnly = Boolean(presChk.checked);
           const startInp = m.querySelector('#impStartNum');
@@ -3722,6 +4483,15 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
               btnSaveParsed.disabled = false;
               btnSaveParsed.textContent = origLabel;
               if (closeBtn) closeBtn.disabled = false;
+            }
+            return;
+          }
+          if (!ex.title || !ex.title.trim()) {
+            showToast('Vui lòng nhập tên đề thi trước khi lưu.', 'error');
+            const titleEl = m.querySelector('#impExamTitleEdit');
+            if (titleEl) {
+              titleEl.focus();
+              titleEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
             }
             return;
           }

@@ -456,7 +456,7 @@ export function renderLessonMetaEditorHtml(lesson) {
         </label>
       </div>
       <label class="rv-ed-field" style="margin-top:8px;">
-        <span>Tóm tắt ngắn (tùy chọn)</span>
+        <span>Tóm tắt ngắn</span>
         <input type="text" class="rv-ed-input" data-ed-lesson-field="summary" value="${escapeAttr(lesson.summary || '')}" placeholder="Mô tả ngắn gọn nội dung chính của bài..." />
       </label>
     </div>
