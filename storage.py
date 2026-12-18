@@ -135,7 +135,7 @@ class StorageBackend:
         # Only fetch core metadata keys on boot — never load heavy `file:<id>` blobs into boot RAM
         rows = self._sb_request(
             "GET",
-            "app_store?key=in.(users,exams,assignments,submissions,assignment_drafts,posts,files,notifications,push_subscriptions,sessions,teaching_log,settings,tuition,tutoring,k12_progress,latex_bank,omr_exams,omr_presets,analytics,gradebook,review_curriculum,study_games,study_game_progress)&select=key,value",
+            "app_store?key=in.(users,exams,assignments,submissions,assignment_drafts,posts,files,notifications,push_subscriptions,sessions,teaching_log,settings,tuition,tutoring,k12_progress,latex_bank,omr_exams,omr_presets,analytics,gradebook,review_curriculum,study_games,study_game_progress,sky_garden)&select=key,value",
         )
         kv = {r["key"]: r["value"] for r in (rows or []) if isinstance(r, dict)}
 
@@ -163,6 +163,7 @@ class StorageBackend:
                 "review_curriculum": kv.get("review_curriculum") if isinstance(kv.get("review_curriculum"), dict) else None,
                 "study_games": kv.get("study_games", []) if isinstance(kv.get("study_games"), list) else [],
                 "study_game_progress": kv.get("study_game_progress", {}) if isinstance(kv.get("study_game_progress"), dict) else {},
+                "sky_garden": kv.get("sky_garden", {"gardens": {}}) if isinstance(kv.get("sky_garden"), dict) else {"gardens": {}},
             }
             # One-time non-destructive cloud seed when study_games is not yet populated in Supabase
             if not db["study_games"]:
@@ -202,6 +203,7 @@ class StorageBackend:
                 "review_curriculum": seeded.get("review_curriculum"),
                 "study_games": seeded.get("study_games", []),
                 "study_game_progress": seeded.get("study_game_progress", {}),
+                "sky_garden": seeded.get("sky_garden", {"gardens": {}}),
             }
             self._sessions_cache = {}
             self._sb_request(
@@ -228,6 +230,7 @@ class StorageBackend:
                     {"key": "review_curriculum", "value": db["review_curriculum"] or {}},
                     {"key": "study_games", "value": db["study_games"]},
                     {"key": "study_game_progress", "value": db["study_game_progress"]},
+                    {"key": "sky_garden", "value": db["sky_garden"]},
                     {"key": "sessions", "value": {}},
                 ],
                 extra_headers={"Prefer": "resolution=merge-duplicates,return=minimal"},
@@ -257,6 +260,8 @@ class StorageBackend:
                 db.setdefault("teaching_log", None)
                 db.setdefault("study_games", [])
                 db.setdefault("study_game_progress", {})
+                if not isinstance(db.get("sky_garden"), dict):
+                    db["sky_garden"] = {"gardens": {}}
                 if not isinstance(db.get("settings"), dict):
                     db["settings"] = {}
                 if not isinstance(db.get("tuition"), dict):
@@ -299,6 +304,7 @@ class StorageBackend:
         db.setdefault("review_curriculum", None)
         db.setdefault("study_games", [])
         db.setdefault("study_game_progress", {})
+        db.setdefault("sky_garden", {"gardens": {}})
         db.setdefault("assignment_drafts", {})
         self._atomic_write_json(self.db_file, db)
         self._db_cache = db
@@ -327,7 +333,7 @@ class StorageBackend:
             payload = [
                 {
                     "key": k,
-                    "value": db.get(k) if db.get(k) is not None else ({} if k in ("teaching_log", "settings", "tuition", "tutoring", "k12_progress", "latex_bank", "analytics", "gradebook", "review_curriculum", "study_game_progress", "assignment_drafts") else []),
+                    "value": db.get(k) if db.get(k) is not None else ({} if k in ("teaching_log", "settings", "tuition", "tutoring", "k12_progress", "latex_bank", "analytics", "gradebook", "review_curriculum", "study_game_progress", "assignment_drafts", "sky_garden") else []),
                 }
                 for k in target_keys
             ]

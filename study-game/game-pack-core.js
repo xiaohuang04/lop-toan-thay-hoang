@@ -690,6 +690,21 @@ window.StudyGameCore = (function () {
           clearTimeout(syncRetryTimer);
           syncRetryTimer = null;
         }
+        return res.json().catch(() => null);
+      })
+      .then((data) => {
+        if (data && data.seedReward && typeof document !== "undefined") {
+          const id = "sgSeedRewardBanner";
+          if (!document.getElementById(id)) {
+            const el = document.createElement("div");
+            el.id = id;
+            el.style.cssText =
+              "position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:9999;background:linear-gradient(135deg,#0f172a,#1e3a8a);color:#fef08a;border:1.5px solid rgba(253,224,71,0.7);padding:11px 18px;border-radius:14px;box-shadow:0 14px 36px rgba(0,0,0,0.45);font-family:'Be Vietnam Pro',sans-serif;font-size:14px;font-weight:700;display:flex;align-items:center;gap:10px;max-width:calc(100vw - 24px);";
+            el.innerHTML = `<span>🎁 Hoàn thành game! Bạn nhận được <strong>1 Hộp Hạt Giống</strong> vào Khu Vườn Trên Mây!</span>`;
+            document.body.appendChild(el);
+            setTimeout(() => el.remove(), 6500);
+          }
+        }
       })
       .catch(() => {
         // Re-queue failed sync (unless a newer payload already arrived) and retry with backoff

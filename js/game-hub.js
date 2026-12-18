@@ -11,6 +11,7 @@
  */
 import { escapeHtml, escapeAttr, formatDateTimeVN, getDeadlineStatus } from './exam-engine.js?v=20261127p';
 import { attachJellyTabs } from './ux-effects.js?v=20261125l';
+import { createSkyGardenController } from './sky-garden-ui.js?v=20261218p';
 
 const GAME_SHELLS = [
   {
@@ -3084,6 +3085,34 @@ export function createGameHubController({ rootEl, uiHelpers, api, getUser, getTe
   }
 
   let subTabsJelly = null;
+  let skyGardenCtrl = null;
+  let prevSubTabBeforeGarden = 'games';
+  function getSkyGardenCtrl() {
+    if (!skyGardenCtrl) {
+      skyGardenCtrl = createSkyGardenController({
+        uiHelpers,
+        getUser,
+        onExit: () => {
+          state.activeSubTab = prevSubTabBeforeGarden === 'hof' ? 'hof' : 'games';
+          state.hofPickerOpen = false;
+          syncSubTabUiInPlace({ forceHofStage: false });
+          if (state.activeSubTab === 'hof' && state.hofGameId) {
+            ensureHofDataLoaded(state.hofGameId, { force: true });
+          }
+        },
+      });
+    }
+    return skyGardenCtrl;
+  }
+
+  function openSkyGardenFullscreen() {
+    if (state.activeSubTab === 'hof' || state.activeSubTab === 'games') {
+      prevSubTabBeforeGarden = state.activeSubTab;
+    }
+    state.hofPickerOpen = false;
+    closeHofPicker();
+    getSkyGardenCtrl().mount();
+  }
 
   function syncSubTabUiInPlace({ forceHofStage = true } = {}) {
     if (!rootEl) return;
@@ -3314,10 +3343,11 @@ export function createGameHubController({ rootEl, uiHelpers, api, getUser, getTe
     }
 
     const isHof = state.activeSubTab === 'hof';
+    const isGames = !isHof;
     const subTabsHtml = `
       <div class="gh-subtabs-row" id="ghSubTabsRow">
         <div class="gh-subtabs" id="ghSubTabs" role="tablist">
-          <button type="button" class="gh-subtab ${!isHof ? 'active' : ''}" data-gh-subtab="games" role="tab" aria-selected="${!isHof}">
+          <button type="button" class="gh-subtab ${isGames ? 'active' : ''}" data-gh-subtab="games" role="tab" aria-selected="${isGames}">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/>
               <rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>
@@ -3332,6 +3362,13 @@ export function createGameHubController({ rootEl, uiHelpers, api, getUser, getTe
               <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>
             </svg>
             <span>Bảng vàng vinh danh</span>
+          </button>
+          <button type="button" class="gh-subtab" data-gh-subtab="garden" role="tab" aria-selected="false">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>
+              <path d="M12 13v-4"/><path d="M9.5 11.5 12 9l2.5 2.5"/>
+            </svg>
+            <span>Khu vườn trên mây</span>
           </button>
         </div>
         <div class="gh-hof-picker-slot ${isHof ? '' : 'hidden'}" id="ghHofPickerSlot">
@@ -3501,6 +3538,10 @@ export function createGameHubController({ rootEl, uiHelpers, api, getUser, getTe
     rootEl.querySelectorAll('[data-gh-subtab]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const nextTab = btn.getAttribute('data-gh-subtab') || 'games';
+        if (nextTab === 'garden') {
+          openSkyGardenFullscreen();
+          return;
+        }
         if (nextTab === state.activeSubTab) return;
         if (nextTab === 'hof') {
           openHallOfFameTab(state.hofGameId);
@@ -3526,6 +3567,10 @@ export function createGameHubController({ rootEl, uiHelpers, api, getUser, getTe
     focusBound = true;
     const refreshActiveViewSilently = () => {
       if (!rootEl || state.editingGame || state.reviewingGame) return;
+      if (skyGardenCtrl?.isOpen?.()) {
+        skyGardenCtrl.refresh();
+        return;
+      }
       if (state.activeSubTab === 'hof') {
         if (state.hofGameId) ensureHofDataLoaded(state.hofGameId, { force: true });
         return;
@@ -3563,10 +3608,12 @@ export function createGameHubController({ rootEl, uiHelpers, api, getUser, getTe
 
   return {
     init: () => {
+      skyGardenCtrl?.unmount();
       const uid = currentUserId();
       if (state.userId && uid && state.userId !== uid) {
         state.hofCache = {};
       }
+      if (state.activeSubTab === 'garden') state.activeSubTab = 'games';
       state.editingGame = null;
       state.reviewingGame = null;
       bindFocusRefresh();

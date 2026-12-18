@@ -204,4 +204,18 @@ export const api = {
   getAdminStudyGameStats: (id) =>
     request(`/api/admin/study-games/${encodeURIComponent(id)}/stats`),
   deleteStudyGame: (id) => request(`/api/admin/study-games/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  // Sky Garden 3D (Khu Vườn Trên Mây)
+  getSkyGarden: () => request('/api/sky-garden'),
+  getSkyGardenNeighbors: () => request('/api/sky-garden/neighbors'),
+  visitSkyGarden: (userId) => request(`/api/sky-garden/visit/${encodeURIComponent(userId)}`),
+  openSkyGardenBox: (payload = {}) => request('/api/sky-garden/open-box', { method: 'POST', body: payload }),
+  plantSkyGarden: (payload) => request('/api/sky-garden/plant', { method: 'POST', body: payload }),
+  waterSkyGarden: (payload) => request('/api/sky-garden/water', { method: 'POST', body: payload }),
+  harvestSkyGarden: (payload) => request('/api/sky-garden/harvest', { method: 'POST', body: payload }),
+  stealSkyGarden: (payload) => request('/api/sky-garden/steal', { method: 'POST', body: payload }),
+  unlockSkyGardenSlot: () => request('/api/sky-garden/unlock-slot', { method: 'POST', body: {} }),
+  clearSkyGardenSlot: (payload) => request('/api/sky-garden/clear-slot', { method: 'POST', body: payload }),
+  markSkyGardenTheftsRead: () => request('/api/sky-garden/read-thefts', { method: 'POST', body: {} }),
+  adminGrantSkyGardenSeed: (payload) => request('/api/admin/sky-garden/grant', { method: 'POST', body: payload }),
 };

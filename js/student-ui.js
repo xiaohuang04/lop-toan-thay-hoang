@@ -1,4 +1,4 @@
-import { api } from './api.js?v=20261218a';
+import { api } from './api.js?v=20261218g';
 import {
   escapeHtml,
   escapeAttr,
@@ -809,13 +809,19 @@ export function createStudentController({ rootEl, examRunner, uiHelpers, onUserU
             initialDraft: myDraft,
             onSaveDraft: !isTimed ? (draftPayload) => api.saveAssignmentDraft(asg.id, draftPayload) : null,
             onSubmitPersist: async ({ answers, result, elapsedSeconds, examSnapshot }) => {
-              await api.submitExam({
+              const res = await api.submitExam({
                 assignmentId: asg.id,
                 answers,
                 result,
                 elapsedSeconds,
                 examSnapshot,
               });
+              if (res?.seedReward) {
+                showToast(
+                  `🎁 Bạn vừa nhận được 1 Hộp Hạt Giống (${res.seedReward.rarityLabel || 'Bí ẩn'}) vào Khu Vườn Trên Mây (tab Kho game)!`,
+                  'success'
+                );
+              }
             },
             onExit: async () => {
               state.inRunner = false;

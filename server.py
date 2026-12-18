@@ -55,6 +55,7 @@ from review_xlsx import (
     compile_tikz_in_review_obj,
     parse_review_lesson_xlsx,
 )
+import sky_garden
 from storage import StorageBackend
 from webpush_service import (
     WEBPUSH_AVAILABLE,
@@ -2923,6 +2924,44 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                     payload["classes"] = collect_known_classes(db)
                 return self.send_json(200, payload)
 
+            # Sky Garden 3D (Khu Vườn Trên Mây) — GET Routes
+            if path == "/api/sky-garden":
+                if not user:
+                    return self.send_json(401, {"error": "Vui lòng đăng nhập."})
+                _, created = sky_garden.get_or_create_garden(db, user["id"])
+                periodic_gift = sky_garden.sync_periodic_gift(db, user["id"])
+                garden_view = sky_garden.serialize_garden_view(db, user, user)
+                neighbors = sky_garden.build_neighbors_and_ranking(db, user)
+                if created or periodic_gift:
+                    save_db(db, keys=["sky_garden"])
+                return self.send_json(200, {
+                    "catalog": sky_garden.PLANT_CATALOG,
+                    "rarities": sky_garden.RARITY_META,
+                    "rarityOrder": sky_garden.RARITY_ORDER,
+                    "garden": garden_view,
+                    "neighbors": neighbors,
+                    "periodicGiftGranted": periodic_gift,
+                })
+
+            if path == "/api/sky-garden/neighbors":
+                if not user:
+                    return self.send_json(401, {"error": "Vui lòng đăng nhập."})
+                neighbors = sky_garden.build_neighbors_and_ranking(db, user)
+                return self.send_json(200, {"neighbors": neighbors})
+
+            if path.startswith("/api/sky-garden/visit/"):
+                if not user:
+                    return self.send_json(401, {"error": "Vui lòng đăng nhập."})
+                target_uid = unquote(path[len("/api/sky-garden/visit/"):].strip("/"))
+                target_u = next((u for u in db.get("users", []) if isinstance(u, dict) and str(u.get("id") or "") == target_uid), None)
+                if not target_u:
+                    return self.send_json(404, {"error": "Không tìm thấy khu vườn của học sinh này."})
+                _, created = sky_garden.get_or_create_garden(db, target_uid)
+                garden_view = sky_garden.serialize_garden_view(db, target_u, user)
+                if created:
+                    save_db(db, keys=["sky_garden"])
+                return self.send_json(200, {"garden": garden_view})
+
             # Public Zero-Friction Math Review Curriculum (students & guests can read without login)
             if path == "/api/review-curriculum":
                 rc = db.get("review_curriculum")
@@ -3675,16 +3714,35 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                     "updatedAt": now_iso(),
                 }
                 prog_store[pkey] = rec
-                save_db(db, keys=["study_game_progress"])
+                is_completed_now = bool(total_q > 0 and len(new_solved) >= total_q)
+                seed_reward = None
+                if is_completed_now:
+                    game_score_10 = None
+                    if merged_first_scores and total_q > 0:
+                        try:
+                            avg_acc = sum(max(0.0, min(1.0, float(v))) for v in merged_first_scores.values()) / float(total_q)
+                            game_score_10 = round(avg_acc * 10.0, 2)
+                        except (TypeError, ValueError):
+                            game_score_10 = None
+                    seed_reward = sky_garden.grant_seed_box_for_source(
+                        db,
+                        uid,
+                        f"game:{game_id}",
+                        "study_game",
+                        str(game.get("title") or "Game ôn tập"),
+                        score_10=game_score_10,
+                    )
+                save_db(db, keys=["study_game_progress", "sky_garden"] if seed_reward else ["study_game_progress"])
                 return self.send_json(200, {
                     "ok": True,
+                    "seedReward": seed_reward,
                     "studentProgress": {
                         "solvedIds": new_solved,
                         "solvedCount": len(new_solved),
                         "unlockedIds": merged_unlocked,
                         "unlockedCount": max_unlocked,
                         "totalCount": total_q,
-                        "completed": bool(total_q > 0 and len(new_solved) >= total_q),
+                        "completed": is_completed_now,
                     },
                 })
 
@@ -3770,8 +3828,153 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 draft_removed = False
                 if isinstance(db.get("assignment_drafts"), dict):
                     draft_removed = db["assignment_drafts"].pop(f"{asg_id}:{user['id']}", None) is not None
-                save_db(db, keys=["submissions", "assignment_drafts"] if draft_removed else ["submissions"])
-                return self.send_json(201, {"submission": sub})
+                asg_type = str(asg.get("assignmentType") or "homework")
+                res_obj = sub.get("result") if isinstance(sub.get("result"), dict) else {}
+                raw_score = res_obj.get("totalScore")
+                raw_max = res_obj.get("maxScore") or 10
+                score_10 = None
+                try:
+                    if raw_score is not None and float(raw_max) > 0:
+                        score_10 = (float(raw_score) / float(raw_max)) * 10.0
+                except (TypeError, ValueError):
+                    score_10 = None
+                seed_reward = sky_garden.grant_seed_box_for_source(
+                    db,
+                    user["id"],
+                    f"asg:{asg_id}",
+                    asg_type,
+                    str(asg.get("title") or "Bài kiểm tra"),
+                    score_10=score_10,
+                )
+                save_keys = ["submissions"]
+                if draft_removed:
+                    save_keys.append("assignment_drafts")
+                if seed_reward:
+                    save_keys.append("sky_garden")
+                save_db(db, keys=save_keys)
+                return self.send_json(201, {"submission": sub, "seedReward": seed_reward})
+
+            # Sky Garden 3D — POST Actions
+            if path == "/api/sky-garden/open-box":
+                box_id = str(body.get("boxId") or "").strip() or None
+                opened, err = sky_garden.open_seed_box(db, user["id"], box_id)
+                if err:
+                    return self.send_json(400, {"error": err})
+                save_db(db, keys=["sky_garden"])
+                return self.send_json(200, {
+                    "opened": opened,
+                    "garden": sky_garden.serialize_garden_view(db, user, user),
+                })
+
+            if path == "/api/sky-garden/plant":
+                try:
+                    slot_idx = int(body.get("slotIndex", -1))
+                except (TypeError, ValueError):
+                    slot_idx = -1
+                species_id = str(body.get("speciesId") or "").strip()
+                pot, err = sky_garden.plant_seed(db, user["id"], slot_idx, species_id)
+                if err:
+                    return self.send_json(400, {"error": err})
+                save_db(db, keys=["sky_garden"])
+                return self.send_json(200, {
+                    "pot": pot,
+                    "garden": sky_garden.serialize_garden_view(db, user, user),
+                })
+
+            if path == "/api/sky-garden/water":
+                try:
+                    slot_idx = int(body.get("slotIndex", -1))
+                except (TypeError, ValueError):
+                    slot_idx = -1
+                bypass_cd = bool(body.get("adminFastForward")) and user.get("role") == "admin"
+                result, err = sky_garden.water_slot(db, user["id"], slot_idx, bypass_cooldown=bypass_cd)
+                if err:
+                    return self.send_json(400, {"error": err})
+                save_db(db, keys=["sky_garden"])
+                return self.send_json(200, {
+                    "result": result,
+                    "garden": sky_garden.serialize_garden_view(db, user, user),
+                })
+
+            if path == "/api/sky-garden/harvest":
+                try:
+                    slot_idx = int(body.get("slotIndex", -1))
+                except (TypeError, ValueError):
+                    slot_idx = -1
+                result, err = sky_garden.harvest_slot(db, user["id"], slot_idx)
+                if err:
+                    return self.send_json(400, {"error": err})
+                save_db(db, keys=["sky_garden"])
+                return self.send_json(200, {
+                    "result": result,
+                    "garden": sky_garden.serialize_garden_view(db, user, user),
+                })
+
+            if path == "/api/sky-garden/steal":
+                owner_uid = str(body.get("ownerUserId") or "").strip()
+                try:
+                    slot_idx = int(body.get("slotIndex", -1))
+                except (TypeError, ValueError):
+                    slot_idx = -1
+                owner_u = next((u for u in db.get("users", []) if isinstance(u, dict) and str(u.get("id") or "") == owner_uid), None)
+                if not owner_u:
+                    return self.send_json(404, {"error": "Không tìm thấy chủ vườn này."})
+                result, err = sky_garden.steal_from_slot(db, user, owner_u, slot_idx)
+                if err:
+                    return self.send_json(400, {"error": err})
+                save_db(db, keys=["sky_garden"])
+                return self.send_json(200, {
+                    "result": result,
+                    "garden": sky_garden.serialize_garden_view(db, owner_u, user),
+                })
+
+            if path == "/api/sky-garden/unlock-slot":
+                result, err = sky_garden.unlock_next_slot(db, user["id"])
+                if err:
+                    return self.send_json(400, {"error": err})
+                save_db(db, keys=["sky_garden"])
+                return self.send_json(200, {
+                    "result": result,
+                    "garden": sky_garden.serialize_garden_view(db, user, user),
+                })
+
+            if path == "/api/sky-garden/clear-slot":
+                try:
+                    slot_idx = int(body.get("slotIndex", -1))
+                except (TypeError, ValueError):
+                    slot_idx = -1
+                result, err = sky_garden.clear_or_store_slot(db, user["id"], slot_idx)
+                if err:
+                    return self.send_json(400, {"error": err})
+                save_db(db, keys=["sky_garden"])
+                return self.send_json(200, {
+                    "result": result,
+                    "garden": sky_garden.serialize_garden_view(db, user, user),
+                })
+
+            if path == "/api/sky-garden/read-thefts":
+                g, _ = sky_garden.get_or_create_garden(db, user["id"])
+                if g.get("unreadThefts"):
+                    g["unreadThefts"] = 0
+                    save_db(db, keys=["sky_garden"])
+                return self.send_json(200, {"ok": True})
+
+            if path == "/api/admin/sky-garden/grant":
+                if user.get("role") != "admin":
+                    return self.send_json(403, {"error": "Chỉ giáo viên mới có quyền tặng hạt giống."})
+                target_uid = str(body.get("userId") or "").strip()
+                species_id = str(body.get("speciesId") or "").strip() or None
+                min_rarity = str(body.get("minRarity") or "").strip() or None
+                try:
+                    cnt = int(body.get("count") or 1)
+                except (TypeError, ValueError):
+                    cnt = 1
+                note = str(body.get("note") or "").strip()
+                granted, err = sky_garden.admin_grant_seed(db, target_uid, species_id, min_rarity, cnt, note)
+                if err:
+                    return self.send_json(400, {"error": err})
+                save_db(db, keys=["sky_garden"])
+                return self.send_json(200, {"granted": granted})
 
             # Toggle Like on a Classroom Newsfeed Post (Admin or eligible Student)
             if path.startswith("/api/posts/") and path.endswith("/like"):
