@@ -627,7 +627,7 @@ export function createLatexBankController({ rootEl, api, uiHelpers, onExamPushed
       };
       state.loaded = true;
     } catch (err) {
-      showToast(err.message || 'Không thể tải Ngân hàng đề.', 'error');
+      showToast(err.message || 'Không thể tải Ngân hàng câu hỏi.', 'error');
     } finally {
       state.loading = false;
       render();
@@ -1171,7 +1171,7 @@ export function createLatexBankController({ rootEl, api, uiHelpers, onExamPushed
   function render() {
     if (!rootEl) return;
     if (state.loading && !state.loaded) {
-      rootEl.innerHTML = `<div class="qb-loading">Đang tải Ngân hàng đề...</div>`;
+      rootEl.innerHTML = `<div class="qb-loading">Đang tải Ngân hàng câu hỏi...</div>`;
       return;
     }
 
@@ -1246,7 +1246,7 @@ export function createLatexBankController({ rootEl, api, uiHelpers, onExamPushed
                     <span class="qb-kicker-grade">Khối ${escapeHtml(state.grade)}</span>
                   </div>
                   <div class="qb-hero-title-row">
-                    <h1 class="qb-hero-title">Ngân hàng đề</h1>
+                    <h1 class="qb-hero-title">Ngân hàng câu hỏi</h1>
                     <span class="qb-hero-count" id="qbTotalCountPill">${filtered.length} câu</span>
                   </div>
                 </div>
@@ -1724,7 +1724,7 @@ export function createLatexBankController({ rootEl, api, uiHelpers, onExamPushed
               if (Array.isArray(res.created) && res.created.length) {
                 state.questions = [...res.created, ...state.questions];
               }
-              showToast('Đã lưu câu hỏi mới vào Ngân hàng đề!', 'success');
+              showToast('Đã lưu câu hỏi mới vào Ngân hàng câu hỏi!', 'success');
             }
             state.openSolutions.delete('live-prev');
             closeModal();

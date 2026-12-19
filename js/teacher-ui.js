@@ -1,4 +1,5 @@
 import { api } from './api.js?v=20261218a';
+import { MATH_CURRICULUM } from './curriculum-data.js?v=20261128a';
 import {
   extractTextFromPdfFile,
   renderPdfBase64ToPngDataUrl,
@@ -93,7 +94,7 @@ import {
   getK12DefaultMonthKey,
   renderK12ProgressAdminSection,
   bindK12ProgressAdminEvents,
-} from './k12-progress-admin.js?v=20261213l';
+} from './k12-progress-admin.js?v=20261219e';
 import { mountAnimatedDropzone } from './ux-dropzone.js?v=20261124z2';
 import { attachJellyTabs, createSaveProgressBar } from './ux-effects.js?v=20261201a';
 import {
@@ -396,7 +397,6 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
               </svg>
             </span>
             <span class="subtab-lbl">Tiến độ K12</span>
-            <span class="badge badge-p1 subtab-count">K12</span>
           </button>
 
           <button
@@ -1233,6 +1233,14 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
             `
             : ''
         }
+        <button type="button" class="btn btn-secondary btn-sm ed-q-save-bank-btn" data-save-q-bank="${idx}" title="Lưu câu hỏi này vào Ngân hàng câu hỏi">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <ellipse cx="12" cy="5" rx="9" ry="3"/>
+            <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/>
+            <path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3"/>
+          </svg>
+          Lưu vào NHCH
+        </button>
         <button type="button" class="btn btn-danger-outline btn-sm" data-del-q="${idx}">Xóa câu</button>
       </div>
     `;
@@ -1506,6 +1514,316 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
     });
   }
 
+  function buildExLatexFromEditorQuestion(partKey, q) {
+    const stem = String(q?.stemTex ?? q?.stem ?? '').trim();
+    const expl = String(q?.explanationTex ?? q?.explanation ?? '').trim();
+    const lines = ['\\begin{ex}'];
+    if (stem) lines.push('  ' + stem.replace(/\r?\n/g, '\n  '));
+
+    if (partKey === 'part1') {
+      lines.push('  \\choice');
+      const opts = Array.isArray(q?.options) ? q.options : [];
+      opts.forEach((opt) => {
+        const isTrue = String(q?.answer || '').toUpperCase() === String(opt?.key || '').toUpperCase();
+        const txt = String(opt?.text || '').trim();
+        lines.push(`  {${isTrue ? '\\True ' : ''}${txt}}`);
+      });
+    } else if (partKey === 'part2') {
+      lines.push('  \\choiceTF');
+      const sts = Array.isArray(q?.statements) ? q.statements : [];
+      sts.forEach((st) => {
+        const txt = String(st?.text || '').trim();
+        lines.push(`  {${st?.answer ? '\\True ' : ''}${txt}}`);
+      });
+    } else if (partKey === 'part3') {
+      lines.push(`  \\shortans{${String(q?.answer ?? '').trim()}}`);
+    } else if (partKey === 'part4') {
+      const ans = String(q?.answer ?? '').trim();
+      if (ans) lines.push(`  \\dapso{${ans}}`);
+    }
+
+    if (expl) {
+      lines.push('  \\loigiai{');
+      lines.push('    ' + expl.replace(/\r?\n/g, '\n    '));
+      lines.push('  }');
+    }
+    lines.push('\\end{ex}');
+    return lines.join('\n');
+  }
+
+  function getBankCurriculumChapters(gradeStr, customNodes) {
+    const g = String(gradeStr || '');
+    if (!g) return [];
+    const override = customNodes?.treeOverrides?.[g];
+    if (Array.isArray(override)) {
+      return override.map((ch) => ({
+        id: ch.id,
+        title: ch.title,
+        lessons: Array.isArray(ch.lessons) ? ch.lessons : [],
+      }));
+    }
+    const baseGrade = MATH_CURRICULUM[g] || { chapters: [] };
+    const customChs = (customNodes?.chapters || []).filter((c) => String(c.grade) === g);
+    const customLs = (customNodes?.lessons || []).filter((l) => String(l.grade) === g);
+    const chapters = (baseGrade.chapters || []).map((ch) => ({
+      id: ch.id,
+      title: ch.title,
+      lessons: [
+        ...(ch.lessons || []).map((l) => ({ id: l.id, code: l.code, title: l.title })),
+        ...customLs.filter((l) => l.chapterId === ch.id).map((l) => ({ id: l.id, code: l.code, title: l.title })),
+      ],
+    }));
+    customChs.forEach((cch) => {
+      chapters.push({
+        id: cch.id,
+        title: cch.title,
+        lessons: customLs
+          .filter((l) => l.chapterId === cch.id)
+          .map((l) => ({ id: l.id, code: l.code, title: l.title })),
+      });
+    });
+    return chapters;
+  }
+
+  async function openSaveQuestionToBankModal(partKey, qIdx) {
+    const list = state.editingExam?.[partKey];
+    const q = Array.isArray(list) ? list[qIdx] : null;
+    if (!q) return;
+
+    const qtypeMap = {
+      part1: { id: 'mcq', label: '1. Nhiều phương án', badgeCls: 'badge-p1' },
+      part2: { id: 'tf', label: '2. Đúng sai', badgeCls: 'badge-p2' },
+      part3: { id: 'short', label: '3. Trả lời ngắn', badgeCls: 'badge-p3' },
+      part4: { id: 'essay', label: '4. Tự luận', badgeCls: 'badge-neutral' },
+    };
+    const qt = qtypeMap[partKey] || qtypeMap.part1;
+    const exTex = buildExLatexFromEditorQuestion(partKey, q);
+    const startNum = Math.max(1, Math.floor(Number(state.editingExam?.startQuestionNumber) || 1));
+    const defaultSource = String(state.editingExam?.title || '').trim();
+
+    let customNodes = state._bankCustomNodes || { chapters: [], lessons: [], treeOverrides: {} };
+    try {
+      const bankRes = await api.getLatexBank();
+      if (bankRes?.customNodes) {
+        customNodes = bankRes.customNodes;
+        state._bankCustomNodes = customNodes;
+      }
+    } catch {
+      // Fall back to default curriculum if network hiccups
+    }
+
+    const levelOptions = [
+      { id: 'nb', num: '1', short: 'NB', label: 'Nhận biết', cls: 'lv-nb' },
+      { id: 'th', num: '2', short: 'TH', label: 'Thông hiểu', cls: 'lv-th' },
+      { id: 'vd', num: '3', short: 'VD', label: 'Vận dụng', cls: 'lv-vd' },
+      { id: 'vdc', num: '4', short: 'VDC', label: 'Vận dụng cao', cls: 'lv-vdc' },
+      { id: 'vdcc', num: '5', short: 'VDCC', label: 'VDC cực khó', cls: 'lv-vdcc' },
+    ];
+
+    openModal({
+      title: `Lưu Câu ${startNum + qIdx} vào Ngân hàng câu hỏi`,
+      bodyHtml: `
+        <div class="ed-bank-modal">
+          <div class="ed-bank-preview-box">
+            <div class="ed-bank-preview-head">
+              <span class="badge ${qt.badgeCls}">${qt.label}</span>
+              <span class="ed-bank-preview-hint">Xem trước nội dung sẽ lưu</span>
+            </div>
+            <div class="ed-bank-preview-body" id="edBankPrevBody">
+              ${sanitizeMathHtml(q.stem || q.stemTex || '<em style="color:var(--text-muted);">(Trống đề bài)</em>')}
+            </div>
+          </div>
+
+          <div class="ed-bank-grid-3">
+            <div class="form-group">
+              <label for="edBankGrade">Khối *</label>
+              <select id="edBankGrade" class="input-control">
+                <option value="">-- Chọn khối --</option>
+                <option value="12">Toán 12</option>
+                <option value="11">Toán 11</option>
+                <option value="10">Toán 10</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="edBankChapter">Chương *</label>
+              <select id="edBankChapter" class="input-control" disabled>
+                <option value="">-- Chọn chương --</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="edBankLesson">Nội dung *</label>
+              <select id="edBankLesson" class="input-control" disabled>
+                <option value="">-- Chọn nội dung --</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="ed-bank-grid-2">
+            <div class="form-group">
+              <label>Mức độ *</label>
+              <div class="ed-bank-pill-row" id="edBankLevelRow">
+                ${levelOptions
+                  .map(
+                    (lv) => `
+                  <button type="button" class="ed-bank-lv-btn ${lv.cls}" data-lv="${lv.id}" title="${lv.label}">
+                    <span class="ed-lv-num">${lv.num}</span>
+                    <span>${lv.short}</span>
+                  </button>
+                `
+                  )
+                  .join('')}
+              </div>
+            </div>
+            <div class="form-group">
+              <label>Loại câu hỏi</label>
+              <div class="ed-bank-pill-row" id="edBankCtxRow">
+                <button type="button" class="ed-bank-ctx-btn is-active" data-ctx="pure">Thuần tuý</button>
+                <button type="button" class="ed-bank-ctx-btn" data-ctx="real">Thực tế</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="form-group" style="margin-bottom:0;">
+            <label for="edBankSource">Nguồn đề</label>
+            <input id="edBankSource" class="input-control" type="text" value="${escapeAttr(defaultSource)}" placeholder="VD: Đề CK1 Toán 12 — THPT Hai Bà Trưng" maxlength="160" />
+          </div>
+        </div>
+      `,
+      footerHtml: `
+        <button type="button" class="btn btn-ghost" id="btnEdBankCancel">Hủy</button>
+        <button type="button" class="btn btn-primary" id="btnEdBankSave">Lưu vào Ngân hàng câu hỏi</button>
+      `,
+      onMount: (m) => {
+        const gradeSel = m.querySelector('#edBankGrade');
+        const chSel = m.querySelector('#edBankChapter');
+        const lsSel = m.querySelector('#edBankLesson');
+        const srcInp = m.querySelector('#edBankSource');
+        const saveBtn = m.querySelector('#btnEdBankSave');
+        let pickedLevel = '';
+        let pickedCtx = 'pure';
+
+        // Typeset preview math
+        const prevBody = m.querySelector('#edBankPrevBody');
+        if (prevBody && window.MathJax?.typesetPromise) {
+          window.MathJax.typesetPromise([prevBody]).catch(() => {});
+        }
+
+        function refreshChapters() {
+          const g = gradeSel.value;
+          const chapters = getBankCurriculumChapters(g, customNodes);
+          if (!g || !chapters.length) {
+            chSel.innerHTML = '<option value="">-- Chọn chương --</option>';
+            chSel.disabled = true;
+          } else {
+            chSel.innerHTML =
+              '<option value="">-- Chọn chương --</option>' +
+              chapters.map((c) => `<option value="${escapeAttr(c.id)}">${escapeHtml(c.title)}</option>`).join('');
+            chSel.disabled = false;
+          }
+          refreshLessons();
+        }
+
+        function refreshLessons() {
+          const g = gradeSel.value;
+          const chId = chSel.value;
+          const chapters = getBankCurriculumChapters(g, customNodes);
+          const ch = chapters.find((c) => c.id === chId);
+          if (!ch || !ch.lessons.length) {
+            lsSel.innerHTML = '<option value="">-- Chọn nội dung --</option>';
+            lsSel.disabled = true;
+          } else {
+            lsSel.innerHTML =
+              '<option value="">-- Chọn nội dung --</option>' +
+              ch.lessons
+                .map((l) => {
+                  const lbl = l.code ? `${l.code}. ${l.title}` : l.title;
+                  return `<option value="${escapeAttr(l.id)}">${escapeHtml(lbl)}</option>`;
+                })
+                .join('');
+            lsSel.disabled = false;
+          }
+        }
+
+        gradeSel.addEventListener('change', refreshChapters);
+        chSel.addEventListener('change', refreshLessons);
+
+        m.querySelectorAll('#edBankLevelRow [data-lv]').forEach((b) => {
+          b.addEventListener('click', () => {
+            pickedLevel = b.dataset.lv;
+            m.querySelectorAll('#edBankLevelRow [data-lv]').forEach((x) =>
+              x.classList.toggle('is-active', x.dataset.lv === pickedLevel)
+            );
+          });
+        });
+
+        m.querySelectorAll('#edBankCtxRow [data-ctx]').forEach((b) => {
+          b.addEventListener('click', () => {
+            pickedCtx = b.dataset.ctx;
+            m.querySelectorAll('#edBankCtxRow [data-ctx]').forEach((x) =>
+              x.classList.toggle('is-active', x.dataset.ctx === pickedCtx)
+            );
+          });
+        });
+
+        m.querySelector('#btnEdBankCancel')?.addEventListener('click', closeModal);
+
+        saveBtn?.addEventListener('click', async () => {
+          if (!gradeSel.value || !chSel.value || !lsSel.value) {
+            showToast('Vui lòng chọn đủ Khối, Chương và Nội dung.', 'error');
+            return;
+          }
+          if (!pickedLevel) {
+            showToast('Vui lòng chọn Mức độ cho câu hỏi.', 'error');
+            return;
+          }
+
+          saveBtn.disabled = true;
+          saveBtn.textContent = 'Đang lưu...';
+          try {
+            // Preserve any existing figure HTML (uploaded image / compiled TikZ PNG)
+            const existingFigHtml = extractQuestionImages(q.stem || '')
+              .map((img) => img.rawHtml || '')
+              .filter(Boolean)
+              .join('');
+
+            const payload = {
+              grade: gradeSel.value,
+              chapterId: chSel.value,
+              lessonId: lsSel.value,
+              context: pickedCtx,
+              level: pickedLevel,
+              qtype: qt.id,
+              latex: exTex,
+              source: srcInp.value.trim(),
+            };
+
+            // If question has embedded figures/images, also pass preview so images stay visible
+            if (existingFigHtml) {
+              const parsedRes = await api.parseLatexBankPreview({ latex: exTex, compileTikz: false });
+              if (Array.isArray(parsedRes?.items) && parsedRes.items.length) {
+                const p0 = parsedRes.items[0];
+                payload.preview = {
+                  ...(p0.preview || {}),
+                  stem: `${p0.preview?.stem || ''}${existingFigHtml}`,
+                };
+                payload.answerSummary = p0.answerSummary || '';
+                payload.hasSolution = Boolean(p0.hasSolution);
+              }
+            }
+
+            await api.createLatexBankQuestions({ questions: [payload], skipDuplicates: false });
+            showToast('Đã lưu câu hỏi vào Ngân hàng câu hỏi!', 'success');
+            closeModal();
+          } catch (err) {
+            showToast(err.message || 'Không thể lưu vào Ngân hàng câu hỏi.', 'error');
+            saveBtn.disabled = false;
+            saveBtn.textContent = 'Lưu vào Ngân hàng câu hỏi';
+          }
+        });
+      },
+    });
+  }
+
   function bindEditorEvents() {
     rootEl.querySelector('#btnCancelEditor')?.addEventListener('click', () => {
       state.editingExam = null;
@@ -1573,6 +1891,15 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
         });
       }
       renderExamEditor();
+    });
+
+    rootEl.querySelectorAll('[data-save-q-bank]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        syncEditorMetadataFromDom();
+        syncCurrentPartQuestionsFromDom();
+        const idx = Number(btn.dataset.saveQBank);
+        openSaveQuestionToBankModal(state.editorPartTab, idx);
+      });
     });
 
     rootEl.querySelectorAll('[data-del-q]').forEach((btn) => {
@@ -2146,11 +2473,28 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
                             <button class="btn btn-primary btn-sm" data-manual-check-asg="${escapeAttr(asg.id)}">
                               Tick nộp (${checkedCount}/${targetStudents.length})
                             </button>
-                            <a class="btn btn-secondary btn-sm" href="${escapeAttr(asg.externalUrl)}" target="_blank" rel="noopener noreferrer">
-                              Mở link ↗
+                            <a class="feed-ico-btn is-edit" href="${escapeAttr(asg.externalUrl)}" target="_blank" rel="noopener noreferrer" title="Mở link" aria-label="Mở link">
+                              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
+                                <polyline points="15 3 21 3 21 9"/>
+                                <line x1="10" y1="14" x2="21" y2="3"/>
+                              </svg>
                             </a>
-                            <button class="btn btn-secondary btn-sm" data-edit-asg="${escapeAttr(asg.id)}">Sửa</button>
-                            <button class="btn btn-danger-outline btn-sm" data-del-asg="${escapeAttr(asg.id)}">Xóa</button>
+                            <button type="button" class="feed-ico-btn is-edit" data-edit-asg="${escapeAttr(asg.id)}" title="Sửa bài tập" aria-label="Sửa bài tập">
+                              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M12 20h9"/>
+                                <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>
+                              </svg>
+                            </button>
+                            <button type="button" class="feed-ico-btn is-del" data-del-asg="${escapeAttr(asg.id)}" title="Xóa bài tập" aria-label="Xóa bài tập">
+                              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M3 6h18"/>
+                                <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/>
+                                <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+                                <line x1="10" y1="11" x2="10" y2="17"/>
+                                <line x1="14" y1="11" x2="14" y2="17"/>
+                              </svg>
+                            </button>
                           </div>
                         </div>
                       </article>
@@ -2184,8 +2528,21 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
                           <button class="btn btn-primary btn-sm" data-view-asg-subs="${escapeAttr(asg.id)}">
                             Xem bài nộp (${submittedStudentIds.size}/${targetStudents.length})
                           </button>
-                          <button class="btn btn-secondary btn-sm" data-edit-asg="${escapeAttr(asg.id)}">Sửa</button>
-                          <button class="btn btn-danger-outline btn-sm" data-del-asg="${escapeAttr(asg.id)}">Xóa</button>
+                          <button type="button" class="feed-ico-btn is-edit" data-edit-asg="${escapeAttr(asg.id)}" title="Sửa bài tập" aria-label="Sửa bài tập">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                              <path d="M12 20h9"/>
+                              <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>
+                            </svg>
+                          </button>
+                          <button type="button" class="feed-ico-btn is-del" data-del-asg="${escapeAttr(asg.id)}" title="Xóa bài tập" aria-label="Xóa bài tập">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                              <path d="M3 6h18"/>
+                              <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/>
+                              <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+                              <line x1="10" y1="11" x2="10" y2="17"/>
+                              <line x1="14" y1="11" x2="14" y2="17"/>
+                            </svg>
+                          </button>
                         </div>
                       </div>
                     </article>

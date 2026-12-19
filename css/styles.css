@@ -32283,8 +32283,136 @@ button.qb-src-tag.is-clickable:hover {
 .asg-clean-actions {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   flex-wrap: wrap;
+}
+
+.ed-q-save-bank-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ed-bank-modal {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ed-bank-preview-box {
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 14px;
+}
+
+.ed-bank-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.ed-bank-preview-hint {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.ed-bank-preview-body {
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--text-main);
+  max-height: 120px;
+  overflow-y: auto;
+}
+
+.ed-bank-preview-body img {
+  max-height: 80px;
+  width: auto;
+  border-radius: 6px;
+  margin-top: 6px;
+}
+
+.ed-bank-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ed-bank-grid-2 {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr;
+  gap: 12px;
+}
+
+.ed-bank-pill-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ed-bank-lv-btn,
+.ed-bank-ctx-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  border: 1.5px solid var(--border);
+  background: #fff;
+  color: var(--text-secondary);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.ed-bank-lv-btn .ed-lv-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 5px;
+  background: #f1f5f9;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.ed-bank-lv-btn.is-active {
+  background: #eff6ff;
+  border-color: #2563eb;
+  color: #1d4ed8;
+}
+
+.ed-bank-lv-btn.is-active .ed-lv-num {
+  background: #2563eb;
+  color: #fff;
+}
+
+.ed-bank-lv-btn.lv-nb.is-active { background: #ecfeff; border-color: #0891b2; color: #0e7490; }
+.ed-bank-lv-btn.lv-nb.is-active .ed-lv-num { background: #0891b2; }
+.ed-bank-lv-btn.lv-th.is-active { background: #ecfdf5; border-color: #059669; color: #047857; }
+.ed-bank-lv-btn.lv-th.is-active .ed-lv-num { background: #059669; }
+.ed-bank-lv-btn.lv-vd.is-active { background: #fffbeb; border-color: #d97706; color: #b45309; }
+.ed-bank-lv-btn.lv-vd.is-active .ed-lv-num { background: #d97706; }
+.ed-bank-lv-btn.lv-vdc.is-active { background: #fff7ed; border-color: #ea580c; color: #c2410c; }
+.ed-bank-lv-btn.lv-vdc.is-active .ed-lv-num { background: #ea580c; }
+.ed-bank-lv-btn.lv-vdcc.is-active { background: #fdf2f8; border-color: #db2777; color: #be185d; }
+.ed-bank-lv-btn.lv-vdcc.is-active .ed-lv-num { background: #db2777; }
+
+.ed-bank-ctx-btn.is-active {
+  background: #eff6ff;
+  border-color: #2563eb;
+  color: #1d4ed8;
+}
+
+@media (max-width: 640px) {
+  .ed-bank-grid-3,
+  .ed-bank-grid-2 {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* PDF picker in assignment & post modal */

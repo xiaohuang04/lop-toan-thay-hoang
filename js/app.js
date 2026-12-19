@@ -1,7 +1,7 @@
 import { api, setToken } from './api.js?v=20261219b';
 import { createExamRunner } from './exam-runner.js?v=20261219b';
-import { createTeacherController } from './teacher-ui.js?v=20261219d';
-import { createLatexBankController } from './latex-bank.js?v=20261218f';
+import { createTeacherController } from './teacher-ui.js?v=20261219e';
+import { createLatexBankController } from './latex-bank.js?v=20261219e';
 import { createStudentController } from './student-ui.js?v=20261219d';
 import {
   registerPwaServiceWorker,
@@ -713,7 +713,7 @@ function updateLabTabLock() {
 
 function updateDocumentTitle(tabName) {
   if (tabName === 'latex-bank') {
-    document.title = 'Ngân hàng đề — Lớp toán thầy Hoàng';
+    document.title = 'Ngân hàng câu hỏi — Lớp toán thầy Hoàng';
   } else if (tabName === 'slides') {
     document.title = 'Trình chiếu bài giảng — Lớp toán thầy Hoàng';
   } else if (tabName === 'live-game') {
@@ -742,15 +742,17 @@ function switchTab(tabName, { updateUrl = true, replaceUrl = false, routeOpts = 
   if (!currentUser) {
     tabName = 'review';
   }
-  // Guard Admin-only Ngân hàng đề, Trình chiếu, Sổ báo giảng, Sổ điểm, Chấm phiếu & Game tương tác tabs
+  // Guard Admin-only Ôn tập (tạm ẩn với HS), Ngân hàng câu hỏi, Trình chiếu, Sổ báo giảng, Sổ điểm, Chấm phiếu & Game tương tác tabs
   if (
-    (tabName === 'latex-bank' ||
+    (tabName === 'review' ||
+      tabName === 'latex-bank' ||
       tabName === 'slides' ||
       tabName === 'teaching-log' ||
       tabName === 'gradebook' ||
       tabName === 'omr' ||
       tabName === 'live-game') &&
-    currentUser?.role !== 'admin'
+    currentUser &&
+    currentUser.role !== 'admin'
   ) {
     tabName = 'exam';
   }
@@ -1062,7 +1064,7 @@ function updateUserHeader() {
   userMenuWrap?.classList.remove('hidden');
   btnGuestGoLogin?.classList.add('hidden');
   tabBtnExam?.classList.remove('hidden');
-  tabBtnReview?.classList.remove('hidden');
+  tabBtnReview?.classList.toggle('hidden', !isAdmin);
   tabBtnGameHub?.classList.remove('hidden');
   if (tabBtnLab) {
     tabBtnLab.classList.toggle('hidden', !isAdmin && modelsVisibilityMode === 'admin_only');
@@ -1416,7 +1418,7 @@ async function openAiSettingsModal({ onSaved } = {}) {
               }
             </div>
             <small style="display:block; margin-top:5px; color:var(--text-muted); font-size:0.76rem; line-height:1.45;">
-              Dùng chung cho các tính năng AI trên toàn hệ thống (đọc file <strong>PDF → LaTeX</strong>, tự động phân loại <strong>Khối · Chương · Nội dung</strong> trong Ngân hàng đề...). Khóa được lưu an toàn trên máy chủ, không lộ ra phía học sinh.
+              Dùng chung cho các tính năng AI trên toàn hệ thống (đọc file <strong>PDF → LaTeX</strong>, tự động phân loại <strong>Khối · Chương · Nội dung</strong> trong Ngân hàng câu hỏi...). Khóa được lưu an toàn trên máy chủ, không lộ ra phía học sinh.
             </small>
           </div>
 

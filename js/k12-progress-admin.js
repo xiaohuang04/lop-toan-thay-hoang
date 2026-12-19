@@ -27,9 +27,22 @@ function pad2(n) {
   return String(n).padStart(2, '0');
 }
 
-export function getK12DefaultMonthKey() {
+export function getK12DefaultMonthKey(data) {
   const now = new Date();
-  return `${now.getFullYear()}-${pad2(now.getMonth() + 1)}`;
+  const curKey = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}`;
+  const months = data && typeof data === 'object' && data.months && typeof data.months === 'object' ? data.months : null;
+  if (months) {
+    if (Array.isArray(months[curKey]?.sessions) && months[curKey].sessions.length > 0) {
+      return curKey;
+    }
+    const nonEmptyKeys = Object.keys(months)
+      .filter((k) => /^\d{4}-\d{2}$/.test(k) && Array.isArray(months[k]?.sessions) && months[k].sessions.length > 0)
+      .sort();
+    if (nonEmptyKeys.length > 0) {
+      return nonEmptyKeys[nonEmptyKeys.length - 1];
+    }
+  }
+  return curKey;
 }
 
 function getTodayIso() {

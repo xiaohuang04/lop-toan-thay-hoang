@@ -196,6 +196,8 @@ class StorageBackend:
                 "settings": seeded.get("settings", {}),
                 "tuition": seeded.get("tuition"),
                 "tutoring": seeded.get("tutoring"),
+                "k12_progress": seeded.get("k12_progress"),
+                "latex_bank": seeded.get("latex_bank"),
                 "omr_exams": seeded.get("omr_exams", []),
                 "omr_presets": seeded.get("omr_presets"),
                 "analytics": seeded.get("analytics"),
@@ -223,6 +225,8 @@ class StorageBackend:
                     {"key": "settings", "value": db["settings"] or {}},
                     {"key": "tuition", "value": db["tuition"] or {}},
                     {"key": "tutoring", "value": db["tutoring"] or {}},
+                    {"key": "k12_progress", "value": db["k12_progress"] or {}},
+                    {"key": "latex_bank", "value": db["latex_bank"] or {}},
                     {"key": "omr_exams", "value": db["omr_exams"]},
                     {"key": "omr_presets", "value": db["omr_presets"] or []},
                     {"key": "analytics", "value": db["analytics"] or {}},
@@ -297,6 +301,8 @@ class StorageBackend:
         db.setdefault("settings", {})
         db.setdefault("tuition", None)
         db.setdefault("tutoring", None)
+        db.setdefault("k12_progress", None)
+        db.setdefault("latex_bank", None)
         db.setdefault("omr_exams", [])
         db.setdefault("omr_presets", None)
         db.setdefault("analytics", None)
