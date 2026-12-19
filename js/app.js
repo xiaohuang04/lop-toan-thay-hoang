@@ -1,12 +1,12 @@
 import { api, setToken } from './api.js?v=20261219b';
 import { createExamRunner } from './exam-runner.js?v=20261219b';
-import { createTeacherController } from './teacher-ui.js?v=20261219e';
+import { createTeacherController } from './teacher-ui.js?v=20261219f';
 import { createLatexBankController } from './latex-bank.js?v=20261219e';
 import { createStudentController } from './student-ui.js?v=20261219d';
 import {
   registerPwaServiceWorker,
   createStudentNotificationBell,
-} from './notifications-client.js?v=20261205a';
+} from './notifications-client.js?v=20261219f';
 import { createHtmlLabController } from './html-lab.js?v=20261218b';
 import { createGameHubController } from './game-hub.js?v=20261219a';
 import { createTeachingLogController } from './teaching-log.js?v=20261218b';
@@ -1946,16 +1946,24 @@ btnSwitchFullLogin?.addEventListener('click', () => {
 const notifBell = createStudentNotificationBell({
   showToast,
   onNavigate: async (ntf) => {
-    if (!currentUser || currentUser.role !== 'student') return;
+    if (!currentUser) return;
     switchTab('exam', { updateUrl: true });
-    await studentCtrl.openNotificationTarget(ntf);
+    if (currentUser.role === 'admin') {
+      await teacherCtrl.openNotificationTarget(ntf);
+    } else if (currentUser.role === 'student') {
+      await studentCtrl.openNotificationTarget(ntf);
+    }
   },
 });
 
 registerPwaServiceWorker(async (payload) => {
-  if (!currentUser || currentUser.role !== 'student') return;
+  if (!currentUser) return;
   switchTab('exam', { updateUrl: true });
-  await studentCtrl.openNotificationTarget(payload);
+  if (currentUser.role === 'admin') {
+    await teacherCtrl.openNotificationTarget(payload);
+  } else if (currentUser.role === 'student') {
+    await studentCtrl.openNotificationTarget(payload);
+  }
 });
 
 function showAuthScreen() {
@@ -2281,6 +2289,37 @@ function initFloatingScrollbar() {
 }
 
 initFloatingScrollbar();
+
+function initBackToTopButton() {
+  const btn = document.getElementById('btnBackToTop');
+  if (!btn) return;
+  let rafId = 0;
+
+  const updateVisibility = () => {
+    rafId = 0;
+    const isShellVisible = Boolean(appShell && !appShell.classList.contains('hidden'));
+    const hasFullscreenOverlay = Boolean(
+      document.fullscreenElement ||
+        document.querySelector('.sg-fullscreen-overlay') ||
+        document.body.classList.contains('sg-fullscreen-open')
+    );
+    const shouldShow = isShellVisible && !hasFullscreenOverlay && window.scrollY > 240;
+    btn.classList.toggle('is-visible', shouldShow);
+  };
+
+  const schedule = () => {
+    if (!rafId) rafId = window.requestAnimationFrame(updateVisibility);
+  };
+
+  window.addEventListener('scroll', schedule, { passive: true });
+  window.addEventListener('resize', schedule, { passive: true });
+  btn.addEventListener('click', () => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
+  updateVisibility();
+}
+
+initBackToTopButton();
 
 // Boot session check
 async function boot() {

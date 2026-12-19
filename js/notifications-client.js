@@ -50,6 +50,7 @@ const TYPE_LABEL = {
   post: 'Bài viết mới',
   deadline: 'Nhắc hạn nộp',
   tuition: 'Học phí',
+  submission: 'Học sinh nộp bài',
   manual: 'Thông báo',
 };
 
@@ -97,8 +98,10 @@ export function createStudentNotificationBell({ showToast, onNavigate }) {
     }
   };
 
+  const isBellUser = (u) => Boolean(u && (u.role === 'student' || u.role === 'admin'));
+
   async function syncWebPushSubscription({ promptUser = false } = {}) {
-    if (!currentUser || currentUser.role !== 'student') return false;
+    if (!isBellUser(currentUser)) return false;
     if (typeof Notification === 'undefined') return false;
 
     if (promptUser && Notification.permission === 'default') {
@@ -176,7 +179,7 @@ export function createStudentNotificationBell({ showToast, onNavigate }) {
     if (pushSubscribed) return;
     const title = ntf.title || 'Lớp toán thầy Hoàng';
     const opts = {
-      body: ntf.body || 'Bạn có thông báo mới từ thầy Hoàng.',
+      body: ntf.body || (currentUser?.role === 'admin' ? 'Có học sinh vừa nộp bài.' : 'Bạn có thông báo mới từ thầy Hoàng.'),
       icon: '/assets/icons/icon-192.png',
       badge: '/assets/icons/badge-96.png',
       tag: `${ntf.id}-${ntf.pushCount || 1}`,
@@ -186,6 +189,7 @@ export function createStudentNotificationBell({ showToast, onNavigate }) {
         type: ntf.type,
         linkedPostId: ntf.linkedPostId || '',
         linkedAssignmentId: ntf.linkedAssignmentId || '',
+        linkedSubmissionId: ntf.linkedSubmissionId || '',
       },
     };
     try {
@@ -244,9 +248,13 @@ export function createStudentNotificationBell({ showToast, onNavigate }) {
         </div>
       `;
     }
+    const promptTxt =
+      currentUser?.role === 'admin'
+        ? 'Bật thông báo đẩy để nhận báo ngay khi học sinh nộp bài (kể cả khi tắt app).'
+        : 'Bật thông báo đẩy để nhận nhắc hạn nộp &amp; bài mới ngay cả khi tắt app.';
     return `
       <div class="notif-perm-bar">
-        <span>Bật thông báo đẩy để nhận nhắc hạn nộp &amp; bài mới ngay cả khi tắt app.</span>
+        <span>${promptTxt}</span>
         <button type="button" class="btn btn-primary btn-sm" id="btnEnableDeviceNotif" ${pushBusy ? 'disabled' : ''}>
           ${pushBusy ? 'Đang bật...' : 'Bật ngay'}
         </button>
@@ -360,7 +368,7 @@ export function createStudentNotificationBell({ showToast, onNavigate }) {
   }
 
   async function fetchNow({ silent = false } = {}) {
-    if (!currentUser || currentUser.role !== 'student') return;
+    if (!isBellUser(currentUser)) return;
     try {
       const res = await api.getStudentNotifications();
       const nextItems = res.notifications || [];
@@ -417,7 +425,7 @@ export function createStudentNotificationBell({ showToast, onNavigate }) {
   });
 
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && currentUser?.role === 'student') {
+    if (!document.hidden && isBellUser(currentUser)) {
       fetchNow({ silent: false });
     }
   });
@@ -436,7 +444,7 @@ export function createStudentNotificationBell({ showToast, onNavigate }) {
       unreadCount = 0;
       updateBadge();
 
-      if (currentUser && currentUser.role === 'student') {
+      if (isBellUser(currentUser)) {
         wrap?.classList.remove('hidden');
         fetchNow({ silent: true });
         syncWebPushSubscription({ promptUser: false }).then(() => {

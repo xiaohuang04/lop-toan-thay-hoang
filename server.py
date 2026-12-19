@@ -1977,6 +1977,8 @@ def _student_assigned_to_assignment(student: dict, asg: dict) -> bool:
 def is_student_targeted_by_notification(ntf: dict, student: dict, db: dict) -> bool:
     if not isinstance(ntf, dict) or not isinstance(student, dict):
         return False
+    if ntf.get("audience") == "admin":
+        return False
     if student.get("role") != "student":
         return False
     linked_asg_id = str(ntf.get("linkedAssignmentId") or "").strip()
@@ -2003,10 +2005,12 @@ def is_student_targeted_by_notification(ntf: dict, student: dict, db: dict) -> b
 
 def get_push_stats(db: dict) -> dict:
     subs = ensure_push_subscriptions(db)
-    stu_ids = {s.get("studentId") for s in subs if isinstance(s, dict) and s.get("studentId")}
+    student_id_set = {u["id"] for u in db.get("users", []) if u.get("role") == "student"}
+    stu_subs = [s for s in subs if isinstance(s, dict) and s.get("studentId") in student_id_set]
+    stu_ids = {s.get("studentId") for s in stu_subs}
     return {
         "enabled": bool(WEBPUSH_AVAILABLE),
-        "deviceCount": len(subs),
+        "deviceCount": len(stu_subs),
         "studentCount": len(stu_ids),
     }
 
@@ -2071,6 +2075,70 @@ def trigger_webpush_for_notification(ntf: dict, db: dict, sync: bool = False) ->
         notification=ntf,
         target_subs=target_subs,
         unread_by_student=unread_by_student,
+        vapid_cfg=vapid_cfg,
+        on_prune_endpoints=_prune,
+        sync=sync,
+    )
+
+
+def trigger_webpush_for_admin_notification(ntf: dict, db: dict, sync: bool = False) -> dict:
+    """Send real background Web Push exclusively to subscribed devices of Admin (teacher) accounts."""
+    empty = {"queued": 0, "delivered": 0, "failed": 0, "pruned": 0, "errors": []}
+    if not WEBPUSH_AVAILABLE or not isinstance(ntf, dict) or ntf.get("status") != "sent":
+        return empty
+    subs = ensure_push_subscriptions(db)
+    if not subs:
+        return empty
+    admin_ids = {u["id"] for u in db.get("users", []) if u.get("role") == "admin"}
+    if not admin_ids:
+        return empty
+    ntfs = ensure_notifications(db)
+    target_subs = []
+    unread_by_admin: dict[str, int] = {}
+    for sub in subs:
+        if not isinstance(sub, dict):
+            continue
+        uid = sub.get("studentId")
+        if uid not in admin_ids:
+            continue
+        target_subs.append(sub)
+        if uid not in unread_by_admin:
+            cnt = sum(
+                1
+                for item in ntfs
+                if isinstance(item, dict)
+                and item.get("audience") == "admin"
+                and item.get("status") == "sent"
+                and uid not in (item.get("readBy") or [])
+            )
+            unread_by_admin[uid] = max(1, cnt)
+    if not target_subs:
+        return empty
+
+    vapid_cfg = ensure_vapid_config(db, save_settings_cb=lambda: save_db(db, keys=["settings"]))
+
+    def _prune(stale_eps: list[str]):
+        if sync:
+            removed = False
+            for ep in stale_eps:
+                if remove_push_subscription(db, ep):
+                    removed = True
+            if removed:
+                save_db(db, keys=["push_subscriptions"])
+            return
+        with LOCK:
+            cur_db = load_db()
+            removed = False
+            for ep in stale_eps:
+                if remove_push_subscription(cur_db, ep):
+                    removed = True
+            if removed:
+                save_db(cur_db, keys=["push_subscriptions"])
+
+    return dispatch_webpush(
+        notification=ntf,
+        target_subs=target_subs,
+        unread_by_student=unread_by_admin,
         vapid_cfg=vapid_cfg,
         on_prune_endpoints=_prune,
         sync=sync,
@@ -2301,6 +2369,49 @@ def format_notifications_for_student(user: dict, db: dict) -> dict:
             "linkedPostTitle": post.get("title", "") if post else "",
             "linkedAssignmentTitle": asg.get("title", "") if asg else "",
             "linkedAssignmentDueAt": asg.get("dueAt", "") if asg else "",
+            "sentAt": n.get("sentAt") or n.get("createdAt") or "",
+            "pushCount": int(n.get("pushCount") or 1),
+            "isRead": is_read,
+        })
+    items.sort(key=lambda x: x.get("sentAt", ""), reverse=True)
+    return {
+        "notifications": items[:60],
+        "unreadCount": unread,
+        "serverNow": now_iso(),
+    }
+
+
+def _format_score_vn_text(val) -> str:
+    try:
+        num = round(float(val), 2)
+    except (TypeError, ValueError):
+        return "0"
+    s = f"{num:.2f}".rstrip("0").rstrip(".")
+    return s.replace(".", ",")
+
+
+def format_notifications_for_admin_inbox(user: dict, db: dict) -> dict:
+    ntfs = ensure_notifications(db)
+    uid = user["id"]
+    asgs_by_id = {a["id"]: a for a in db.get("assignments", [])}
+    items = []
+    unread = 0
+    for n in ntfs:
+        if not isinstance(n, dict) or n.get("audience") != "admin" or n.get("status") != "sent":
+            continue
+        is_read = uid in (n.get("readBy") or [])
+        if not is_read:
+            unread += 1
+        asg = asgs_by_id.get(n.get("linkedAssignmentId") or "")
+        items.append({
+            "id": n["id"],
+            "type": n.get("type", "submission"),
+            "audience": "admin",
+            "title": n.get("title", ""),
+            "body": n.get("body", ""),
+            "linkedAssignmentId": n.get("linkedAssignmentId", ""),
+            "linkedSubmissionId": n.get("linkedSubmissionId", ""),
+            "linkedAssignmentTitle": asg.get("title", "") if asg else str(n.get("assignmentTitle") or ""),
             "sentAt": n.get("sentAt") or n.get("createdAt") or "",
             "pushCount": int(n.get("pushCount") or 1),
             "isRead": is_read,
@@ -3187,7 +3298,7 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 notifications = [
                     format_notification_for_admin(n, db)
                     for n in sorted(
-                        ensure_notifications(db),
+                        [x for x in ensure_notifications(db) if isinstance(x, dict) and x.get("audience") != "admin"],
                         key=lambda x: x.get("updatedAt") or x.get("createdAt") or "",
                         reverse=True,
                     )
@@ -3219,7 +3330,7 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 notifications = [
                     format_notification_for_admin(n, db)
                     for n in sorted(
-                        ensure_notifications(db),
+                        [x for x in ensure_notifications(db) if isinstance(x, dict) and x.get("audience") != "admin"],
                         key=lambda x: x.get("updatedAt") or x.get("createdAt") or "",
                         reverse=True,
                     )
@@ -3233,6 +3344,8 @@ class EduLabHandler(SimpleHTTPRequestHandler):
 
             if path == "/api/student/notifications":
                 process_due_notifications(db)
+                if user.get("role") == "admin":
+                    return self.send_json(200, format_notifications_for_admin_inbox(user, db))
                 return self.send_json(200, format_notifications_for_student(user, db))
 
             if path == "/api/student/dashboard":
@@ -3937,7 +4050,64 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                     save_keys.append("assignment_drafts")
                 if seed_reward:
                     save_keys.append("sky_garden")
+
+                # Notify teacher (Admin ONLY) whenever a student completes & submits an exam
+                admin_ntf = None
+                if user.get("role") == "student":
+                    stu_name = str(user.get("fullName") or user.get("username") or "Học sinh").strip()
+                    stu_cls = str(user.get("className") or "").strip()
+                    score_str = _format_score_vn_text(res_obj.get("totalScore") or 0)
+                    max_str = _format_score_vn_text(res_obj.get("maxScore") or 10)
+                    ntf_title = f"{stu_name}{f' ({stu_cls})' if stu_cls else ''} vừa nộp bài"
+                    ntf_body = f"{asg['title']} • Điểm: {score_str}/{max_str}"
+                    if essay_warning:
+                        ntf_body += " (Tự luận chờ chấm lại)"
+                    now_s = now_iso()
+                    admin_ntf = {
+                        "id": gen_id("ntf"),
+                        "audience": "admin",
+                        "type": "submission",
+                        "title": ntf_title,
+                        "body": ntf_body,
+                        "targetAll": False,
+                        "targetClasses": [],
+                        "onlyUnsubmitted": False,
+                        "onlyUnpaid": False,
+                        "tuitionMonth": "",
+                        "linkedPostId": "",
+                        "linkedAssignmentId": asg_id,
+                        "linkedSubmissionId": sub["id"],
+                        "assignmentTitle": asg["title"],
+                        "studentId": user["id"],
+                        "studentName": stu_name,
+                        "status": "sent",
+                        "scheduledAt": "",
+                        "sentAt": now_s,
+                        "pushCount": 1,
+                        "readBy": [],
+                        "createdAt": now_s,
+                        "updatedAt": now_s,
+                    }
+                    ntfs_list = ensure_notifications(db)
+                    ntfs_list.insert(0, admin_ntf)
+                    # Keep at most 150 admin submission alerts to prevent unbounded growth
+                    admin_seen = 0
+                    trimmed = []
+                    for item in ntfs_list:
+                        if isinstance(item, dict) and item.get("audience") == "admin" and item.get("type") == "submission":
+                            admin_seen += 1
+                            if admin_seen > 150:
+                                continue
+                        trimmed.append(item)
+                    db["notifications"] = trimmed
+                    save_keys.append("notifications")
+
                 save_db(db, keys=save_keys)
+                if admin_ntf is not None:
+                    try:
+                        trigger_webpush_for_admin_notification(admin_ntf, db, sync=False)
+                    except Exception:
+                        pass
                 return self.send_json(201, {"submission": sub, "seedReward": seed_reward, "essayWarning": essay_warning})
 
             # Preview / Standalone AI Essay Grading (Admin test preview)
@@ -4158,10 +4328,11 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 users_by_id = {u["id"]: u for u in db["users"]}
                 return self.send_json(200, {"post": format_post_for_user(post, user, users_by_id)})
 
-            # Student marks notification(s) as read
+            # Mark notification(s) as read (Student or Admin inbox)
             if path == "/api/student/notifications/read":
                 ntfs = ensure_notifications(db)
                 uid = user["id"]
+                is_admin_user = user.get("role") == "admin"
                 mark_all = bool(body.get("all"))
                 target_id = str(body.get("id") or "").strip()
                 changed = False
@@ -4169,13 +4340,20 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                     if not isinstance(n, dict) or n.get("status") != "sent":
                         continue
                     if mark_all or (target_id and n.get("id") == target_id):
-                        if is_student_targeted_by_notification(n, user, db):
+                        matched = (
+                            n.get("audience") == "admin"
+                            if is_admin_user
+                            else is_student_targeted_by_notification(n, user, db)
+                        )
+                        if matched:
                             rb = n.setdefault("readBy", [])
                             if uid not in rb:
                                 rb.append(uid)
                                 changed = True
                 if changed:
                     save_db(db, keys=["notifications"])
+                if is_admin_user:
+                    return self.send_json(200, format_notifications_for_admin_inbox(user, db))
                 return self.send_json(200, format_notifications_for_student(user, db))
 
             # Student registers / removes browser Web Push subscription

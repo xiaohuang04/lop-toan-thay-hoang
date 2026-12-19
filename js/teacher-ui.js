@@ -4961,6 +4961,17 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
     init: refresh,
     getExams: () => state.data.exams || [],
     openSmartImportModal,
+    openNotificationTarget: async (ntf) => {
+      examRunner.cleanup();
+      state.editingExam = null;
+      state.inRunner = false;
+      state.subTab = 'assignments';
+      await refresh();
+      const asgId = ntf?.linkedAssignmentId || '';
+      if (asgId) {
+        openAssignmentSubmissionsModal(asgId);
+      }
+    },
     goHome: () => {
       examRunner.cleanup();
       state.editingExam = null;

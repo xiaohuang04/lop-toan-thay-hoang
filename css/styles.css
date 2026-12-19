@@ -20038,6 +20038,11 @@ body:has(#panel-review.active) {
   color: #15803d;
 }
 
+.ntf-tag-submission {
+  background: #ecfdf5;
+  color: #047857;
+}
+
 .ntf-card-btns {
   display: flex;
   flex-wrap: wrap;
@@ -34561,4 +34566,65 @@ body.sg-fullscreen-lock {
   color: #1d4ed8;
   font-size: 0.82rem;
   font-weight: 700;
+}
+
+/* =========================================================
+   GLOBAL FLOATING BACK-TO-TOP ICON BUTTON
+   ========================================================= */
+.back-to-top-btn {
+  position: fixed;
+  right: 22px;
+  bottom: 22px;
+  z-index: 85;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: #1e293b;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.06);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(14px) scale(0.92);
+  transition: opacity 0.22s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.back-to-top-btn.is-visible {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0) scale(1);
+}
+
+.back-to-top-btn:hover {
+  background: #ffffff;
+  border-color: rgba(37, 99, 235, 0.35);
+  color: #2563eb;
+  transform: translateY(-2px) scale(1.03);
+  box-shadow: 0 12px 28px rgba(37, 99, 235, 0.18), 0 3px 8px rgba(15, 23, 42, 0.08);
+}
+
+.back-to-top-btn:active {
+  transform: translateY(0) scale(0.94);
+}
+
+@media (max-width: 768px) {
+  .back-to-top-btn {
+    right: 12px;
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+    width: 34px;
+    height: 34px;
+    background: rgba(255, 255, 255, 0.86);
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12);
+  }
+  .back-to-top-btn svg {
+    width: 16px;
+    height: 16px;
+  }
 }
