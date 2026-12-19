@@ -1,14 +1,14 @@
-import { api, setToken } from './api.js?v=20261218g';
-import { createExamRunner } from './exam-runner.js?v=20261218a';
-import { createTeacherController } from './teacher-ui.js?v=20261218f';
+import { api, setToken } from './api.js?v=20261219b';
+import { createExamRunner } from './exam-runner.js?v=20261219b';
+import { createTeacherController } from './teacher-ui.js?v=20261219b';
 import { createLatexBankController } from './latex-bank.js?v=20261218f';
-import { createStudentController } from './student-ui.js?v=20261218g';
+import { createStudentController } from './student-ui.js?v=20261219b';
 import {
   registerPwaServiceWorker,
   createStudentNotificationBell,
 } from './notifications-client.js?v=20261205a';
 import { createHtmlLabController } from './html-lab.js?v=20261218b';
-import { createGameHubController } from './game-hub.js?v=20261218p';
+import { createGameHubController } from './game-hub.js?v=20261219a';
 import { createTeachingLogController } from './teaching-log.js?v=20261218b';
 import { createGradebookController } from './gradebook.js?v=20261218b';
 import { createLectureSlidesController } from './lecture-slides.js?v=20261216q';

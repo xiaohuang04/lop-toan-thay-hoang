@@ -169,6 +169,9 @@ export const api = {
   saveAssignmentDraft: (asgId, payload) =>
     request(`/api/student/assignments/${encodeURIComponent(asgId)}/draft`, { method: 'PUT', body: payload }),
   submitExam: (payload) => request('/api/student/submissions', { method: 'POST', body: payload }),
+  gradeEssayPreview: (payload) => request('/api/exams/grade-essay', { method: 'POST', body: payload }),
+  regradeSubmissionEssay: (subId) =>
+    request(`/api/submissions/${encodeURIComponent(subId)}/grade-essay`, { method: 'POST', body: {} }),
 
   // Interactive HTML Models
   getModels: () => request('/api/models?summary=1'),

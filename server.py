@@ -31,6 +31,7 @@ from gemini_pdf import (
     DEFAULT_GEMINI_MODEL,
     GeminiPdfError,
     classify_bank_questions_with_gemini,
+    grade_part4_essay_with_gemini,
     parse_pdf_with_gemini,
     resolve_gemini_config,
     test_gemini_connection,
@@ -3771,6 +3772,9 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 draft_key = f"{asg_id}:{user['id']}"
                 raw_answers = body.get("answers") if isinstance(body.get("answers"), dict) else {}
                 raw_flagged = body.get("flagged") if isinstance(body.get("flagged"), list) else []
+                p4_img = raw_answers.get("part4Image")
+                if not isinstance(p4_img, str) or len(p4_img) > 2_800_000:
+                    p4_img = ""
                 draft_rec = {
                     "assignmentId": asg_id,
                     "studentId": user["id"],
@@ -3778,6 +3782,7 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                         "part1": raw_answers.get("part1") if isinstance(raw_answers.get("part1"), dict) else {},
                         "part2": raw_answers.get("part2") if isinstance(raw_answers.get("part2"), dict) else {},
                         "part3": raw_answers.get("part3") if isinstance(raw_answers.get("part3"), dict) else {},
+                        "part4Image": p4_img,
                     },
                     "flagged": [str(x) for x in raw_flagged][:200],
                     "answeredCount": max(0, int(body.get("answeredCount") or 0)),
@@ -3790,7 +3795,7 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 save_db(db, keys=["assignment_drafts"])
                 return self.send_json(200, {"ok": True, "draft": draft_rec})
 
-            # Student submits exam
+            # Student submits exam (with automatic Gemini 4 Hydrogen AI grading for Part IV essay photo)
             if path == "/api/student/submissions":
                 asg_id = str(body.get("assignmentId", ""))
                 asg = next((a for a in db["assignments"] if a["id"] == asg_id), None)
@@ -3808,6 +3813,88 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                     if existing and not asg.get("allowRetake", False):
                         return self.send_json(400, {"error": "Bạn đã nộp bài này rồi (không cho phép làm lại)."})
 
+                exam_ref = next((e for e in db.get("exams", []) if e.get("id") == asg.get("examId")), None)
+                effective_exam = body.get("examSnapshot") if isinstance(body.get("examSnapshot"), dict) else exam_ref
+                answers_in = body.get("answers") if isinstance(body.get("answers"), dict) else {"part1": {}, "part2": {}, "part3": {}}
+                res_obj = body.get("result") if isinstance(body.get("result"), dict) else {}
+
+                p4_questions = (effective_exam.get("part4") if isinstance(effective_exam, dict) else None) or []
+                p4_img = str(answers_in.get("part4Image") or "").strip()
+                essay_warning = ""
+                if p4_questions:
+                    def_p4_pts = float((effective_exam.get("scoring") or {}).get("part4PerQuestion") or 1.0) if isinstance(effective_exam, dict) else 1.0
+                    p4_max_calc = round(sum(float(q.get("maxPoints") or def_p4_pts or 1.0) for q in p4_questions if isinstance(q, dict)), 2)
+                    if p4_img:
+                        ai_cfg = resolve_gemini_config(db)
+                        try:
+                            p4_res = grade_part4_essay_with_gemini(
+                                p4_questions,
+                                p4_img,
+                                api_key=ai_cfg["apiKey"],
+                                preferred_model="gemini-4-hydrogen",
+                                default_points_per_q=def_p4_pts,
+                            )
+                        except GeminiPdfError as gerr:
+                            essay_warning = gerr.args[0] if gerr.args else "Không thể chấm Phần IV bằng AI lúc này."
+                            p4_res = {
+                                "score": 0.0,
+                                "max": p4_max_calc,
+                                "total": len(p4_questions),
+                                "gradedByAi": False,
+                                "modelUsed": "",
+                                "status": "pending_ai",
+                                "error": essay_warning,
+                                "overallNote": essay_warning,
+                                "details": [
+                                    {
+                                        "id": str(q.get("id") or f"p4-{i}"),
+                                        "percent": 0,
+                                        "earned": 0.0,
+                                        "max": round(float(q.get("maxPoints") or def_p4_pts or 1.0), 2),
+                                        "studentSummary": "",
+                                        "feedback": "Chờ AI chấm lại.",
+                                    }
+                                    for i, q in enumerate(p4_questions, start=1)
+                                    if isinstance(q, dict)
+                                ],
+                            }
+                    else:
+                        p4_res = {
+                            "score": 0.0,
+                            "max": p4_max_calc,
+                            "total": len(p4_questions),
+                            "gradedByAi": False,
+                            "modelUsed": "",
+                            "status": "no_image",
+                            "overallNote": "Học sinh chưa tải ảnh bài làm Phần IV.",
+                            "details": [
+                                {
+                                    "id": str(q.get("id") or f"p4-{i}"),
+                                    "percent": 0,
+                                    "earned": 0.0,
+                                    "max": round(float(q.get("maxPoints") or def_p4_pts or 1.0), 2),
+                                    "studentSummary": "",
+                                    "feedback": "Chưa tải ảnh bài làm Phần IV.",
+                                }
+                                for i, q in enumerate(p4_questions, start=1)
+                                if isinstance(q, dict)
+                            ],
+                        }
+                    res_obj["part4"] = p4_res
+                    p1_s = float((res_obj.get("part1") or {}).get("score") or 0)
+                    p2_s = float((res_obj.get("part2") or {}).get("score") or 0)
+                    p3_s = float((res_obj.get("part3") or {}).get("score") or 0)
+                    p4_s = float(p4_res.get("score") or 0)
+                    p1_m = float((res_obj.get("part1") or {}).get("max") or 0)
+                    p2_m = float((res_obj.get("part2") or {}).get("max") or 0)
+                    p3_m = float((res_obj.get("part3") or {}).get("max") or 0)
+                    p4_m = float(p4_res.get("max") or 0)
+                    new_tot = round(p1_s + p2_s + p3_s + p4_s, 2)
+                    new_max = round(p1_m + p2_m + p3_m + p4_m, 2)
+                    res_obj["totalScore"] = new_tot
+                    res_obj["maxScore"] = new_max
+                    res_obj["percent"] = round((new_tot / new_max) * 100) if new_max > 0 else 0
+
                 sub = {
                     "id": gen_id("sub"),
                     "assignmentId": asg_id,
@@ -3818,8 +3905,8 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                     "studentName": user["fullName"],
                     "studentClass": user.get("className", ""),
                     "studentCode": user.get("studentCode", ""),
-                    "answers": body.get("answers", {"part1": {}, "part2": {}, "part3": {}}),
-                    "result": body.get("result", {}),
+                    "answers": answers_in,
+                    "result": res_obj,
                     "examSnapshot": body.get("examSnapshot"),
                     "elapsedSeconds": int(body.get("elapsedSeconds", 0)),
                     "submittedAt": now_iso(),
@@ -3829,7 +3916,6 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 if isinstance(db.get("assignment_drafts"), dict):
                     draft_removed = db["assignment_drafts"].pop(f"{asg_id}:{user['id']}", None) is not None
                 asg_type = str(asg.get("assignmentType") or "homework")
-                res_obj = sub.get("result") if isinstance(sub.get("result"), dict) else {}
                 raw_score = res_obj.get("totalScore")
                 raw_max = res_obj.get("maxScore") or 10
                 score_10 = None
@@ -3852,7 +3938,69 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 if seed_reward:
                     save_keys.append("sky_garden")
                 save_db(db, keys=save_keys)
-                return self.send_json(201, {"submission": sub, "seedReward": seed_reward})
+                return self.send_json(201, {"submission": sub, "seedReward": seed_reward, "essayWarning": essay_warning})
+
+            # Preview / Standalone AI Essay Grading (Admin test preview)
+            if path == "/api/exams/grade-essay":
+                if user.get("role") != "admin":
+                    return self.send_json(403, {"error": "Chỉ giáo viên mới có quyền chấm thử tự luận."})
+                p4_qs = body.get("part4") if isinstance(body.get("part4"), list) else []
+                p4_img = str(body.get("part4Image") or "").strip()
+                ai_cfg = resolve_gemini_config(db)
+                try:
+                    p4_res = grade_part4_essay_with_gemini(
+                        p4_qs,
+                        p4_img,
+                        api_key=ai_cfg["apiKey"],
+                        preferred_model="gemini-4-hydrogen",
+                    )
+                    return self.send_json(200, {"part4": p4_res})
+                except GeminiPdfError as gerr:
+                    return self.send_json(gerr.http_status, {"error": str(gerr), "code": gerr.code})
+
+            # Re-grade Part IV Essay on an existing submission (Admin or owner if pending_ai)
+            if path.startswith("/api/submissions/") and path.endswith("/grade-essay"):
+                sub_id = path[len("/api/submissions/"):-len("/grade-essay")].strip("/")
+                sub = next((s for s in db.get("submissions", []) if s.get("id") == sub_id), None)
+                if not sub:
+                    return self.send_json(404, {"error": "Không tìm thấy bài nộp."})
+                is_owner_sub = str(sub.get("studentId") or "") == str(user.get("id") or "")
+                if user.get("role") != "admin" and not is_owner_sub:
+                    return self.send_json(403, {"error": "Không có quyền chấm lại bài nộp này."})
+                exam_ref = sub.get("examSnapshot") if isinstance(sub.get("examSnapshot"), dict) else next((e for e in db.get("exams", []) if e.get("id") == sub.get("examId")), None)
+                p4_qs = (exam_ref.get("part4") if isinstance(exam_ref, dict) else None) or []
+                p4_img = str((sub.get("answers") or {}).get("part4Image") or "").strip()
+                if not p4_qs:
+                    return self.send_json(400, {"error": "Đề thi này không có câu tự luận Phần IV."})
+                if not p4_img:
+                    return self.send_json(400, {"error": "Bài nộp này chưa có ảnh Phần IV để chấm."})
+                ai_cfg = resolve_gemini_config(db)
+                try:
+                    p4_res = grade_part4_essay_with_gemini(
+                        p4_qs,
+                        p4_img,
+                        api_key=ai_cfg["apiKey"],
+                        preferred_model="gemini-4-hydrogen",
+                    )
+                except GeminiPdfError as gerr:
+                    return self.send_json(gerr.http_status, {"error": str(gerr), "code": gerr.code})
+                res_obj = sub.setdefault("result", {})
+                res_obj["part4"] = p4_res
+                p1_s = float((res_obj.get("part1") or {}).get("score") or 0)
+                p2_s = float((res_obj.get("part2") or {}).get("score") or 0)
+                p3_s = float((res_obj.get("part3") or {}).get("score") or 0)
+                p4_s = float(p4_res.get("score") or 0)
+                p1_m = float((res_obj.get("part1") or {}).get("max") or 0)
+                p2_m = float((res_obj.get("part2") or {}).get("max") or 0)
+                p3_m = float((res_obj.get("part3") or {}).get("max") or 0)
+                p4_m = float(p4_res.get("max") or 0)
+                new_tot = round(p1_s + p2_s + p3_s + p4_s, 2)
+                new_max = round(p1_m + p2_m + p3_m + p4_m, 2)
+                res_obj["totalScore"] = new_tot
+                res_obj["maxScore"] = new_max
+                res_obj["percent"] = round((new_tot / new_max) * 100) if new_max > 0 else 0
+                save_db(db, keys=["submissions"])
+                return self.send_json(200, {"submission": sub})
 
             # Sky Garden 3D — POST Actions
             if path == "/api/sky-garden/open-box":
@@ -4946,6 +5094,9 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 draft_key = f"{asg_id}:{user['id']}"
                 raw_answers = body.get("answers") if isinstance(body.get("answers"), dict) else {}
                 raw_flagged = body.get("flagged") if isinstance(body.get("flagged"), list) else []
+                p4_img = raw_answers.get("part4Image")
+                if not isinstance(p4_img, str) or len(p4_img) > 2_800_000:
+                    p4_img = ""
                 draft_rec = {
                     "assignmentId": asg_id,
                     "studentId": user["id"],
@@ -4953,6 +5104,7 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                         "part1": raw_answers.get("part1") if isinstance(raw_answers.get("part1"), dict) else {},
                         "part2": raw_answers.get("part2") if isinstance(raw_answers.get("part2"), dict) else {},
                         "part3": raw_answers.get("part3") if isinstance(raw_answers.get("part3"), dict) else {},
+                        "part4Image": p4_img,
                     },
                     "flagged": [str(x) for x in raw_flagged][:200],
                     "answeredCount": max(0, int(body.get("answeredCount") or 0)),

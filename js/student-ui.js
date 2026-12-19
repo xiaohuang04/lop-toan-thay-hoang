@@ -8,7 +8,7 @@ import {
   parseVnDateTime,
   getDeadlineStatus,
 } from './exam-engine.js?v=20261218b';
-import { renderFeedList, bindFeedEvents, openPdfViewerModal } from './classroom-feed.js?v=20261218d';
+import { renderFeedList, bindFeedEvents, openPdfViewerModal } from './classroom-feed.js?v=20261219b';
 
 function formatVnd(amount) {
   const n = Math.max(0, Math.round(Number(amount) || 0));
@@ -509,10 +509,13 @@ export function createStudentController({ rootEl, examRunner, uiHelpers, onUserU
                     </div>
                     ${asg.note ? `<div class="feed-asg-note" style="margin-top:8px;"><span class="feed-asg-note-ico" aria-hidden="true">!</span><span>${escapeHtml(asg.note)}</span></div>` : ''}
                   </div>
-                  <div style="display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end;">
+                  <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; justify-content:flex-end;">
                     ${
                       latestSub
-                        ? `<span class="badge badge-success">Đã nộp • ${formatScoreVN(latestSub.result?.totalScore ?? 0)}/${formatScoreVN(latestSub.result?.maxScore ?? 10)}đ</span>`
+                        ? `<span class="feed-score-highlight">
+                             <span class="fsh-lbl">Đã nộp</span>
+                             <strong class="fsh-val">${formatScoreVN(latestSub.result?.totalScore ?? 0)}<small>/${formatScoreVN(latestSub.result?.maxScore ?? 10)}đ</small></strong>
+                           </span>`
                         : hasDraftProgress
                           ? `<span class="badge badge-warning">Đang làm dở • ${draftDone}${draftTotal ? `/${draftTotal}` : ''} câu</span>`
                           : ''
@@ -527,7 +530,7 @@ export function createStudentController({ rootEl, examRunner, uiHelpers, onUserU
                   <div class="exam-meta-inline" style="flex-wrap:wrap;">
                     ${asg.openAt ? `<span><strong>Mở đề:</strong> ${escapeHtml(formatDateTimeVN(asg.openAt))}</span>` : ''}
                     <span><strong>${asgType === 'test' ? 'Đóng đề / Hạn nộp:' : 'Hạn nộp:'}</strong> ${asg.dueAt ? escapeHtml(formatDateTimeVN(asg.dueAt)) : 'Không giới hạn'}</span>
-                    <span>• ${asg.timedMode ? `<strong>Tính giờ:</strong> ${Number(asg.durationMinutes || ex.durationMinutes || 45)} phút` : '<strong>Tự lưu tiến độ</strong> (không tính giờ)'}</span>
+                    ${asg.timedMode ? `<span>• <strong>Tính giờ:</strong> ${Number(asg.durationMinutes || ex.durationMinutes || 45)} phút</span>` : ''}
                   </div>
                   <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
                     ${
@@ -542,7 +545,7 @@ export function createStudentController({ rootEl, examRunner, uiHelpers, onUserU
                     }
                     ${
                       latestSub
-                        ? `<button class="btn btn-secondary btn-sm" data-review-sub="${latestSub.id}">Xem lại bài &amp; Lời giải</button>`
+                        ? `<button class="btn btn-secondary btn-sm" data-review-sub="${latestSub.id}">Xem lại</button>`
                         : ''
                     }
                     ${
@@ -573,7 +576,7 @@ export function createStudentController({ rootEl, examRunner, uiHelpers, onUserU
             <tr>
               <th>Đề thi / Bài tập</th>
               <th>Điểm tổng</th>
-              <th>Chi tiết (P.I / P.II / P.III)</th>
+              <th>Chi tiết điểm</th>
               <th>Thời gian làm</th>
               <th>Thời điểm nộp</th>
               <th style="text-align:right;">Xem lại</th>
@@ -586,19 +589,20 @@ export function createStudentController({ rootEl, examRunner, uiHelpers, onUserU
                 : submissions
                     .map((s) => {
                       const r = s.result || {};
+                      const hasP4 = Boolean(r.part4 && Number(r.part4.total || 0) > 0);
                       return `
                         <tr>
                           <td><strong>${escapeHtml(s.assignmentTitle)}</strong></td>
-                          <td><span class="badge badge-p1" style="font-size:0.86rem;">${formatScoreVN(r.totalScore ?? 0)} / ${formatScoreVN(r.maxScore ?? 10)}đ</span></td>
+                          <td><span class="feed-score-highlight is-compact"><strong class="fsh-val">${formatScoreVN(r.totalScore ?? 0)}<small>/${formatScoreVN(r.maxScore ?? 10)}đ</small></strong></span></td>
                           <td style="font-size:0.82rem; color:var(--text-secondary);">
                             P.I: <strong>${formatScoreVN(r.part1?.score ?? 0)}</strong> •
                             P.II: <strong>${formatScoreVN(r.part2?.score ?? 0)}</strong> •
-                            P.III: <strong>${formatScoreVN(r.part3?.score ?? 0)}</strong>
+                            P.III: <strong>${formatScoreVN(r.part3?.score ?? 0)}</strong>${hasP4 ? ` • P.IV: <strong>${formatScoreVN(r.part4?.score ?? 0)}</strong>` : ''}
                           </td>
                           <td>${formatTime(s.elapsedSeconds)}</td>
                           <td style="font-size:0.82rem; color:var(--text-muted);">${escapeHtml(formatDateTimeVN(s.submittedAt))}</td>
                           <td style="text-align:right;">
-                            <button class="btn btn-secondary btn-sm" data-review-sub="${s.id}">Xem đáp án &amp; lời giải</button>
+                            <button class="btn btn-secondary btn-sm" data-review-sub="${s.id}">Xem lại</button>
                           </td>
                         </tr>
                       `;
@@ -822,6 +826,7 @@ export function createStudentController({ rootEl, examRunner, uiHelpers, onUserU
                   'success'
                 );
               }
+              return res;
             },
             onExit: async () => {
               state.inRunner = false;
@@ -848,6 +853,8 @@ export function createStudentController({ rootEl, examRunner, uiHelpers, onUserU
       exam,
       answers: sub.answers,
       result: sub.result,
+      submissionId: sub.id,
+      canRegradeEssay: false,
       studentName: sub.studentName,
       studentClass: sub.studentClass,
       elapsedSeconds: sub.elapsedSeconds,

@@ -391,8 +391,7 @@ function renderPostLinkedAssignmentZone(post, { isAdmin = false, assignmentsById
           </div>
           <div class="feed-asg-title">${escapeHtml(exam?.title || asg.title)}</div>
           <div class="feed-asg-sub">
-            ${asg.timedMode ? `Tính giờ: ${durationMins} phút` : 'Không giới hạn giờ · Tự lưu tiến độ'}
-            ${asg.dueAt ? ` • Hạn nộp: <strong>${escapeHtml(formatDateTimeVN(asg.dueAt))}</strong>` : ' • Hạn nộp: <strong>Không giới hạn</strong>'}
+            ${asg.timedMode ? `Tính giờ: ${durationMins} phút • ` : ''}Hạn nộp: <strong>${asg.dueAt ? escapeHtml(formatDateTimeVN(asg.dueAt)) : 'Không giới hạn'}</strong>
           </div>
           ${asg.note ? `<div class="feed-asg-note"><span class="feed-asg-note-ico" aria-hidden="true">!</span><span>${escapeHtml(asg.note)}</span></div>` : ''}
         </div>
@@ -431,7 +430,10 @@ function renderPostLinkedAssignmentZone(post, { isAdmin = false, assignmentsById
           </span>
           ${
             latestSub
-              ? `<span class="badge badge-success">Đã nộp • ${formatScoreVN(latestSub.result?.totalScore ?? 0)}/${formatScoreVN(latestSub.result?.maxScore ?? 10)}đ</span>`
+              ? `<span class="feed-score-highlight">
+                   <span class="fsh-lbl">Đã nộp</span>
+                   <strong class="fsh-val">${formatScoreVN(latestSub.result?.totalScore ?? 0)}<small>/${formatScoreVN(latestSub.result?.maxScore ?? 10)}đ</small></strong>
+                 </span>`
               : hasDraftProgress
                 ? `<span class="badge badge-warning">Đang làm dở • ${Number(myDraft.answeredCount || 0)} câu</span>`
                 : `<span class="badge ${stuDueCls}">${escapeHtml(stuDueLbl)}</span>`
@@ -439,8 +441,7 @@ function renderPostLinkedAssignmentZone(post, { isAdmin = false, assignmentsById
         </div>
         <div class="feed-asg-title">${escapeHtml(asg.title || exam?.title || 'Đề luyện tập online')}</div>
         <div class="feed-asg-sub">
-          ${asg.timedMode ? `Thời gian làm: ${durationMins} phút` : 'Không giới hạn giờ · Tự lưu tiến độ'}
-          ${asg.dueAt ? ` • Hạn nộp: <strong>${escapeHtml(formatDateTimeVN(asg.dueAt))}</strong>` : ' • Hạn nộp: <strong>Không giới hạn</strong>'}
+          ${asg.timedMode ? `Thời gian làm: ${durationMins} phút • ` : ''}Hạn nộp: <strong>${asg.dueAt ? escapeHtml(formatDateTimeVN(asg.dueAt)) : 'Không giới hạn'}</strong>
         </div>
         ${asg.note ? `<div class="feed-asg-note"><span class="feed-asg-note-ico" aria-hidden="true">!</span><span>${escapeHtml(asg.note)}</span></div>` : ''}
       </div>
@@ -452,7 +453,7 @@ function renderPostLinkedAssignmentZone(post, { isAdmin = false, assignmentsById
         }
         ${
           latestSub
-            ? `<button type="button" class="btn btn-secondary btn-sm" data-feed-review-sub="${escapeAttr(latestSub.id)}">Xem lại bài &amp; Lời giải</button>`
+            ? `<button type="button" class="btn btn-secondary btn-sm" data-feed-review-sub="${escapeAttr(latestSub.id)}">Xem lại</button>`
             : canStart
               ? `<button type="button" class="btn btn-primary btn-sm btn-start-exam" data-feed-take-asg="${escapeAttr(asg.id)}"><span>${hasDraftProgress ? 'Làm tiếp' : 'Bắt đầu'}</span><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7.5 5.65A1.5 1.5 0 0 1 9.78 4.38l10.22 6.35a1.5 1.5 0 0 1 0 2.54L9.78 19.62A1.5 1.5 0 0 1 7.5 18.35V5.65Z"/></svg></button>`
               : notOpen

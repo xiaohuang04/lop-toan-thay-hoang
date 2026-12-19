@@ -731,9 +731,24 @@ export function gradeExam(exam, answers) {
   });
   const p3Max = (exam.part3 || []).length * scoring.part3PerQuestion;
 
+  const p4List = Array.isArray(exam.part4) ? exam.part4 : [];
+  const defaultP4PerQ = Number(scoring.part4PerQuestion) || 1.0;
+  const p4Details = p4List.map((q) => {
+    const qMax = Number(q.maxPoints) > 0 ? Number(q.maxPoints) : defaultP4PerQ;
+    return {
+      id: q.id,
+      percent: 0,
+      earned: 0,
+      max: qMax,
+      studentSummary: '',
+      feedback: '',
+    };
+  });
+  const p4Max = p4Details.reduce((acc, d) => acc + d.max, 0);
+
   const round2 = (n) => Math.round(n * 100) / 100;
   const totalScore = round2(p1Score + p2Score + p3Score);
-  const maxScore = round2(p1Max + p2Max + p3Max);
+  const maxScore = round2(p1Max + p2Max + p3Max + p4Max);
 
   return {
     totalScore,
@@ -750,5 +765,14 @@ export function gradeExam(exam, answers) {
       details: p2Details,
     },
     part3: { score: round2(p3Score), max: round2(p3Max), correct: p3Correct, total: (exam.part3 || []).length, details: p3Details },
+    part4: {
+      score: 0,
+      max: round2(p4Max),
+      total: p4List.length,
+      gradedByAi: false,
+      modelUsed: '',
+      status: p4List.length > 0 ? (answers?.part4Image ? 'pending_ai' : 'no_image') : 'none',
+      details: p4Details,
+    },
   };
 }

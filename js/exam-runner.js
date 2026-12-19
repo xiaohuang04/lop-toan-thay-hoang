@@ -8,7 +8,8 @@ import {
   formatShortAnswerSlots,
   prepareExamInstance,
   gradeExam,
-} from './exam-engine.js?v=20261216p';
+} from './exam-engine.js?v=20261219b';
+import { api } from './api.js?v=20261219b';
 import { renderFlipClockHtml, updateFlipClock } from './ux-effects.js?v=20261125l';
 
 export function createExamRunner({ rootEl, uiHelpers }) {
@@ -57,7 +58,7 @@ export function createExamRunner({ rootEl, uiHelpers }) {
     violations: 0,
     shuffle: false,
     timedMode: true,
-    answers: { part1: {}, part2: {}, part3: {} },
+    answers: { part1: {}, part2: {}, part3: {}, part4Image: '' },
     flagged: new Set(),
     filter: 'all',
     secondsLeft: 0,
@@ -65,6 +66,8 @@ export function createExamRunner({ rootEl, uiHelpers }) {
     warned5Min: false,
     elapsedSeconds: 0,
     result: null,
+    submissionId: '',
+    canRegradeEssay: false,
     showSolutions: true,
     onSubmitPersist: null,
     onSaveDraft: null,
@@ -72,6 +75,84 @@ export function createExamRunner({ rootEl, uiHelpers }) {
     onRetry: null,
     studentId: '',
   };
+
+  function compressEssayImageFile(file) {
+    return new Promise((resolve, reject) => {
+      if (!file || !file.type?.startsWith('image/')) {
+        reject(new Error('Vui lòng chọn đúng tệp ảnh (JPG, PNG, WEBP).'));
+        return;
+      }
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Không thể đọc tệp ảnh này.'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('Ảnh bị lỗi hoặc không được trình duyệt hỗ trợ.'));
+        img.onload = () => {
+          const maxDim = 1480;
+          let w = img.naturalWidth || img.width || 1200;
+          let h = img.naturalHeight || img.height || 1200;
+          if (w > maxDim || h > maxDim) {
+            const scale = maxDim / Math.max(w, h);
+            w = Math.max(1, Math.round(w * scale));
+            h = Math.max(1, Math.round(h * scale));
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+          resolve(dataUrl);
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  let aiWaitTimerId = null;
+  function showAiGradingOverlay(titleText = 'Đang chấm Phần IV (Tự luận) bằng AI...') {
+    hideAiGradingOverlay();
+    let secs = 0;
+    const ov = document.createElement('div');
+    ov.id = 'aiEssayGradingOverlay';
+    ov.className = 'ai-grade-overlay';
+    ov.innerHTML = `
+      <div class="ai-grade-card">
+        <div class="ai-grade-spinner" aria-hidden="true"></div>
+        <h3>${escapeHtml(titleText)}</h3>
+        <p>Hệ thống đang đọc ảnh bài làm và chấm điểm chi tiết theo % hướng giải (ưu tiên <strong>Gemini 4 Hydrogen</strong>). Vui lòng đợi trong giây lát, không đóng trang.</p>
+        <div class="ai-grade-elapsed">Thời gian chờ: <strong id="aiGradeSec">0s</strong></div>
+      </div>
+    `;
+    document.body.appendChild(ov);
+    aiWaitTimerId = setInterval(() => {
+      secs += 1;
+      const el = document.getElementById('aiGradeSec');
+      if (el) el.textContent = `${secs}s`;
+    }, 1000);
+  }
+
+  function hideAiGradingOverlay() {
+    if (aiWaitTimerId) {
+      clearInterval(aiWaitTimerId);
+      aiWaitTimerId = null;
+    }
+    document.getElementById('aiEssayGradingOverlay')?.remove();
+  }
+
+  function openEssayImageLightbox(srcUrl) {
+    if (!srcUrl) return;
+    openModal({
+      title: 'Ảnh bài làm Phần IV (Tự luận)',
+      wide: true,
+      bodyHtml: `<div style="text-align:center; max-height:76vh; overflow:auto;"><img src="${escapeAttr(srcUrl)}" alt="Ảnh bài làm tự luận" style="max-width:100%; height:auto; border-radius:12px; box-shadow:0 6px 24px rgba(15,23,42,0.14);" /></div>`,
+      footerHtml: `<button type="button" class="btn btn-primary" id="btnCloseEssayZoom">Đóng</button>`,
+      onMount: (m) => m.querySelector('#btnCloseEssayZoom')?.addEventListener('click', closeModal),
+    });
+  }
 
   function getDraftStorageKey() {
     const asgId = state.assignment?.id || '';
@@ -107,6 +188,7 @@ export function createExamRunner({ rootEl, uiHelpers }) {
         part1: { ...(state.answers.part1 || {}) },
         part2: JSON.parse(JSON.stringify(state.answers.part2 || {})),
         part3: { ...(state.answers.part3 || {}) },
+        part4Image: state.answers.part4Image || '',
       },
       flagged: Array.from(state.flagged || []),
       answeredCount: done,
@@ -468,7 +550,10 @@ export function createExamRunner({ rootEl, uiHelpers }) {
       part1: { ...(activeDraft?.answers?.part1 || {}) },
       part2: JSON.parse(JSON.stringify(activeDraft?.answers?.part2 || {})),
       part3: { ...(activeDraft?.answers?.part3 || {}) },
+      part4Image: activeDraft?.answers?.part4Image || '',
     };
+    state.submissionId = '';
+    state.canRegradeEssay = false;
     state.flagged = new Set(Array.isArray(activeDraft?.flagged) ? activeDraft.flagged : []);
     state.filter = 'all';
     state.result = null;
@@ -530,6 +615,8 @@ export function createExamRunner({ rootEl, uiHelpers }) {
     exam,
     answers,
     result = null,
+    submissionId = '',
+    canRegradeEssay = false,
     studentName = 'Thí sinh',
     studentClass = '',
     elapsedSeconds = 0,
@@ -543,7 +630,9 @@ export function createExamRunner({ rootEl, uiHelpers }) {
     state.assignment = assignment;
     state.studentName = studentName;
     state.studentClass = studentClass;
-    state.answers = answers || { part1: {}, part2: {}, part3: {} };
+    state.submissionId = submissionId || '';
+    state.canRegradeEssay = Boolean(canRegradeEssay);
+    state.answers = answers || { part1: {}, part2: {}, part3: {}, part4Image: '' };
     state.result = result && result.part1 ? result : gradeExam(exam, state.answers);
     state.elapsedSeconds = elapsedSeconds || 0;
     state.filter = 'all';
@@ -580,6 +669,7 @@ export function createExamRunner({ rootEl, uiHelpers }) {
     const p1ResultMap = new Map(res ? res.part1.details.map((d) => [d.id, d]) : []);
     const p2ResultMap = new Map(res ? res.part2.details.map((d) => [d.id, d]) : []);
     const p3ResultMap = new Map(res ? res.part3.details.map((d) => [d.id, d]) : []);
+    const p4ResultMap = new Map(res?.part4?.details ? res.part4.details.map((d) => [d.id, d]) : []);
 
     const p4List = Array.isArray(ex.part4) ? ex.part4 : [];
     const showP1 = state.filter === 'all' || state.filter === 'part1' || state.filter === 'flagged';
@@ -734,7 +824,9 @@ export function createExamRunner({ rootEl, uiHelpers }) {
                   <div class="part-banner part-4">
                     <div class="part-banner-title" style="margin-bottom:0;">PHẦN IV. Câu hỏi tự luận</div>
                   </div>
-                  ${visibleP4.map(({ q, i }) => renderPart4Card(q, i, isReview, startNum)).join('')}
+                  ${isReview ? renderPart4ReviewUploadSummary(res) : ''}
+                  ${visibleP4.map(({ q, i }) => renderPart4Card(q, i, isReview, p4ResultMap.get(q.id), startNum)).join('')}
+                  ${!isReview ? renderPart4UploadCard(p4List.length) : ''}
                 `
                 : ''
             }
@@ -854,7 +946,7 @@ export function createExamRunner({ rootEl, uiHelpers }) {
                   <div class="omr-part-title">Phần IV (${p4List.length} câu)</div>
                   <div class="omr-grid omr-grid-wide">
                     ${p4List
-                      .map((q, i) => `<button class="omr-cell ${getOmrCellClass('part4', q.id, isReview, null)}" data-jump="q-${q.id}" data-omr="${q.id}">IV.${startNum + i}</button>`)
+                      .map((q, i) => `<button class="omr-cell ${getOmrCellClass('part4', q.id, isReview, p4ResultMap.get(q.id))}" data-jump="q-${q.id}" data-omr="${q.id}">IV.${startNum + i}</button>`)
                       .join('')}
                   </div>
                 `
@@ -914,9 +1006,16 @@ export function createExamRunner({ rootEl, uiHelpers }) {
   }
 
   function renderResultHero(res) {
-    if (!res || (res.maxScore === 0 && (state.exam?.part4?.length || 0) > 0)) {
-      return '';
-    }
+    if (!res) return '';
+    const hasP4 = Boolean(res.part4 && Number(res.part4.total || 0) > 0);
+    if (res.maxScore === 0 && hasP4) return '';
+    const p4StatusTxt = !hasP4
+      ? ''
+      : res.part4.gradedByAi
+        ? `AI chấm (${res.part4.modelUsed || 'Gemini'})`
+        : res.part4.status === 'pending_ai'
+          ? 'Chờ AI chấm lại'
+          : 'Chưa nộp ảnh';
     return `
       <div class="result-hero">
         <div class="score-ring" style="--score-pct:${res.percent}%">
@@ -929,26 +1028,48 @@ export function createExamRunner({ rootEl, uiHelpers }) {
           <div class="result-hero-badges">
             <span class="badge badge-success">Đã chấm điểm</span>
             <span class="badge badge-neutral">Thời gian làm: ${formatTime(state.elapsedSeconds)}</span>
+            ${hasP4 && res.part4.gradedByAi ? `<span class="badge badge-p2">Phần IV chấm bởi ${escapeHtml(res.part4.modelUsed || 'Gemini AI')}</span>` : ''}
           </div>
           <h2 class="result-hero-title">
             Kết quả bài làm — ${escapeHtml(state.studentName)}
           </h2>
-          <div class="result-breakdown">
-            <div class="rb-card">
-              <div class="rb-label">PHẦN I</div>
-              <div class="rb-score" style="color:var(--p1-text)">${formatScoreVN(res.part1.score)} / ${formatScoreVN(res.part1.max)}đ</div>
-              <div class="rb-detail">Đúng ${res.part1.correct}/${res.part1.total} câu</div>
-            </div>
-            <div class="rb-card">
-              <div class="rb-label">PHẦN II</div>
-              <div class="rb-score" style="color:var(--p2-text)">${formatScoreVN(res.part2.score)} / ${formatScoreVN(res.part2.max)}đ</div>
-              <div class="rb-detail">Đúng ${res.part2.totalStatementsRight}/${res.part2.totalStatements} ý (${res.part2.fullCorrect} câu trọn điểm)</div>
-            </div>
-            <div class="rb-card">
-              <div class="rb-label">PHẦN III</div>
-              <div class="rb-score" style="color:var(--p3-text)">${formatScoreVN(res.part3.score)} / ${formatScoreVN(res.part3.max)}đ</div>
-              <div class="rb-detail">Đúng ${res.part3.correct}/${res.part3.total} câu</div>
-            </div>
+          <div class="result-breakdown ${hasP4 ? 'has-p4' : ''}">
+            ${
+              res.part1.total > 0
+                ? `<div class="rb-card">
+                    <div class="rb-label">PHẦN I</div>
+                    <div class="rb-score" style="color:var(--p1-text)">${formatScoreVN(res.part1.score)} / ${formatScoreVN(res.part1.max)}đ</div>
+                    <div class="rb-detail">Đúng ${res.part1.correct}/${res.part1.total} câu</div>
+                  </div>`
+                : ''
+            }
+            ${
+              res.part2.total > 0
+                ? `<div class="rb-card">
+                    <div class="rb-label">PHẦN II</div>
+                    <div class="rb-score" style="color:var(--p2-text)">${formatScoreVN(res.part2.score)} / ${formatScoreVN(res.part2.max)}đ</div>
+                    <div class="rb-detail">Đúng ${res.part2.totalStatementsRight}/${res.part2.totalStatements} ý (${res.part2.fullCorrect} câu trọn điểm)</div>
+                  </div>`
+                : ''
+            }
+            ${
+              res.part3.total > 0
+                ? `<div class="rb-card">
+                    <div class="rb-label">PHẦN III</div>
+                    <div class="rb-score" style="color:var(--p3-text)">${formatScoreVN(res.part3.score)} / ${formatScoreVN(res.part3.max)}đ</div>
+                    <div class="rb-detail">Đúng ${res.part3.correct}/${res.part3.total} câu</div>
+                  </div>`
+                : ''
+            }
+            ${
+              hasP4
+                ? `<div class="rb-card is-p4">
+                    <div class="rb-label">PHẦN IV (TỰ LUẬN)</div>
+                    <div class="rb-score" style="color:#b45309">${formatScoreVN(res.part4.score)} / ${formatScoreVN(res.part4.max)}đ</div>
+                    <div class="rb-detail">${escapeHtml(p4StatusTxt)}</div>
+                  </div>`
+                : ''
+            }
           </div>
         </div>
       </div>
@@ -1124,28 +1245,123 @@ export function createExamRunner({ rootEl, uiHelpers }) {
     `;
   }
 
-  function renderPart4Card(q, index, isReview, startNum = 1) {
+  function renderPart4UploadCard(p4Count) {
+    const imgUrl = state.answers.part4Image || '';
+    return `
+      <div class="card p4-upload-card" id="p4UploadCard">
+        <div class="p4-upload-head">
+          <div>
+            <div class="p4-upload-title">Ảnh bài làm Phần IV (Tự luận)</div>
+            <div class="p4-upload-sub">
+              Chụp hoặc tải lên <strong>đúng 1 ảnh</strong> chứa bài làm của cả ${p4Count} câu tự luận. Chỉ cần ghi vắn tắt kết quả &amp; các bước chính — câu dài làm đúng tới đâu AI chấm điểm theo % tới đó.
+            </div>
+          </div>
+          <span class="badge ${imgUrl ? 'badge-success' : 'badge-warning'}">${imgUrl ? 'Đã tải 1 ảnh' : '1 ảnh duy nhất'}</span>
+        </div>
+        <input type="file" id="p4FileInput" accept="image/*" style="display:none;" />
+        ${
+          imgUrl
+            ? `
+              <div class="p4-uploaded-wrap">
+                <img src="${escapeAttr(imgUrl)}" alt="Ảnh bài làm Phần IV" class="p4-uploaded-thumb" id="p4PreviewThumb" title="Bấm để phóng to ảnh" />
+                <div class="p4-uploaded-actions">
+                  <button type="button" class="btn btn-secondary btn-sm" id="btnP4ZoomImg">Phóng to ảnh</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btnP4ChangeImg">Đổi ảnh khác</button>
+                  <button type="button" class="btn btn-danger-outline btn-sm" id="btnP4RemoveImg">Xóa ảnh</button>
+                </div>
+              </div>
+            `
+            : `
+              <button type="button" class="p4-drop-btn" id="btnP4PickImg">
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="3" y="5" width="18" height="14" rx="2.5"/>
+                  <circle cx="8.5" cy="10.5" r="1.5"/>
+                  <path d="M21 15l-5-5L5 19"/>
+                </svg>
+                <strong>Chọn hoặc chụp 1 ảnh bài làm Phần IV</strong>
+                <span>Hỗ trợ JPG, PNG, ảnh chụp điện thoại (tự động nén rõ nét)</span>
+              </button>
+            `
+        }
+      </div>
+    `;
+  }
+
+  function renderPart4ReviewUploadSummary(res) {
+    const imgUrl = state.answers?.part4Image || '';
+    const p4 = res?.part4 || {};
+    const showRegrade = Boolean(state.submissionId && imgUrl && (state.canRegradeEssay || p4.status === 'pending_ai'));
+    return `
+      <div class="card p4-review-photo-card">
+        <div class="p4-review-photo-head">
+          <div>
+            <strong>Bài làm Phần IV đã nộp</strong>
+            ${p4.overallNote ? `<div class="p4-review-overall">${sanitizeMathHtml(p4.overallNote)}</div>` : ''}
+          </div>
+          ${
+            showRegrade
+              ? `<button type="button" class="btn btn-primary btn-sm" id="btnRegradePart4Ai">Chấm lại Phần IV bằng AI</button>`
+              : ''
+          }
+        </div>
+        ${
+          imgUrl
+            ? `<div class="p4-review-thumb-wrap">
+                 <img src="${escapeAttr(imgUrl)}" alt="Ảnh bài làm tự luận" class="p4-uploaded-thumb" id="p4PreviewThumb" title="Bấm để phóng to" />
+                 <button type="button" class="btn btn-secondary btn-sm" id="btnP4ZoomImg">Phóng to ảnh bài làm</button>
+               </div>`
+            : `<div class="p4-review-noimg">Học sinh chưa tải ảnh bài làm Phần IV.</div>`
+        }
+      </div>
+    `;
+  }
+
+  function renderPart4Card(q, index, isReview, detail, startNum = 1) {
     const isFlagged = state.flagged.has(q.id);
     const hasSolOrAns = Boolean((q.explanation || '').trim() || (q.answer || '').trim());
+    const qMax = Number(detail?.max ?? q.maxPoints ?? 1) || 1;
+    const pct = Number(detail?.percent ?? 0);
+    const earned = Number(detail?.earned ?? 0);
+    let reviewCls = '';
+    if (isReview && detail) {
+      if (pct >= 80) reviewCls = 'review-correct';
+      else if (pct > 0) reviewCls = 'review-partial';
+      else reviewCls = 'review-wrong';
+    }
     const solContent = `
       ${q.answer ? `<div style="margin-bottom:${q.explanation ? '8px' : '0'};"><strong>Đáp số:</strong> ${sanitizeMathHtml(q.answer)}</div>` : ''}
       ${sanitizeMathHtml(q.explanation || '')}
     `;
     return `
-      <article class="q-card ${isFlagged && !isReview ? 'is-flagged' : ''}" id="q-${q.id}">
+      <article class="q-card ${isFlagged && !isReview ? 'is-flagged' : ''} ${reviewCls}" id="q-${q.id}">
         <div class="q-head">
           <div class="q-head-left">
             <span class="q-number q-number-p4">Câu ${startNum + index}</span>
-            <span class="badge badge-p4">Phần IV</span>
+            <span class="badge badge-p4">Phần IV • ${formatScoreVN(qMax)}đ</span>
           </div>
           ${
-            isReview
-              ? `<span class="badge badge-neutral">Tự luận</span>`
-              : `<button class="flag-btn ${isFlagged ? 'flagged' : ''}" data-flag="${q.id}">⚑ ${isFlagged ? 'Đã đánh dấu' : 'Đánh dấu'}</button>`
+            isReview && detail
+              ? `<span class="badge ${pct >= 80 ? 'badge-success' : pct > 0 ? 'badge-warning' : 'badge-danger'}">
+                  Đạt ${pct}% (+${formatScoreVN(earned)}/${formatScoreVN(qMax)}đ)
+                </span>`
+              : isReview
+                ? `<span class="badge badge-neutral">Tự luận</span>`
+                : `<button class="flag-btn ${isFlagged ? 'flagged' : ''}" data-flag="${q.id}">⚑ ${isFlagged ? 'Đã đánh dấu' : 'Đánh dấu'}</button>`
           }
         </div>
         <div class="q-stem">${sanitizeMathHtml(q.stem || '')}</div>
         ${q.figureHtml ? `<div class="q-figures-wrap">${q.figureHtml}</div>` : ''}
+        ${
+          isReview && detail && (detail.studentSummary || detail.feedback)
+            ? `
+              <div class="p4-ai-feedback">
+                <div class="p4-ai-fb-head">Nhận xét chấm điểm AI (${pct}% • ${formatScoreVN(earned)}/${formatScoreVN(qMax)}đ)</div>
+                ${detail.studentSummary ? `<div class="p4-ai-fb-row"><strong>Bài làm nhận diện:</strong> ${sanitizeMathHtml(detail.studentSummary)}</div>` : ''}
+                ${detail.feedback ? `<div class="p4-ai-fb-row"><strong>Đánh giá:</strong> ${sanitizeMathHtml(detail.feedback)}</div>` : ''}
+              </div>
+            `
+            : ''
+        }
         ${
           !isReview && state.isPreview && hasSolOrAns
             ? `
@@ -1177,6 +1393,11 @@ export function createExamRunner({ rootEl, uiHelpers }) {
         if (detail.rightCount === 4) classes.push('res-correct');
         else if (detail.rightCount > 0) classes.push('res-partial');
         else classes.push('res-wrong');
+      } else if (part === 'part4') {
+        const pct = Number(detail.percent || 0);
+        if (pct >= 80) classes.push('res-correct');
+        else if (pct > 0) classes.push('res-partial');
+        else classes.push('res-wrong');
       } else {
         classes.push(detail.isCorrect ? 'res-correct' : 'res-wrong');
       }
@@ -1189,6 +1410,7 @@ export function createExamRunner({ rootEl, uiHelpers }) {
       else if (cnt > 0) classes.push('partial');
     }
     if (part === 'part3' && (state.answers.part3[qId] || '').trim() !== '') classes.push('answered');
+    if (part === 'part4' && state.answers.part4Image) classes.push('answered');
     if (state.flagged.has(qId)) classes.push('flagged');
     return classes.join(' ');
   }
@@ -1224,8 +1446,54 @@ export function createExamRunner({ rootEl, uiHelpers }) {
         clearTimer();
         state.onExit?.();
       });
+      rootEl.querySelector('#p4PreviewThumb')?.addEventListener('click', () => openEssayImageLightbox(state.answers?.part4Image));
+      rootEl.querySelector('#btnP4ZoomImg')?.addEventListener('click', () => openEssayImageLightbox(state.answers?.part4Image));
+      rootEl.querySelector('#btnRegradePart4Ai')?.addEventListener('click', async () => {
+        if (!state.submissionId) return;
+        showAiGradingOverlay('Đang chấm lại Phần IV (Tự luận) bằng AI...');
+        try {
+          const out = await api.regradeSubmissionEssay(state.submissionId);
+          hideAiGradingOverlay();
+          if (out?.submission?.result) {
+            state.result = out.submission.result;
+            showToast(`Đã chấm xong Phần IV! Điểm mới: ${formatScoreVN(state.result.totalScore)} / ${formatScoreVN(state.result.maxScore)}đ`, 'success');
+            render(true);
+          }
+        } catch (err) {
+          hideAiGradingOverlay();
+          showToast(err?.message || 'Không thể chấm lại Phần IV bằng AI.', 'error');
+        }
+      });
       return;
     }
+
+    // Part IV Single-Image Upload Bindings
+    const p4FileInp = rootEl.querySelector('#p4FileInput');
+    const triggerPickP4 = () => p4FileInp?.click();
+    rootEl.querySelector('#btnP4PickImg')?.addEventListener('click', triggerPickP4);
+    rootEl.querySelector('#btnP4ChangeImg')?.addEventListener('click', triggerPickP4);
+    rootEl.querySelector('#p4PreviewThumb')?.addEventListener('click', () => openEssayImageLightbox(state.answers?.part4Image));
+    rootEl.querySelector('#btnP4ZoomImg')?.addEventListener('click', () => openEssayImageLightbox(state.answers?.part4Image));
+    rootEl.querySelector('#btnP4RemoveImg')?.addEventListener('click', () => {
+      state.answers.part4Image = '';
+      scheduleDraftAutoSave();
+      render(false);
+    });
+    p4FileInp?.addEventListener('change', async () => {
+      const f = p4FileInp.files?.[0];
+      p4FileInp.value = '';
+      if (!f) return;
+      try {
+        const dataUrl = await compressEssayImageFile(f);
+        state.answers.part4Image = dataUrl;
+        scheduleDraftAutoSave();
+        showToast('Đã tải ảnh bài làm Phần IV (1 ảnh duy nhất)!', 'success');
+        render(false);
+        rootEl.querySelector('#p4UploadCard')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      } catch (err) {
+        showToast(err?.message || 'Không thể xử lý ảnh bài làm.', 'error');
+      }
+    });
 
     rootEl.querySelectorAll('[data-p1-q]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1375,15 +1643,32 @@ export function createExamRunner({ rootEl, uiHelpers }) {
   function openSubmitConfirmModal() {
     const { done, total } = countAnswered();
     const unanswered = total - done;
+    const p4Len = state.exam?.part4?.length || 0;
+    const hasP4Img = Boolean(state.answers?.part4Image);
     openModal({
       title: 'Xác nhận nộp bài thi',
       bodyHtml: `
         <p style="margin-top:0;">Bạn có chắc chắn muốn kết thúc và nộp bài ngay bây giờ?</p>
-        <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin:14px 0;">
-          <div class="rb-card" style="text-align:center;"><div class="rb-label">ĐÃ HOÀN THÀNH</div><div class="rb-score" style="color:var(--primary)">${done}/${total}</div></div>
-          <div class="rb-card" style="text-align:center;"><div class="rb-label">CHƯA XONG</div><div class="rb-score" style="color:${unanswered > 0 ? 'var(--danger)' : 'var(--success)'}">${unanswered}</div></div>
-          <div class="rb-card" style="text-align:center;"><div class="rb-label">ĐÃ ĐÁNH DẤU</div><div class="rb-score" style="color:var(--warning)">${state.flagged.size}</div></div>
-        </div>
+        ${
+          total > 0
+            ? `<div style="display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin:14px 0;">
+                 <div class="rb-card" style="text-align:center;"><div class="rb-label">ĐÃ HOÀN THÀNH</div><div class="rb-score" style="color:var(--primary)">${done}/${total}</div></div>
+                 <div class="rb-card" style="text-align:center;"><div class="rb-label">CHƯA XONG</div><div class="rb-score" style="color:${unanswered > 0 ? 'var(--danger)' : 'var(--success)'}">${unanswered}</div></div>
+                 <div class="rb-card" style="text-align:center;"><div class="rb-label">ĐÃ ĐÁNH DẤU</div><div class="rb-score" style="color:var(--warning)">${state.flagged.size}</div></div>
+               </div>`
+            : ''
+        }
+        ${
+          p4Len > 0
+            ? hasP4Img
+              ? `<div class="p4-confirm-box is-ok">
+                   <strong>Phần IV (Tự luận • ${p4Len} câu):</strong> Đã tải 1 ảnh bài làm. Sau khi nộp, hệ thống cần khoảng <strong>10–30 giây</strong> để Gemini AI (ưu tiên Hydrogen) chấm điểm chi tiết.
+                 </div>`
+              : `<div class="p4-confirm-box is-warn">
+                   <strong>Lưu ý Phần IV (${p4Len} câu tự luận):</strong> Bạn <strong>chưa tải ảnh bài làm</strong>. Nếu nộp ngay lúc này, Phần IV sẽ nhận 0 điểm.
+                 </div>`
+            : ''
+        }
       `,
       footerHtml: `
         <button class="btn btn-secondary" id="modalContinueExam">Quay lại làm tiếp</button>
@@ -1463,7 +1748,12 @@ export function createExamRunner({ rootEl, uiHelpers }) {
       submitBtn.textContent = 'Đang gửi bài nộp...';
     }
 
-    const res = gradeExam(state.exam, state.answers);
+    let res = gradeExam(state.exam, state.answers);
+    const hasEssayToGrade = Boolean((state.exam?.part4?.length || 0) > 0 && state.answers?.part4Image);
+    if (hasEssayToGrade) {
+      showAiGradingOverlay('Đang nộp bài & chấm Phần IV bằng Gemini AI...');
+    }
+
     if (typeof state.onSubmitPersist === 'function') {
       const payload = {
         answers: state.answers,
@@ -1471,11 +1761,12 @@ export function createExamRunner({ rootEl, uiHelpers }) {
         elapsedSeconds: state.elapsedSeconds,
         examSnapshot: state.shuffle ? state.exam : null,
       };
-      const retryDelays = [2500, 5000];
+      const retryDelays = hasEssayToGrade ? [3000] : [2500, 5000];
       let lastErr = null;
+      let persistedOut = null;
       for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
         try {
-          await state.onSubmitPersist(payload);
+          persistedOut = await state.onSubmitPersist(payload);
           lastErr = null;
           break;
         } catch (err) {
@@ -1487,6 +1778,7 @@ export function createExamRunner({ rootEl, uiHelpers }) {
           await new Promise((resolve) => setTimeout(resolve, retryDelays[attempt]));
         }
       }
+      hideAiGradingOverlay();
       if (lastErr) {
         isSubmitting = false;
         if (submitBtn) {
@@ -1496,6 +1788,35 @@ export function createExamRunner({ rootEl, uiHelpers }) {
         showToast(lastErr.message || 'Không thể lưu bài nộp lên máy chủ. Vui lòng bấm Nộp bài lại.', 'error');
         return;
       }
+      if (persistedOut?.submission?.result) {
+        res = persistedOut.submission.result;
+        state.submissionId = persistedOut.submission.id || '';
+      }
+      if (persistedOut?.essayWarning) {
+        showToast(persistedOut.essayWarning, 'warning');
+      }
+    } else if (state.isPreview && hasEssayToGrade) {
+      // Teacher preview mode: grade Part IV live via Gemini 4 Hydrogen without creating a student submission!
+      try {
+        const prevOut = await api.gradeEssayPreview({
+          part4: state.exam.part4,
+          part4Image: state.answers.part4Image,
+        });
+        if (prevOut?.part4) {
+          res.part4 = prevOut.part4;
+          const newTot = Math.round(((res.part1?.score || 0) + (res.part2?.score || 0) + (res.part3?.score || 0) + (res.part4.score || 0)) * 100) / 100;
+          const newMax = Math.round(((res.part1?.max || 0) + (res.part2?.max || 0) + (res.part3?.max || 0) + (res.part4.max || 0)) * 100) / 100;
+          res.totalScore = newTot;
+          res.maxScore = newMax;
+          res.percent = newMax > 0 ? Math.round((newTot / newMax) * 100) : 0;
+        }
+      } catch (err) {
+        showToast(err?.message || 'Không thể chấm thử Phần IV bằng AI.', 'warning');
+      } finally {
+        hideAiGradingOverlay();
+      }
+    } else {
+      hideAiGradingOverlay();
     }
     isSubmitting = false;
     teardownDraftAutoSave();

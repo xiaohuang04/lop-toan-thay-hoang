@@ -67,7 +67,7 @@ import {
   bindFeedEvents,
   openPostComposerModal,
   getTargetStudentsForAssignment,
-} from './classroom-feed.js?v=20261218d';
+} from './classroom-feed.js?v=20261219b';
 import {
   formatDateVNAdmin,
   getCurrentMonthKey,
@@ -1405,9 +1405,15 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
               <textarea class="input-control ed-latex-ta" rows="4" data-field="stemTex">${escapeHtml(q.stemTex)}</textarea>
               ${renderEditorQuestionMediaBar(q, idx)}
             </div>
-            <div class="form-group">
-              <label>Đáp số (hỗ trợ LaTeX, VD: $M(1;2;6)$)</label>
-              <input class="input-control ed-latex-inp" data-field="answer" value="${escapeAttr(q.answer || '')}" placeholder="VD: $M(1;2;6)$ hoặc $x = 2$" />
+            <div class="form-row-2" style="display:grid; grid-template-columns:1fr 160px; gap:10px; align-items:end;">
+              <div class="form-group">
+                <label>Đáp số (hỗ trợ LaTeX, VD: $M(1;2;6)$)</label>
+                <input class="input-control ed-latex-inp" data-field="answer" value="${escapeAttr(q.answer || '')}" placeholder="VD: $M(1;2;6)$ hoặc $x = 2$" />
+              </div>
+              <div class="form-group">
+                <label>Điểm tối đa</label>
+                <input class="input-control" type="number" step="0.25" min="0.25" max="10" data-field="maxPoints" value="${escapeAttr(q.maxPoints ?? 1)}" />
+              </div>
             </div>
             <div class="form-group" style="margin-bottom:0;">
               <label>Lời giải / Hướng dẫn chấm</label>
@@ -1489,6 +1495,13 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
       } else if (part === 'part3' || part === 'part4') {
         const ansEl = card.querySelector('[data-field="answer"]');
         if (ansEl) q.answer = ansEl.value.trim();
+        if (part === 'part4') {
+          const mpEl = card.querySelector('[data-field="maxPoints"]');
+          if (mpEl) {
+            const parsedMp = Number(mpEl.value);
+            q.maxPoints = Number.isFinite(parsedMp) && parsedMp > 0 ? parsedMp : 1;
+          }
+        }
       }
     });
   }
@@ -1554,6 +1567,8 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
           id: uid,
           topic: '',
           stem: '',
+          answer: '',
+          maxPoints: 1,
           explanation: '',
         });
       }
@@ -1800,6 +1815,13 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
       } else if (part === 'part3' || part === 'part4') {
         const ansEl = card.querySelector('[data-field="answer"]');
         if (ansEl) q.answer = ansEl.value.trim();
+        if (part === 'part4') {
+          const mpEl = card.querySelector('[data-field="maxPoints"]');
+          if (mpEl) {
+            const parsedMp = Number(mpEl.value);
+            q.maxPoints = Number.isFinite(parsedMp) && parsedMp > 0 ? parsedMp : 1;
+          }
+        }
       }
     };
 
@@ -2326,6 +2348,8 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
                 exam: sub.examSnapshot || exam,
                 answers: sub.answers,
                 result: sub.result,
+                submissionId: sub.id,
+                canRegradeEssay: true,
                 studentName: sub.studentName,
                 studentClass: sub.studentClass,
                 elapsedSeconds: sub.elapsedSeconds,
@@ -3987,6 +4011,8 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
           exam: sub.examSnapshot || exam,
           answers: sub.answers,
           result: sub.result,
+          submissionId: sub.id,
+          canRegradeEssay: true,
           studentName: sub.studentName,
           studentClass: sub.studentClass,
           elapsedSeconds: sub.elapsedSeconds,

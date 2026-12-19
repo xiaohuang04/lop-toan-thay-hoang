@@ -1805,10 +1805,12 @@ export function createSkyGarden3D({ container, onSelectSlot, onBackgroundClick, 
     if (idx === null || idx === undefined || idx < 0 || idx >= SLOT_POSITIONS.length) {
       selectedSlotIndex = -1;
       updateSelectionRing();
+      updateCameraFocusForSlot(-1);
       return;
     }
     selectedSlotIndex = idx;
     updateSelectionRing();
+    updateCameraFocusForSlot(idx);
   }
 
   let currentTheme = 'day';
@@ -1847,6 +1849,7 @@ export function createSkyGarden3D({ container, onSelectSlot, onBackgroundClick, 
     targetTheta: 0.34,
     targetPhi: 1.05,
     targetDistance: 16.4,
+    look: new THREE.Vector3(0, 0.55, 0.3),
     targetLook: new THREE.Vector3(0, 0.55, 0.3),
   };
 
@@ -1854,6 +1857,26 @@ export function createSkyGarden3D({ container, onSelectSlot, onBackgroundClick, 
     camState.targetTheta = 0.34;
     camState.targetPhi = 1.05;
     camState.targetDistance = 16.4;
+    camState.targetLook.set(0, 0.55, 0.3);
+  }
+
+  function updateCameraFocusForSlot(idx) {
+    if (idx === null || idx === undefined || idx < 0 || idx >= SLOT_POSITIONS.length) {
+      camState.targetLook.set(0, 0.55, 0.3);
+      return;
+    }
+    const pos = SLOT_POSITIONS[idx];
+    const w = container.clientWidth || window.innerWidth || 1024;
+    const isNarrow = w <= 680;
+    if (isNarrow) {
+      // Shift look target below the selected pot so the plant rises cleanly into the upper half above the bottom card
+      camState.targetLook.set(pos.x * 0.72, pos.y - 1.55, pos.z * 0.72);
+    } else {
+      // Shift look target toward camera-left so the selected plant frames cleanly to the right of the bottom-left card
+      const rightX = Math.cos(camState.theta);
+      const rightZ = -Math.sin(camState.theta);
+      camState.targetLook.set(pos.x * 0.6 - rightX * 1.55, pos.y + 0.15, pos.z * 0.6 - rightZ * 1.55);
+    }
   }
 
   const raycaster = new THREE.Raycaster();
@@ -1983,14 +2006,15 @@ export function createSkyGarden3D({ container, onSelectSlot, onBackgroundClick, 
     camState.theta += (camState.targetTheta - camState.theta) * 0.1;
     camState.phi += (camState.targetPhi - camState.phi) * 0.1;
     camState.distance += (camState.targetDistance - camState.distance) * 0.12;
+    camState.look.lerp(camState.targetLook, 0.11);
 
     const sinPhi = Math.sin(camState.phi);
     camera.position.set(
-      camState.targetLook.x + camState.distance * sinPhi * Math.sin(camState.theta),
-      camState.targetLook.y + camState.distance * Math.cos(camState.phi),
-      camState.targetLook.z + camState.distance * sinPhi * Math.cos(camState.theta)
+      camState.look.x + camState.distance * sinPhi * Math.sin(camState.theta),
+      camState.look.y + camState.distance * Math.cos(camState.phi),
+      camState.look.z + camState.distance * sinPhi * Math.cos(camState.theta)
     );
-    camera.lookAt(camState.targetLook);
+    camera.lookAt(camState.look);
 
     // Gentle island floating bob
     worldGroup.position.y = Math.sin(t * 0.85) * 0.1;

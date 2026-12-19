@@ -11,7 +11,7 @@
  */
 import { escapeHtml, escapeAttr, formatDateTimeVN, getDeadlineStatus } from './exam-engine.js?v=20261127p';
 import { attachJellyTabs } from './ux-effects.js?v=20261125l';
-import { createSkyGardenController } from './sky-garden-ui.js?v=20261218p';
+import { createSkyGardenController } from './sky-garden-ui.js?v=20261219a';
 
 const GAME_SHELLS = [
   {
@@ -3352,7 +3352,7 @@ export function createGameHubController({ rootEl, uiHelpers, api, getUser, getTe
               <rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/>
               <rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>
             </svg>
-            <span>Danh sách game</span>
+            <span><span class="gh-subtab-full">Danh sách game</span><span class="gh-subtab-short">Danh sách</span></span>
           </button>
           <button type="button" class="gh-subtab ${isHof ? 'active' : ''}" data-gh-subtab="hof" role="tab" aria-selected="${isHof}">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -3361,14 +3361,14 @@ export function createGameHubController({ rootEl, uiHelpers, api, getUser, getTe
               <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/>
               <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>
             </svg>
-            <span>Bảng vàng vinh danh</span>
+            <span><span class="gh-subtab-full">Bảng vàng vinh danh</span><span class="gh-subtab-short">Bảng vàng</span></span>
           </button>
           <button type="button" class="gh-subtab" data-gh-subtab="garden" role="tab" aria-selected="false">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>
               <path d="M12 13v-4"/><path d="M9.5 11.5 12 9l2.5 2.5"/>
             </svg>
-            <span>Khu vườn trên mây</span>
+            <span><span class="gh-subtab-full">Khu vườn trên mây</span><span class="gh-subtab-short">Khu vườn</span></span>
           </button>
         </div>
         <div class="gh-hof-picker-slot ${isHof ? '' : 'hidden'}" id="ghHofPickerSlot">

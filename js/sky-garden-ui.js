@@ -1,6 +1,7 @@
 import { api } from './api.js?v=20261218g';
 import { escapeHtml, escapeAttr } from './exam-engine.js?v=20261127p';
-import { createSkyGarden3D } from './sky-garden-3d.js?v=20261218k';
+import { createSkyGarden3D } from './sky-garden-3d.js?v=20261219a';
+import { renderPlantAvatar } from './sky-garden-avatars.js?v=20261219a';
 
 const STAGE_NAMES = ['Hạt mầm', 'Cây non', 'Đang ra nụ', 'Trưởng thành'];
 const CATEGORY_BADGE_MAP = {
@@ -39,7 +40,7 @@ const ICON_PATHS = {
   bolt: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>',
   shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
   archive: '<rect x="2" y="4" width="20" height="5" rx="1.5"/><path d="M4 9v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9"/><line x1="10" y1="13" x2="14" y2="13"/>',
-  trash: '<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/>',
+  trash: '<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/>',
   search: '<circle cx="11" cy="11" r="7.5"/><line x1="20.5" y1="20.5" x2="16.3" y2="16.3"/>',
   question: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 0 1 4.8.8c0 1.7-2.3 2.1-2.3 3.7"/><circle cx="12" cy="17.2" r="0.6" fill="currentColor"/>',
   arrowRight: '<line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/>',
@@ -204,9 +205,6 @@ export function createSkyGardenController({ uiHelpers, getUser, onExit }) {
         state.entryReportOpen = true;
       }
       applyGardenResponse(res.garden, { keepSelection, isOwn: true });
-      if (res.periodicGiftGranted) {
-        showToast('Quà định kỳ 3 ngày! Bạn vừa nhận 1 Hộp Tinh Anh miễn phí trong Kho hạt!', 'success');
-      }
     } catch (err) {
       state.loading = false;
       showToast(err?.message || 'Không thể tải Khu Vườn Trên Mây.', 'error');
@@ -228,7 +226,6 @@ export function createSkyGardenController({ uiHelpers, getUser, onExit }) {
       state.busy = false;
       state.openDrawer = null;
       applyGardenResponse(res.garden, { keepSelection: false, isOwn: false });
-      showToast(`Đang ghé thăm khu vườn của ${res.garden?.owner?.fullName || 'bạn'}`, 'info');
     } catch (err) {
       state.busy = false;
       showToast(err?.message || 'Không thể ghé thăm khu vườn này.', 'error');
@@ -256,8 +253,6 @@ export function createSkyGardenController({ uiHelpers, getUser, onExit }) {
       state.busy = false;
       applyGardenResponse(res.garden, { keepSelection: true, isOwn: true });
       engine3d?.playHarvestEffect(slotIndex, '#4ade80');
-      const sp = state.catalogById[speciesId];
-      showToast(`Đã gieo hạt ${sp?.name || 'cây mới'} vào Ô #${slotIndex + 1}`, 'success');
       refreshNeighborsSilently();
     } catch (err) {
       state.busy = false;
@@ -274,22 +269,6 @@ export function createSkyGardenController({ uiHelpers, getUser, onExit }) {
       const r = res.result || {};
       engine3d?.playWaterEffect(slotIndex, Boolean(r.justMatured));
       applyGardenResponse(res.garden, { keepSelection: true, isOwn: true });
-      const traitBit = r.traitNote ? ` · ${r.traitNote}` : '';
-      if (r.regrewBatch) {
-        const nextWave = (Number(r.harvestCount || 0) + 1);
-        showToast(
-          `Đã tưới dưỡng ${r.species?.name || 'cây'} — ra đợt ${nextWave}/${r.maxHarvests || 3} sẵn sàng thu hoạch! (+${r.pointsEarned} Giọt Nắng${traitBit})`,
-          'success'
-        );
-      } else if (r.justMatured) {
-        if (r.species?.category === 'ornamental') {
-          showToast(`${r.species?.name || 'Cây cảnh'} đã trưởng thành & tỏa Sinh khí trong 12 giờ! (+${r.pointsEarned} Giọt Nắng${traitBit})`, 'success');
-        } else {
-          showToast(`${r.species?.name || 'Cây'} đã trưởng thành & ra đợt 1/${r.maxHarvests || 3}! (+${r.pointsEarned} Giọt Nắng${traitBit})`, 'success');
-        }
-      } else {
-        showToast(`Đã tưới ${r.species?.name || 'cây'} (${r.waterCount}/${r.waterNeeded}) · +${r.pointsEarned} Giọt Nắng${traitBit}`, 'success');
-      }
       refreshNeighborsSilently();
     } catch (err) {
       state.busy = false;
@@ -307,18 +286,6 @@ export function createSkyGardenController({ uiHelpers, getUser, onExit }) {
       const r = res.result || {};
       engine3d?.playHarvestEffect(slotIndex, r.species?.colors?.fruit || '#fbbf24');
       applyGardenResponse(res.garden, { keepSelection: true, isOwn: true });
-      const traitBit = r.traitNote ? ` · ${r.traitNote}` : '';
-      if (r.plantFinished) {
-        showToast(
-          `Thu hoạch đợt cuối (${r.harvestNumber}/${r.maxHarvests}) ${r.fruitsHarvested} ${r.species?.fruitName || ''} · +${r.pointsEarned} Giọt Nắng! Cây đã hoàn thành vòng đời${traitBit}`,
-          'success'
-        );
-      } else {
-        showToast(
-          `Thu hoạch đợt ${r.harvestNumber}/${r.maxHarvests} (${r.fruitsHarvested} ${r.species?.fruitName || ''}) · +${r.pointsEarned} Giọt Nắng${traitBit}. Tưới tiếp để kết đợt sau!`,
-          'success'
-        );
-      }
       refreshNeighborsSilently();
     } catch (err) {
       state.busy = false;
@@ -333,16 +300,8 @@ export function createSkyGardenController({ uiHelpers, getUser, onExit }) {
     try {
       const res = await api.stealSkyGarden({ ownerUserId: g.owner.id, slotIndex });
       state.busy = false;
-      const r = res.result || {};
       engine3d?.playStealEffect(slotIndex);
       applyGardenResponse(res.garden, { keepSelection: true, isOwn: false });
-      const traitBit = r.traitNote ? ` · ${r.traitNote}` : '';
-      const lossBit = r.ownerPointsLost > 0 ? ` · ${r.ownerName} bị trừ -${r.ownerPointsLost}` : '';
-      const actVerb = r.category === 'flower' ? 'Trộm phấn hoa thành công' : 'Hái trộm quả thành công';
-      showToast(
-        `${actVerb}: 1 ${r.fruitName || 'món'} (+${r.pointsEarned} Giọt Nắng${lossBit} · còn ${r.stealsRemaining} lượt${traitBit})`,
-        'success'
-      );
       refreshNeighborsSilently();
     } catch (err) {
       state.busy = false;
@@ -360,7 +319,6 @@ export function createSkyGardenController({ uiHelpers, getUser, onExit }) {
       state.selectedSlot = newIdx;
       applyGardenResponse(res.garden, { keepSelection: true, isOwn: true });
       engine3d?.playHarvestEffect(newIdx, '#38bdf8');
-      showToast(`Đã mở khóa Ô mây #${newIdx + 1}`, 'success');
     } catch (err) {
       state.busy = false;
       showToast(err?.message || 'Chưa đủ Giọt Nắng để mở ô mới.', 'warning');
@@ -379,12 +337,6 @@ export function createSkyGardenController({ uiHelpers, getUser, onExit }) {
       const res = await api.clearSkyGardenSlot({ slotIndex });
       state.busy = false;
       applyGardenResponse(res.garden, { keepSelection: true, isOwn: true });
-      showToast(
-        res.result?.storedToShelf
-          ? `Đã cất "${res.result.speciesName}" vào Kệ Sưu Tầm`
-          : `Đã dọn sạch Ô #${slotIndex + 1}`,
-        'info'
-      );
       refreshNeighborsSilently();
     } catch (err) {
       state.busy = false;
@@ -437,9 +389,7 @@ export function createSkyGardenController({ uiHelpers, getUser, onExit }) {
               revEl.innerHTML = `
                 <div class="sg-reveal-card ${rb.cls}" style="--sg-rc:${escapeAttr(rm.color || '#22c55e')}">
                   <span class="sg-rarity-pill ${rb.cls}">${escapeHtml(rm.label || rb.label)}</span>
-                  <div class="sg-reveal-orb" style="background:radial-gradient(circle at 35% 30%, ${escapeAttr(sp.colors?.secondary || '#fff')}, ${escapeAttr(sp.colors?.primary || '#22c55e')});">
-                    ${sgIcon('sprout', 32)}
-                  </div>
+                  ${renderPlantAvatar(sp.id, 74, 'is-lg')}
                   <h3>${escapeHtml(sp.name || 'Hạt giống mới')}</h3>
                   <p>${escapeHtml(sp.desc || '')}</p>
                   ${
@@ -868,7 +818,7 @@ export function createSkyGardenController({ uiHelpers, getUser, onExit }) {
                        const rb = RARITY_BADGE_MAP[sp.rarity] || RARITY_BADGE_MAP.common;
                        return `
                          <button type="button" class="sg-seed-pick-row" data-plant-species="${escapeAttr(sp.id)}">
-                           <span class="sg-sp-dot" style="background:${escapeAttr(sp.colors?.primary || '#22c55e')}"></span>
+                           ${renderPlantAvatar(sp.id, 34)}
                            <span class="sg-sp-info">
                              <span class="sg-sp-top">
                                <strong>${escapeHtml(sp.name)}</strong>
@@ -979,13 +929,16 @@ export function createSkyGardenController({ uiHelpers, getUser, onExit }) {
 
       bodyHtml = `
         <div class="sg-pf-head">
-          <div class="sg-pf-title-wrap">
-            <div class="sg-pf-badges">
-              <span class="sg-rarity-pill ${rb.cls}">${rb.label}</span>
-              <span class="sg-cat-pill ${cb.cls}">${cb.label}</span>
-              <span class="sg-pf-tag">${tierLabel} · Ô #${idx + 1} · ${STAGE_NAMES[slot.stage] || ''}</span>
+          <div class="sg-pf-head-left">
+            ${renderPlantAvatar(slot.speciesId, 40)}
+            <div class="sg-pf-title-wrap">
+              <div class="sg-pf-badges">
+                <span class="sg-rarity-pill ${rb.cls}">${rb.label}</span>
+                <span class="sg-cat-pill ${cb.cls}">${cb.label}</span>
+                <span class="sg-pf-tag">${tierLabel} · Ô #${idx + 1} · ${STAGE_NAMES[slot.stage] || ''}</span>
+              </div>
+              <h4>${escapeHtml(slot.name)}</h4>
             </div>
-            <h4>${escapeHtml(slot.name)}</h4>
           </div>
           <button type="button" class="sg-icon-close" id="sgBtnClosePotCard" aria-label="Đóng">${sgIcon('close', 15)}</button>
         </div>
@@ -1187,7 +1140,7 @@ export function createSkyGardenController({ uiHelpers, getUser, onExit }) {
                          const rb = RARITY_BADGE_MAP[sp.rarity] || RARITY_BADGE_MAP.common;
                          return `
                            <div class="sg-bag-seed-card">
-                             <span class="sg-sp-dot" style="background:${escapeAttr(sp.colors?.primary || '#22c55e')}"></span>
+                             ${renderPlantAvatar(sp.id, 36)}
                              <div class="sg-bag-seed-txt">
                                <div class="sg-bag-seed-top">
                                  <strong>${escapeHtml(sp.name)}</strong>
@@ -1287,9 +1240,11 @@ export function createSkyGardenController({ uiHelpers, getUser, onExit }) {
               return `
                 <div class="sg-alm-card ${rb.cls} ${found ? 'is-found' : 'is-locked'}">
                   <div class="sg-alm-row-top">
-                    <span class="sg-alm-orb" style="${found ? `background:radial-gradient(circle at 35% 30%, ${escapeAttr(sp.colors?.secondary || '#fff')}, ${escapeAttr(sp.colors?.primary || '#22c55e')})` : ''}">
-                      ${found ? sgIcon('leaf', 14) : sgIcon('question', 14)}
-                    </span>
+                    ${
+                      found
+                        ? renderPlantAvatar(sp.id, 38)
+                        : `<span class="sg-alm-orb">${sgIcon('question', 15)}</span>`
+                    }
                     <div class="sg-alm-head-txt">
                       <strong class="sg-alm-name">${found ? escapeHtml(sp.name) : 'Loài chưa mở khóa'}</strong>
                       <div class="sg-alm-meta">

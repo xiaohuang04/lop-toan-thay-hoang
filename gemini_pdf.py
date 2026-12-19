@@ -1149,3 +1149,266 @@ def classify_bank_questions_with_gemini(
         "totalCount": len(clean_qs),
         "items": final_items,
     }
+
+
+# =============================================================================
+# PART IV (ESSAY) SINGLE-IMAGE AI GRADING — PRIORITIZING GEMINI 4 HYDROGEN
+# =============================================================================
+
+_ESSAY_GRADING_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "results": {
+            "type": "array",
+            "description": "Kết quả chấm điểm chi tiết cho từng câu Phần IV theo đúng thứ tự đề thi.",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "questionIndex": {
+                        "type": "integer",
+                        "description": "Số thứ tự câu Phần IV (1, 2, 3...).",
+                    },
+                    "id": {
+                        "type": "string",
+                        "description": "ID chính xác của câu hỏi.",
+                    },
+                    "percent": {
+                        "type": "integer",
+                        "description": "Tỉ lệ phần trăm hoàn thành đúng từ 0 đến 100.",
+                    },
+                    "studentSummary": {
+                        "type": "string",
+                        "description": "Tóm tắt ngắn gọn bài làm đọc được từ ảnh cho câu này (dùng $...$ cho công thức Toán).",
+                    },
+                    "feedback": {
+                        "type": "string",
+                        "description": "Nhận xét ngắn gọn, rõ ràng: đúng ở đâu, thiếu/sai ở đâu và vì sao đạt mức % này (dùng $...$ cho công thức Toán).",
+                    },
+                },
+                "required": ["questionIndex", "id", "percent", "studentSummary", "feedback"],
+            },
+        },
+        "overallNote": {
+            "type": "string",
+            "description": "Nhận xét chung ngắn gọn (1 câu) về bài làm tự luận trong ảnh.",
+        },
+    },
+    "required": ["results"],
+}
+
+
+def _strip_html_keep_math(raw: str) -> str:
+    s = str(raw or "")
+    s = re.sub(r"<br\s*/?>", "\n", s, flags=re.IGNORECASE)
+    s = re.sub(r"</p\s*>", "\n", s, flags=re.IGNORECASE)
+    s = re.sub(r"<[^>]+>", " ", s)
+    s = (
+        s.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
+        .replace("&nbsp;", " ")
+        .replace("&quot;", '"')
+        .replace("&#39;", "'")
+    )
+    s = re.sub(r"[ \t]+", " ", s)
+    s = re.sub(r"\n{3,}", "\n\n", s)
+    return s.strip()
+
+
+def _parse_image_data_url(image_data_url: str) -> tuple[str, str]:
+    raw = str(image_data_url or "").strip()
+    if not raw:
+        raise GeminiPdfError("Chưa có ảnh bài làm Phần IV.", code="EMPTY_IMAGE", http_status=400)
+    m = re.match(r"^data:(image/[a-zA-Z0-9.+-]+);base64,([\s\S]+)$", raw)
+    if m:
+        mime = m.group(1).lower()
+        b64 = re.sub(r"\s+", "", m.group(2))
+    else:
+        mime = "image/jpeg"
+        b64 = re.sub(r"\s+", "", raw)
+    if mime not in ("image/jpeg", "image/jpg", "image/png", "image/webp"):
+        mime = "image/jpeg"
+    if mime == "image/jpg":
+        mime = "image/jpeg"
+    if len(b64) > 16 * 1024 * 1024:
+        raise GeminiPdfError("Ảnh bài làm quá lớn (> 12 MB). Hãy chụp lại hoặc giảm kích thước ảnh.", code="IMAGE_TOO_LARGE", http_status=413)
+    return mime, b64
+
+
+def grade_part4_essay_with_gemini(
+    part4_questions: list[dict[str, Any]],
+    image_data_url: str,
+    *,
+    api_key: str,
+    preferred_model: str = "gemini-4-hydrogen",
+    default_points_per_q: float = 1.0,
+) -> dict[str, Any]:
+    """Grade all Part IV essay questions from a SINGLE student photo, prioritizing Gemini 4 Hydrogen."""
+    key = str(api_key or "").strip()
+    if not key:
+        raise GeminiPdfError(
+            "Chưa cài đặt Gemini API Key để chấm Phần IV bằng AI. Giáo viên vui lòng nhập API Key trong Cài đặt Gemini AI.",
+            code="MISSING_GEMINI_KEY",
+            http_status=400,
+        )
+
+    clean_qs: list[dict[str, Any]] = []
+    for idx, q in enumerate(part4_questions or [], start=1):
+        if not isinstance(q, dict):
+            continue
+        qid = str(q.get("id") or f"p4-{idx}")
+        try:
+            mp = float(q.get("maxPoints") or default_points_per_q or 1.0)
+            if mp <= 0:
+                mp = float(default_points_per_q or 1.0)
+        except (TypeError, ValueError):
+            mp = float(default_points_per_q or 1.0)
+        clean_qs.append({
+            "index": idx,
+            "id": qid,
+            "maxPoints": round(mp, 2),
+            "stem": _strip_html_keep_math(q.get("stemTex") or q.get("stem") or ""),
+            "answer": _strip_html_keep_math(q.get("answer") or ""),
+            "explanation": _strip_html_keep_math(q.get("explanationTex") or q.get("explanation") or ""),
+        })
+
+    if not clean_qs:
+        return {
+            "score": 0.0,
+            "max": 0.0,
+            "total": 0,
+            "gradedByAi": False,
+            "modelUsed": "",
+            "status": "none",
+            "overallNote": "",
+            "details": [],
+        }
+
+    mime_type, b64_data = _parse_image_data_url(image_data_url)
+
+    q_lines = []
+    for q in clean_qs:
+        block = [
+            f"--- CÂU {q['index']} (id: {q['id']} | Điểm tối đa: {q['maxPoints']}đ) ---",
+            f"Đề bài: {q['stem']}",
+        ]
+        if q["answer"]:
+            block.append(f"Đáp số chuẩn: {q['answer']}")
+        if q["explanation"]:
+            block.append(f"Lời giải / Hướng dẫn chấm: {q['explanation']}")
+        q_lines.append("\n".join(block))
+
+    prompt_text = (
+        "Bạn là giáo viên Toán THPT giàu kinh nghiệm đang chấm bài Phần IV (Tự luận) của học sinh từ 1 ảnh chụp duy nhất.\n\n"
+        "NGUYÊN TẮC CHẤM ĐIỂM BẮT BUỘC:\n"
+        "1. Toàn bộ bài làm Phần IV của học sinh nằm trong ĐÚNG 1 ảnh đính kèm. Hãy đối chiếu kỹ từng câu (theo số câu, ý a/b/c, biểu thức, kết quả).\n"
+        "2. CHẤM LINH HOẠT CHO BÀI GHI VẮN TẮT: Học sinh chỉ cần ghi vắn tắt kết quả (hoặc vài bước biến đổi chính). "
+        "Nếu kết quả cuối cùng đúng và hợp lý toán học (không nhất thiết phải trình bày dài dòng từng bước nhỏ), cho ngay 100% điểm (percent = 100).\n"
+        "3. CHẤM THEO % TIẾN ĐỘ CHO CÂU KHÓ / DÀI: Với câu khó hoặc nhiều bước/nhiều ý, nếu học sinh chưa ra đáp số cuối cùng hoặc nhầm tính toán ở bước cuối "
+        "nhưng có hướng giải đúng, thiết lập đúng công thức/phương trình hoặc làm đúng một phần/một số ý, hãy chấm mức percent tương ứng với tỷ lệ khối lượng đã hoàn thành đúng "
+        "(VD: 20, 25, 30, 40, 50, 60, 70, 75, 80, 90).\n"
+        "4. Nếu câu nào học sinh bỏ trống trên ảnh, không tìm thấy bài làm, hoặc giải sai hoàn toàn hướng ngay từ đầu: percent = 0.\n"
+        "5. Trả về ĐỦ kết quả cho tất cả các câu theo đúng id và questionIndex bên dưới. Dùng LaTeX $...$ gọn gàng trong studentSummary và feedback.\n\n"
+        "DANH SÁCH CÂU HỎI PHẦN IV VÀ ĐÁP ÁN CHUẨN:\n"
+        + "\n\n".join(q_lines)
+    )
+
+    # Always prioritize Gemini 4 Hydrogen first for highest mathematical accuracy!
+    models_priority: list[str] = []
+    for m in (preferred_model or "gemini-4-hydrogen", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"):
+        ms = str(m or "").strip()
+        if ms and ms not in models_priority:
+            models_priority.append(ms)
+
+    resp: dict[str, Any] | None = None
+    used_model = models_priority[0]
+    last_err: GeminiPdfError | None = None
+
+    for idx_m, m_name in enumerate(models_priority):
+        payload = {
+            "model": m_name,
+            "store": False,
+            "input": [
+                {"type": "text", "text": prompt_text},
+                {"type": "image", "data": b64_data, "mime_type": mime_type},
+            ],
+            "response_format": {
+                "type": "text",
+                "mime_type": "application/json",
+                "schema": _ESSAY_GRADING_SCHEMA,
+            },
+        }
+        try:
+            resp = _post_gemini_interaction(key, payload, timeout_sec=120)
+            used_model = m_name
+            break
+        except GeminiPdfError as err:
+            last_err = err
+            if err.code in ("INVALID_GEMINI_KEY", "MISSING_GEMINI_KEY"):
+                raise
+            if err.code in ("GEMINI_OVERLOADED", "GEMINI_RATE_LIMIT", "GEMINI_MODEL_NOT_FOUND", "GEMINI_TIMEOUT") and idx_m + 1 < len(models_priority):
+                time.sleep(0.5)
+                continue
+            raise
+
+    if resp is None:
+        raise last_err or GeminiPdfError("Không thể kết nối Gemini AI để chấm Phần IV.", code="GEMINI_OVERLOADED", http_status=503)
+
+    raw_text = _extract_interaction_text(resp).strip()
+    if not raw_text:
+        raise GeminiPdfError("Gemini AI không trả về kết quả chấm bài.", code="GEMINI_EMPTY_RESPONSE", http_status=502)
+    if raw_text.startswith("```"):
+        raw_text = re.sub(r"^```(?:json)?\s*", "", raw_text)
+        raw_text = re.sub(r"\s*```$", "", raw_text)
+    try:
+        parsed = json.loads(raw_text)
+    except json.JSONDecodeError as e:
+        raise GeminiPdfError(f"Kết quả JSON chấm bài từ Gemini không hợp lệ ({e}).", code="GEMINI_INVALID_JSON", http_status=502)
+
+    by_id: dict[str, dict[str, Any]] = {}
+    by_idx: dict[int, dict[str, Any]] = {}
+    for row in parsed.get("results") or []:
+        if not isinstance(row, dict):
+            continue
+        rid = str(row.get("id") or "").strip()
+        if rid:
+            by_id[rid] = row
+        try:
+            ridx = int(row.get("questionIndex"))
+            by_idx[ridx] = row
+        except Exception:
+            pass
+
+    details: list[dict[str, Any]] = []
+    total_earned = 0.0
+    total_max = 0.0
+    for q in clean_qs:
+        row = by_id.get(q["id"]) or by_idx.get(q["index"]) or {}
+        try:
+            pct = int(round(float(row.get("percent", 0))))
+        except (TypeError, ValueError):
+            pct = 0
+        pct = max(0, min(100, pct))
+        q_max = float(q["maxPoints"])
+        earned = round(q_max * pct / 100.0, 2)
+        total_earned += earned
+        total_max += q_max
+        details.append({
+            "id": q["id"],
+            "percent": pct,
+            "earned": earned,
+            "max": round(q_max, 2),
+            "studentSummary": _normalize_ai_math_text(str(row.get("studentSummary") or "").strip()),
+            "feedback": _normalize_ai_math_text(str(row.get("feedback") or "").strip()) or ("Chưa thấy bài làm cho câu này trong ảnh." if pct == 0 else f"Hoàn thành khoảng {pct}% yêu cầu của câu hỏi."),
+        })
+
+    return {
+        "score": round(total_earned, 2),
+        "max": round(total_max, 2),
+        "total": len(clean_qs),
+        "gradedByAi": True,
+        "modelUsed": used_model,
+        "status": "graded",
+        "overallNote": _normalize_ai_math_text(str(parsed.get("overallNote") or "").strip()),
+        "details": details,
+    }
