@@ -8,7 +8,7 @@ import {
   parseVnDateTime,
   getDeadlineStatus,
 } from './exam-engine.js?v=20261218b';
-import { renderFeedList, bindFeedEvents, openPdfViewerModal } from './classroom-feed.js?v=20261219b';
+import { renderFeedList, bindFeedEvents, openPdfViewerModal } from './classroom-feed.js?v=20261219d';
 
 function formatVnd(amount) {
   const n = Math.max(0, Math.round(Number(amount) || 0));

@@ -1,8 +1,8 @@
 import { api, setToken } from './api.js?v=20261219b';
 import { createExamRunner } from './exam-runner.js?v=20261219b';
-import { createTeacherController } from './teacher-ui.js?v=20261219b';
+import { createTeacherController } from './teacher-ui.js?v=20261219d';
 import { createLatexBankController } from './latex-bank.js?v=20261218f';
-import { createStudentController } from './student-ui.js?v=20261219b';
+import { createStudentController } from './student-ui.js?v=20261219d';
 import {
   registerPwaServiceWorker,
   createStudentNotificationBell,

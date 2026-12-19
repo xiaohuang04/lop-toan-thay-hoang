@@ -3618,6 +3618,60 @@ body.test-lock-active .exam-sidebar {
   margin-bottom: 12px;
 }
 
+.feed-admin-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.feed-ico-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #64748b;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  flex-shrink: 0;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+}
+
+.feed-ico-btn:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+  border-color: #cbd5e1;
+  transform: translateY(-1px);
+}
+
+.feed-ico-btn.is-pin.is-active {
+  background: #fef3c7;
+  border-color: #fcd34d;
+  color: #d97706;
+}
+
+.feed-ico-btn.is-edit:hover {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #2563eb;
+}
+
+.feed-ico-btn.is-del {
+  color: #ef4444;
+  border-color: #fee2e2;
+  background: #fffafa;
+}
+
+.feed-ico-btn.is-del:hover {
+  background: #fee2e2;
+  border-color: #fca5a5;
+  color: #dc2626;
+}
+
 /* Modern icon-only Upload / Publish Post button on Classroom Feed */
 .feed-post-icon-btn {
   position: relative;
@@ -5020,9 +5074,21 @@ iframe {
   }
 
   .feed-post-head {
-    flex-direction: column;
-    align-items: stretch;
+    flex-direction: row;
+    align-items: flex-start;
+    justify-content: space-between;
     gap: 8px;
+  }
+
+  .feed-author-wrap {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .feed-ico-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
   }
 
   .feed-avatar {

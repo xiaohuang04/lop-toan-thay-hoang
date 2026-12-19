@@ -67,7 +67,7 @@ import {
   bindFeedEvents,
   openPostComposerModal,
   getTargetStudentsForAssignment,
-} from './classroom-feed.js?v=20261219b';
+} from './classroom-feed.js?v=20261219d';
 import {
   formatDateVNAdmin,
   getCurrentMonthKey,

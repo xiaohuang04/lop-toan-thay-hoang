@@ -567,7 +567,9 @@ export function renderFeedPostCard(
   const links = atts.filter((a) => a.type === 'link' && a.url);
 
   const targetBadge = post.targetAll
-    ? `<span class="badge badge-neutral">Tất cả lớp</span>`
+    ? isAdmin
+      ? `<span class="badge badge-neutral">Tất cả</span>`
+      : ''
     : (post.targetClasses || []).map((c) => `<span class="badge badge-p1">Lớp ${escapeHtml(c)}</span>`).join('');
 
   const authorName = post.authorName || 'Lê Viết Hoàng';
@@ -607,11 +609,21 @@ export function renderFeedPostCard(
           isAdmin
             ? `
               <div class="feed-admin-actions">
-                <button type="button" class="btn btn-ghost btn-sm" data-pin-post="${post.id}" title="${post.pinned ? 'Bỏ ghim' : 'Ghim lên đầu'}">
-                  ${post.pinned ? 'Bỏ ghim' : 'Ghim'}
+                <button type="button" class="feed-ico-btn is-pin ${post.pinned ? 'is-active' : ''}" data-pin-post="${post.id}" title="${post.pinned ? 'Bỏ ghim' : 'Ghim lên đầu'}" aria-label="${post.pinned ? 'Bỏ ghim' : 'Ghim'}">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="${post.pinned ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>
+                  </svg>
                 </button>
-                <button type="button" class="btn btn-secondary btn-sm" data-edit-post="${post.id}">Sửa</button>
-                <button type="button" class="btn btn-danger-outline btn-sm" data-del-post="${post.id}">Xóa</button>
+                <button type="button" class="feed-ico-btn is-edit" data-edit-post="${post.id}" title="Sửa bài viết" aria-label="Sửa">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>
+                  </svg>
+                </button>
+                <button type="button" class="feed-ico-btn is-del" data-del-post="${post.id}" title="Xóa bài viết" aria-label="Xóa">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/>
+                  </svg>
+                </button>
               </div>
             `
             : ''
