@@ -745,10 +745,24 @@ def parse_pdf_with_gemini(
         stem = _normalize_ai_math_text(q.get("stem", ""))
         stem = _attach_figure(stem, q.get("figure"))
         if stem:
+            mp = 1.0
+            m_pts = re.search(
+                r"[\(\[]\s*(\d+(?:[.,]\d+)?)\s*(?:điểm|diem|đ)\s*\.?\s*[\)\]]",
+                re.sub(r"<[^>]+>", " ", stem).replace("$", ""),
+                flags=re.IGNORECASE,
+            )
+            if m_pts:
+                try:
+                    val = round(float(m_pts.group(1).replace(",", ".")), 2)
+                    if 0 < val <= 10:
+                        mp = val
+                except (TypeError, ValueError):
+                    pass
             part4.append({
                 "id": f"pdfai-p4-{idx}-{stamp}",
                 "topic": "",
                 "stem": stem,
+                "maxPoints": mp,
                 "explanation": _normalize_ai_math_text(q.get("explanation", "")),
             })
 
@@ -1237,13 +1251,13 @@ def _parse_image_data_url(image_data_url: str) -> tuple[str, str]:
 
 def grade_part4_essay_with_gemini(
     part4_questions: list[dict[str, Any]],
-    image_data_url: str,
+    image_data_urls: str | list[str],
     *,
     api_key: str,
     preferred_model: str = "gemini-4-hydrogen",
     default_points_per_q: float = 1.0,
 ) -> dict[str, Any]:
-    """Grade all Part IV essay questions from a SINGLE student photo, prioritizing Gemini 4 Hydrogen."""
+    """Grade all Part IV essay questions from 1-2 student photos, prioritizing Gemini 4 Hydrogen."""
     key = str(api_key or "").strip()
     if not key:
         raise GeminiPdfError(
@@ -1284,7 +1298,17 @@ def grade_part4_essay_with_gemini(
             "details": [],
         }
 
-    mime_type, b64_data = _parse_image_data_url(image_data_url)
+    raw_urls = [image_data_urls] if isinstance(image_data_urls, str) else list(image_data_urls or [])
+    parsed_images: list[tuple[str, str]] = []
+    for u in raw_urls[:2]:
+        us = str(u or "").strip()
+        if not us:
+            continue
+        parsed_images.append(_parse_image_data_url(us))
+    if not parsed_images:
+        raise GeminiPdfError("Chưa có ảnh bài làm Phần IV hợp lệ để chấm.", code="INVALID_IMAGE", http_status=400)
+
+    img_count = len(parsed_images)
 
     q_lines = []
     for q in clean_qs:
@@ -1298,16 +1322,17 @@ def grade_part4_essay_with_gemini(
             block.append(f"Lời giải / Hướng dẫn chấm: {q['explanation']}")
         q_lines.append("\n".join(block))
 
+    photo_desc = "1 ảnh chụp" if img_count == 1 else f"{img_count} ảnh chụp (trang 1 và trang 2)"
     prompt_text = (
-        "Bạn là giáo viên Toán THPT giàu kinh nghiệm đang chấm bài Phần IV (Tự luận) của học sinh từ 1 ảnh chụp duy nhất.\n\n"
+        f"Bạn là giáo viên Toán THPT giàu kinh nghiệm đang chấm bài Phần IV (Tự luận) của học sinh từ {photo_desc} đính kèm.\n\n"
         "NGUYÊN TẮC CHẤM ĐIỂM BẮT BUỘC:\n"
-        "1. Toàn bộ bài làm Phần IV của học sinh nằm trong ĐÚNG 1 ảnh đính kèm. Hãy đối chiếu kỹ từng câu (theo số câu, ý a/b/c, biểu thức, kết quả).\n"
+        f"1. Toàn bộ bài làm Phần IV của học sinh nằm trên {photo_desc} đính kèm. Hãy đọc kỹ TẤT CẢ các ảnh và đối chiếu từng câu (theo số câu, ý a/b/c, biểu thức, kết quả).\n"
         "2. CHẤM LINH HOẠT CHO BÀI GHI VẮN TẮT: Học sinh chỉ cần ghi vắn tắt kết quả (hoặc vài bước biến đổi chính). "
         "Nếu kết quả cuối cùng đúng và hợp lý toán học (không nhất thiết phải trình bày dài dòng từng bước nhỏ), cho ngay 100% điểm (percent = 100).\n"
         "3. CHẤM THEO % TIẾN ĐỘ CHO CÂU KHÓ / DÀI: Với câu khó hoặc nhiều bước/nhiều ý, nếu học sinh chưa ra đáp số cuối cùng hoặc nhầm tính toán ở bước cuối "
         "nhưng có hướng giải đúng, thiết lập đúng công thức/phương trình hoặc làm đúng một phần/một số ý, hãy chấm mức percent tương ứng với tỷ lệ khối lượng đã hoàn thành đúng "
         "(VD: 20, 25, 30, 40, 50, 60, 70, 75, 80, 90).\n"
-        "4. Nếu câu nào học sinh bỏ trống trên ảnh, không tìm thấy bài làm, hoặc giải sai hoàn toàn hướng ngay từ đầu: percent = 0.\n"
+        "4. Nếu câu nào học sinh bỏ trống trên các ảnh, không tìm thấy bài làm, hoặc giải sai hoàn toàn hướng ngay từ đầu: percent = 0.\n"
         "5. Trả về ĐỦ kết quả cho tất cả các câu theo đúng id và questionIndex bên dưới. Dùng LaTeX $...$ gọn gàng trong studentSummary và feedback.\n\n"
         "DANH SÁCH CÂU HỎI PHẦN IV VÀ ĐÁP ÁN CHUẨN:\n"
         + "\n\n".join(q_lines)
@@ -1324,14 +1349,15 @@ def grade_part4_essay_with_gemini(
     used_model = models_priority[0]
     last_err: GeminiPdfError | None = None
 
+    input_items: list[dict[str, Any]] = [{"type": "text", "text": prompt_text}]
+    for mime_type, b64_data in parsed_images:
+        input_items.append({"type": "image", "data": b64_data, "mime_type": mime_type})
+
     for idx_m, m_name in enumerate(models_priority):
         payload = {
             "model": m_name,
             "store": False,
-            "input": [
-                {"type": "text", "text": prompt_text},
-                {"type": "image", "data": b64_data, "mime_type": mime_type},
-            ],
+            "input": input_items,
             "response_format": {
                 "type": "text",
                 "mime_type": "application/json",

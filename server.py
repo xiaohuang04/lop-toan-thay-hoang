@@ -2381,6 +2381,28 @@ def format_notifications_for_student(user: dict, db: dict) -> dict:
     }
 
 
+def _extract_part4_images(container: dict | None, max_images: int = 2) -> list[str]:
+    if not isinstance(container, dict):
+        return []
+    out: list[str] = []
+    raw_list = container.get("part4Images")
+    if isinstance(raw_list, list):
+        for item in raw_list:
+            if isinstance(item, str):
+                s = item.strip()
+                if s and len(s) <= 2_800_000:
+                    out.append(s)
+                    if len(out) >= max_images:
+                        break
+    if not out:
+        single = container.get("part4Image")
+        if isinstance(single, str):
+            s = single.strip()
+            if s and len(s) <= 2_800_000:
+                out.append(s)
+    return out
+
+
 def _format_score_vn_text(val) -> str:
     try:
         num = round(float(val), 2)
@@ -2388,6 +2410,186 @@ def _format_score_vn_text(val) -> str:
         return "0"
     s = f"{num:.2f}".rstrip("0").rstrip(".")
     return s.replace(".", ",")
+
+
+def sync_submissions_scoring_with_exam(db: dict, exam: dict) -> int:
+    """Re-sync existing submissions' scoring weights (Part I / III / IV maxPoints) when an exam is updated."""
+    if not isinstance(exam, dict) or not exam.get("id"):
+        return 0
+    exam_id = str(exam["id"])
+    scoring = exam.get("scoring") if isinstance(exam.get("scoring"), dict) else {}
+    try:
+        p1_per_q = round(float(scoring.get("part1PerQuestion") or 0.25), 4)
+    except (TypeError, ValueError):
+        p1_per_q = 0.25
+    try:
+        p3_per_q = round(float(scoring.get("part3PerQuestion") or 0.5), 4)
+    except (TypeError, ValueError):
+        p3_per_q = 0.5
+    try:
+        def_p4_pts = round(float(scoring.get("part4PerQuestion") or 1.0), 4)
+    except (TypeError, ValueError):
+        def_p4_pts = 1.0
+
+    exam_p4 = [q for q in (exam.get("part4") or []) if isinstance(q, dict)]
+    p4_max_by_id: dict[str, float] = {}
+    p4_max_by_idx: list[float] = []
+    for q in exam_p4:
+        try:
+            mp = round(float(q.get("maxPoints") or def_p4_pts or 1.0), 2)
+        except (TypeError, ValueError):
+            mp = round(def_p4_pts, 2)
+        if mp <= 0:
+            mp = 1.0
+        p4_max_by_idx.append(mp)
+        qid = str(q.get("id") or "")
+        if qid:
+            p4_max_by_id[qid] = mp
+
+    updated_count = 0
+    for sub in db.get("submissions", []):
+        if not isinstance(sub, dict) or str(sub.get("examId") or "") != exam_id:
+            continue
+        res = sub.get("result")
+        if not isinstance(res, dict):
+            continue
+        sub_changed = False
+
+        # Sync Part I per-question score if changed
+        p1 = res.get("part1")
+        if isinstance(p1, dict) and isinstance(p1.get("details"), list) and p1["details"]:
+            new_p1_score = 0.0
+            new_p1_max = round(len(p1["details"]) * p1_per_q, 2)
+            for d in p1["details"]:
+                if not isinstance(d, dict):
+                    continue
+                d_max = round(p1_per_q, 2)
+                d_earned = d_max if d.get("isCorrect") else 0.0
+                if round(float(d.get("max") or 0), 2) != d_max or round(float(d.get("earned") or 0), 2) != d_earned:
+                    d["max"] = d_max
+                    d["earned"] = d_earned
+                    sub_changed = True
+                new_p1_score += d_earned
+            new_p1_score = round(new_p1_score, 2)
+            if round(float(p1.get("max") or 0), 2) != new_p1_max or round(float(p1.get("score") or 0), 2) != new_p1_score:
+                p1["max"] = new_p1_max
+                p1["score"] = new_p1_score
+                sub_changed = True
+
+        # Sync Part III per-question score if changed
+        p3 = res.get("part3")
+        if isinstance(p3, dict) and isinstance(p3.get("details"), list) and p3["details"]:
+            new_p3_score = 0.0
+            new_p3_max = round(len(p3["details"]) * p3_per_q, 2)
+            for d in p3["details"]:
+                if not isinstance(d, dict):
+                    continue
+                d_max = round(p3_per_q, 2)
+                d_earned = d_max if d.get("isCorrect") else 0.0
+                if round(float(d.get("max") or 0), 2) != d_max or round(float(d.get("earned") or 0), 2) != d_earned:
+                    d["max"] = d_max
+                    d["earned"] = d_earned
+                    sub_changed = True
+                new_p3_score += d_earned
+            new_p3_score = round(new_p3_score, 2)
+            if round(float(p3.get("max") or 0), 2) != new_p3_max or round(float(p3.get("score") or 0), 2) != new_p3_score:
+                p3["max"] = new_p3_max
+                p3["score"] = new_p3_score
+                sub_changed = True
+
+        # Sync Part IV maxPoints & scale earned points by graded percent
+        p4 = res.get("part4")
+        if isinstance(p4, dict) and exam_p4:
+            details = p4.get("details") if isinstance(p4.get("details"), list) else []
+            if details:
+                new_p4_score = 0.0
+                new_p4_max = 0.0
+                for i, d in enumerate(details):
+                    if not isinstance(d, dict):
+                        continue
+                    did = str(d.get("id") or "")
+                    target_max = p4_max_by_id.get(did)
+                    if target_max is None and i < len(p4_max_by_idx):
+                        target_max = p4_max_by_idx[i]
+                    if target_max is None:
+                        target_max = round(float(d.get("max") or def_p4_pts or 1.0), 2)
+                    old_max = round(float(d.get("max") or 0), 2)
+                    old_earned = round(float(d.get("earned") or 0), 2)
+                    pct_val = d.get("percent")
+                    if pct_val is not None:
+                        try:
+                            pct_num = max(0.0, min(100.0, float(pct_val)))
+                        except (TypeError, ValueError):
+                            pct_num = (old_earned / old_max * 100.0) if old_max > 0 else 0.0
+                    else:
+                        pct_num = (old_earned / old_max * 100.0) if old_max > 0 else 0.0
+                    new_earned = round(target_max * (pct_num / 100.0), 2) if old_max != target_max else old_earned
+                    if old_max != target_max or old_earned != new_earned:
+                        d["max"] = target_max
+                        d["earned"] = new_earned
+                        sub_changed = True
+                    new_p4_max += target_max
+                    new_p4_score += new_earned
+                new_p4_max = round(new_p4_max, 2)
+                new_p4_score = round(new_p4_score, 2)
+                if round(float(p4.get("max") or 0), 2) != new_p4_max or round(float(p4.get("score") or 0), 2) != new_p4_score:
+                    p4["max"] = new_p4_max
+                    p4["score"] = new_p4_score
+                    sub_changed = True
+            else:
+                new_p4_max = round(sum(p4_max_by_idx), 2)
+                if round(float(p4.get("max") or 0), 2) != new_p4_max:
+                    p4["max"] = new_p4_max
+                    sub_changed = True
+
+        # Keep examSnapshot scoring & Part IV maxPoints aligned with live exam
+        snap = sub.get("examSnapshot")
+        if isinstance(snap, dict):
+            if isinstance(snap.get("scoring"), dict):
+                if snap["scoring"].get("part1PerQuestion") != p1_per_q or snap["scoring"].get("part3PerQuestion") != p3_per_q:
+                    snap["scoring"]["part1PerQuestion"] = p1_per_q
+                    snap["scoring"]["part3PerQuestion"] = p3_per_q
+                    sub_changed = True
+            snap_p4 = snap.get("part4")
+            if isinstance(snap_p4, list) and exam_p4:
+                for i, sq in enumerate(snap_p4):
+                    if not isinstance(sq, dict):
+                        continue
+                    sqid = str(sq.get("id") or "")
+                    target_max = p4_max_by_id.get(sqid)
+                    if target_max is None and i < len(p4_max_by_idx):
+                        target_max = p4_max_by_idx[i]
+                    if target_max is not None and round(float(sq.get("maxPoints") or 1.0), 2) != target_max:
+                        sq["maxPoints"] = target_max
+                        sub_changed = True
+
+        if sub_changed:
+            p1_s = float((res.get("part1") or {}).get("score") or 0)
+            p2_s = float((res.get("part2") or {}).get("score") or 0)
+            p3_s = float((res.get("part3") or {}).get("score") or 0)
+            p4_s = float((res.get("part4") or {}).get("score") or 0)
+            p1_m = float((res.get("part1") or {}).get("max") or 0)
+            p2_m = float((res.get("part2") or {}).get("max") or 0)
+            p3_m = float((res.get("part3") or {}).get("max") or 0)
+            p4_m = float((res.get("part4") or {}).get("max") or 0)
+            new_tot = round(p1_s + p2_s + p3_s + p4_s, 2)
+            new_max = round(p1_m + p2_m + p3_m + p4_m, 2)
+            res["totalScore"] = new_tot
+            res["maxScore"] = new_max
+            res["percent"] = round((new_tot / new_max) * 100) if new_max > 0 else 0
+            updated_count += 1
+
+    return updated_count
+
+
+def sync_all_submissions_scoring_if_needed(db: dict) -> int:
+    total_synced = 0
+    for ex in db.get("exams", []):
+        if isinstance(ex, dict) and ex.get("id"):
+            total_synced += sync_submissions_scoring_with_exam(db, ex)
+    if total_synced > 0:
+        save_db(db, keys=["submissions"])
+    return total_synced
 
 
 def format_notifications_for_admin_inbox(user: dict, db: dict) -> dict:
@@ -3295,6 +3497,7 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                     for m in STORE.list_models()
                 ]
                 process_due_notifications(db)
+                sync_all_submissions_scoring_if_needed(db)
                 notifications = [
                     format_notification_for_admin(n, db)
                     for n in sorted(
@@ -3327,6 +3530,7 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 if user["role"] != "admin":
                     return self.send_json(403, {"error": "Chỉ tài khoản Giáo viên (Admin) mới có quyền truy cập."})
                 process_due_notifications(db)
+                sync_all_submissions_scoring_if_needed(db)
                 notifications = [
                     format_notification_for_admin(n, db)
                     for n in sorted(
@@ -3349,6 +3553,7 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 return self.send_json(200, format_notifications_for_student(user, db))
 
             if path == "/api/student/dashboard":
+                sync_all_submissions_scoring_if_needed(db)
                 exams_by_id = {e["id"]: e for e in db["exams"]}
                 my_subs = [s for s in db["submissions"] if s["studentId"] == user["id"]]
                 subs_by_asg: dict[str, list] = {}
@@ -3885,9 +4090,7 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 draft_key = f"{asg_id}:{user['id']}"
                 raw_answers = body.get("answers") if isinstance(body.get("answers"), dict) else {}
                 raw_flagged = body.get("flagged") if isinstance(body.get("flagged"), list) else []
-                p4_img = raw_answers.get("part4Image")
-                if not isinstance(p4_img, str) or len(p4_img) > 2_800_000:
-                    p4_img = ""
+                p4_imgs = _extract_part4_images(raw_answers, max_images=2)
                 draft_rec = {
                     "assignmentId": asg_id,
                     "studentId": user["id"],
@@ -3895,7 +4098,8 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                         "part1": raw_answers.get("part1") if isinstance(raw_answers.get("part1"), dict) else {},
                         "part2": raw_answers.get("part2") if isinstance(raw_answers.get("part2"), dict) else {},
                         "part3": raw_answers.get("part3") if isinstance(raw_answers.get("part3"), dict) else {},
-                        "part4Image": p4_img,
+                        "part4Image": p4_imgs[0] if p4_imgs else "",
+                        "part4Images": p4_imgs,
                     },
                     "flagged": [str(x) for x in raw_flagged][:200],
                     "answeredCount": max(0, int(body.get("answeredCount") or 0)),
@@ -3932,17 +4136,19 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 res_obj = body.get("result") if isinstance(body.get("result"), dict) else {}
 
                 p4_questions = (effective_exam.get("part4") if isinstance(effective_exam, dict) else None) or []
-                p4_img = str(answers_in.get("part4Image") or "").strip()
+                p4_imgs = _extract_part4_images(answers_in, max_images=2)
+                answers_in["part4Images"] = p4_imgs
+                answers_in["part4Image"] = p4_imgs[0] if p4_imgs else ""
                 essay_warning = ""
                 if p4_questions:
                     def_p4_pts = float((effective_exam.get("scoring") or {}).get("part4PerQuestion") or 1.0) if isinstance(effective_exam, dict) else 1.0
                     p4_max_calc = round(sum(float(q.get("maxPoints") or def_p4_pts or 1.0) for q in p4_questions if isinstance(q, dict)), 2)
-                    if p4_img:
+                    if p4_imgs:
                         ai_cfg = resolve_gemini_config(db)
                         try:
                             p4_res = grade_part4_essay_with_gemini(
                                 p4_questions,
-                                p4_img,
+                                p4_imgs,
                                 api_key=ai_cfg["apiKey"],
                                 preferred_model="gemini-4-hydrogen",
                                 default_points_per_q=def_p4_pts,
@@ -4115,12 +4321,12 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 if user.get("role") != "admin":
                     return self.send_json(403, {"error": "Chỉ giáo viên mới có quyền chấm thử tự luận."})
                 p4_qs = body.get("part4") if isinstance(body.get("part4"), list) else []
-                p4_img = str(body.get("part4Image") or "").strip()
+                p4_imgs = _extract_part4_images(body, max_images=2)
                 ai_cfg = resolve_gemini_config(db)
                 try:
                     p4_res = grade_part4_essay_with_gemini(
                         p4_qs,
-                        p4_img,
+                        p4_imgs,
                         api_key=ai_cfg["apiKey"],
                         preferred_model="gemini-4-hydrogen",
                     )
@@ -4137,18 +4343,42 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 is_owner_sub = str(sub.get("studentId") or "") == str(user.get("id") or "")
                 if user.get("role") != "admin" and not is_owner_sub:
                     return self.send_json(403, {"error": "Không có quyền chấm lại bài nộp này."})
-                exam_ref = sub.get("examSnapshot") if isinstance(sub.get("examSnapshot"), dict) else next((e for e in db.get("exams", []) if e.get("id") == sub.get("examId")), None)
+                exam_live = next((e for e in db.get("exams", []) if e.get("id") == sub.get("examId")), None)
+                exam_snap = sub.get("examSnapshot") if isinstance(sub.get("examSnapshot"), dict) else None
+                exam_ref = exam_snap or exam_live
                 p4_qs = (exam_ref.get("part4") if isinstance(exam_ref, dict) else None) or []
-                p4_img = str((sub.get("answers") or {}).get("part4Image") or "").strip()
+                # Always sync latest maxPoints from live exam so updated Part IV point weights apply on re-grade
+                if isinstance(exam_live, dict) and isinstance(exam_live.get("part4"), list) and p4_qs:
+                    live_p4_by_id = {
+                        str(q.get("id") or ""): q
+                        for q in exam_live["part4"]
+                        if isinstance(q, dict) and q.get("id")
+                    }
+                    def_live_p4 = float((exam_live.get("scoring") or {}).get("part4PerQuestion") or 1.0)
+                    synced_p4_qs = []
+                    for i, q in enumerate(p4_qs):
+                        if not isinstance(q, dict):
+                            continue
+                        lq = live_p4_by_id.get(str(q.get("id") or "")) or (
+                            exam_live["part4"][i] if i < len(exam_live["part4"]) and isinstance(exam_live["part4"][i], dict) else None
+                        )
+                        q_copy = dict(q)
+                        if lq:
+                            q_copy["maxPoints"] = round(float(lq.get("maxPoints") or def_live_p4 or 1.0), 2)
+                        synced_p4_qs.append(q_copy)
+                    p4_qs = synced_p4_qs
+                    if isinstance(exam_snap, dict):
+                        exam_snap["part4"] = synced_p4_qs
+                p4_imgs = _extract_part4_images(sub.get("answers"), max_images=2)
                 if not p4_qs:
                     return self.send_json(400, {"error": "Đề thi này không có câu tự luận Phần IV."})
-                if not p4_img:
+                if not p4_imgs:
                     return self.send_json(400, {"error": "Bài nộp này chưa có ảnh Phần IV để chấm."})
                 ai_cfg = resolve_gemini_config(db)
                 try:
                     p4_res = grade_part4_essay_with_gemini(
                         p4_qs,
-                        p4_img,
+                        p4_imgs,
                         api_key=ai_cfg["apiKey"],
                         preferred_model="gemini-4-hydrogen",
                     )
@@ -5272,9 +5502,7 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 draft_key = f"{asg_id}:{user['id']}"
                 raw_answers = body.get("answers") if isinstance(body.get("answers"), dict) else {}
                 raw_flagged = body.get("flagged") if isinstance(body.get("flagged"), list) else []
-                p4_img = raw_answers.get("part4Image")
-                if not isinstance(p4_img, str) or len(p4_img) > 2_800_000:
-                    p4_img = ""
+                p4_imgs = _extract_part4_images(raw_answers, max_images=2)
                 draft_rec = {
                     "assignmentId": asg_id,
                     "studentId": user["id"],
@@ -5282,7 +5510,8 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                         "part1": raw_answers.get("part1") if isinstance(raw_answers.get("part1"), dict) else {},
                         "part2": raw_answers.get("part2") if isinstance(raw_answers.get("part2"), dict) else {},
                         "part3": raw_answers.get("part3") if isinstance(raw_answers.get("part3"), dict) else {},
-                        "part4Image": p4_img,
+                        "part4Image": p4_imgs[0] if p4_imgs else "",
+                        "part4Images": p4_imgs,
                     },
                     "flagged": [str(x) for x in raw_flagged][:200],
                     "answeredCount": max(0, int(body.get("answeredCount") or 0)),
@@ -5330,8 +5559,9 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                         updated, return_pending=True, warnings_out=compile_warnings
                     )
                 db["exams"][idx] = updated
-                save_db(db)
-                payload = {"exam": updated}
+                synced_subs = sync_submissions_scoring_with_exam(db, updated)
+                save_db(db, keys=["exams", "submissions"] if synced_subs else ["exams"])
+                payload = {"exam": updated, "syncedSubmissions": synced_subs}
                 if pend_pdfs:
                     payload["pendingTikzPdfs"] = pend_pdfs
                 if batch_pdf:

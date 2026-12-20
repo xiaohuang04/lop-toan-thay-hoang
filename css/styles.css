@@ -34443,6 +34443,85 @@ body.sg-fullscreen-lock {
   gap: 8px;
   flex-wrap: wrap;
 }
+.p4-slots-grid,
+.p4-review-grid.is-two {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.p4-review-grid.is-one {
+  display: grid;
+  grid-template-columns: minmax(0, 380px);
+}
+.p4-slot-card,
+.p4-review-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid #fed7aa;
+  background: #ffffff;
+}
+.p4-slot-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.p4-slot-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #ffedd5;
+  color: #9a3412;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+.p4-slot-acts {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.p4-slot-img-box {
+  width: 100%;
+  height: 220px;
+  border-radius: 9px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: zoom-in;
+}
+.p4-slot-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  transition: transform 0.16s ease;
+}
+.p4-slot-img-box:hover .p4-slot-img {
+  transform: scale(1.02);
+}
+.p4-slot-drop {
+  min-height: 266px;
+}
+@media (max-width: 768px) {
+  .p4-slots-grid,
+  .p4-review-grid.is-two,
+  .p4-review-grid.is-one {
+    grid-template-columns: 1fr;
+  }
+  .p4-slot-drop {
+    min-height: 130px;
+  }
+  .p4-slot-img-box {
+    height: 200px;
+  }
+}
 .p4-review-photo-card {
   margin-bottom: 14px;
   padding: 16px 18px;

@@ -58,7 +58,7 @@ export function createExamRunner({ rootEl, uiHelpers }) {
     violations: 0,
     shuffle: false,
     timedMode: true,
-    answers: { part1: {}, part2: {}, part3: {}, part4Image: '' },
+    answers: { part1: {}, part2: {}, part3: {}, part4Image: '', part4Images: [] },
     flagged: new Set(),
     filter: 'all',
     secondsLeft: 0,
@@ -181,14 +181,35 @@ export function createExamRunner({ rootEl, uiHelpers }) {
     }
   }
 
+  function getPart4Images(ans = state.answers) {
+    if (!ans || typeof ans !== 'object') return [];
+    if (Array.isArray(ans.part4Images) && ans.part4Images.length > 0) {
+      return ans.part4Images.filter((u) => typeof u === 'string' && u.trim()).slice(0, 2);
+    }
+    if (typeof ans.part4Image === 'string' && ans.part4Image.trim()) {
+      return [ans.part4Image.trim()];
+    }
+    return [];
+  }
+
+  function setPart4Images(imgs) {
+    const clean = (Array.isArray(imgs) ? imgs : [])
+      .filter((u) => typeof u === 'string' && u.trim())
+      .slice(0, 2);
+    state.answers.part4Images = clean;
+    state.answers.part4Image = clean[0] || '';
+  }
+
   function buildDraftPayload() {
     const { done, total } = countAnswered();
+    const p4Imgs = getPart4Images(state.answers);
     return {
       answers: {
         part1: { ...(state.answers.part1 || {}) },
         part2: JSON.parse(JSON.stringify(state.answers.part2 || {})),
         part3: { ...(state.answers.part3 || {}) },
-        part4Image: state.answers.part4Image || '',
+        part4Image: p4Imgs[0] || '',
+        part4Images: p4Imgs,
       },
       flagged: Array.from(state.flagged || []),
       answeredCount: done,
@@ -546,11 +567,13 @@ export function createExamRunner({ rootEl, uiHelpers }) {
       state.exam = prepareExamInstance(exam, { shuffle });
     }
 
+    const restoredP4Imgs = getPart4Images(activeDraft?.answers);
     state.answers = {
       part1: { ...(activeDraft?.answers?.part1 || {}) },
       part2: JSON.parse(JSON.stringify(activeDraft?.answers?.part2 || {})),
       part3: { ...(activeDraft?.answers?.part3 || {}) },
-      part4Image: activeDraft?.answers?.part4Image || '',
+      part4Image: restoredP4Imgs[0] || '',
+      part4Images: restoredP4Imgs,
     };
     state.submissionId = '';
     state.canRegradeEssay = false;
@@ -632,7 +655,10 @@ export function createExamRunner({ rootEl, uiHelpers }) {
     state.studentClass = studentClass;
     state.submissionId = submissionId || '';
     state.canRegradeEssay = Boolean(canRegradeEssay);
-    state.answers = answers || { part1: {}, part2: {}, part3: {}, part4Image: '' };
+    const revP4Imgs = getPart4Images(answers);
+    state.answers = answers
+      ? { ...answers, part4Image: revP4Imgs[0] || '', part4Images: revP4Imgs }
+      : { part1: {}, part2: {}, part3: {}, part4Image: '', part4Images: [] };
     state.result = result && result.part1 ? result : gradeExam(exam, state.answers);
     state.elapsedSeconds = elapsedSeconds || 0;
     state.filter = 'all';
@@ -1246,56 +1272,69 @@ export function createExamRunner({ rootEl, uiHelpers }) {
   }
 
   function renderPart4UploadCard(p4Count) {
-    const imgUrl = state.answers.part4Image || '';
+    const imgs = getPart4Images(state.answers);
+    const renderSlot = (slotIdx) => {
+      const imgUrl = imgs[slotIdx] || '';
+      const slotLabel = slotIdx === 0 ? 'Ảnh 1' : 'Ảnh 2';
+      if (imgUrl) {
+        return `
+          <div class="p4-slot-card is-filled" data-p4-slot="${slotIdx}">
+            <div class="p4-slot-top">
+              <span class="p4-slot-badge">${slotLabel}</span>
+              <div class="p4-slot-acts">
+                <button type="button" class="btn btn-secondary btn-xs" data-p4-zoom="${slotIdx}">Phóng to</button>
+                <button type="button" class="btn btn-secondary btn-xs" data-p4-change="${slotIdx}">Đổi</button>
+                <button type="button" class="btn btn-danger-outline btn-xs" data-p4-remove="${slotIdx}">Xóa</button>
+              </div>
+            </div>
+            <div class="p4-slot-img-box" data-p4-zoom="${slotIdx}" title="Bấm để phóng to ${slotLabel}">
+              <img src="${escapeAttr(imgUrl)}" alt="${slotLabel} bài làm Phần IV" class="p4-slot-img" />
+            </div>
+          </div>
+        `;
+      }
+      return `
+        <button type="button" class="p4-drop-btn p4-slot-drop" data-p4-pick="${slotIdx}">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="5" width="18" height="14" rx="2.5"/>
+            <circle cx="8.5" cy="10.5" r="1.5"/>
+            <path d="M21 15l-5-5L5 19"/>
+          </svg>
+          <strong>${slotIdx === 0 ? 'Chọn hoặc chụp Ảnh 1' : 'Thêm Ảnh 2 (nếu bài dài)'}</strong>
+          <span>${slotIdx === 0 ? 'Hỗ trợ chọn 1 hoặc 2 ảnh cùng lúc' : 'Tối đa 2 ảnh cho toàn bộ Phần IV'}</span>
+        </button>
+      `;
+    };
+
     return `
       <div class="card p4-upload-card" id="p4UploadCard">
         <div class="p4-upload-head">
           <div>
             <div class="p4-upload-title">Ảnh bài làm Phần IV (Tự luận)</div>
             <div class="p4-upload-sub">
-              Chụp hoặc tải lên <strong>đúng 1 ảnh</strong> chứa bài làm của cả ${p4Count} câu tự luận. Chỉ cần ghi vắn tắt kết quả &amp; các bước chính — câu dài làm đúng tới đâu AI chấm điểm theo % tới đó.
+              Chụp hoặc tải lên <strong>tối đa 2 ảnh</strong> chứa bài làm của cả ${p4Count} câu tự luận. Chỉ cần ghi vắn tắt kết quả &amp; các bước chính — câu dài làm đúng tới đâu AI chấm điểm theo % tới đó.
             </div>
           </div>
-          <span class="badge ${imgUrl ? 'badge-success' : 'badge-warning'}">${imgUrl ? 'Đã tải 1 ảnh' : '1 ảnh duy nhất'}</span>
+          <span class="badge ${imgs.length > 0 ? 'badge-success' : 'badge-warning'}">${imgs.length > 0 ? `Đã tải ${imgs.length}/2 ảnh` : 'Tối đa 2 ảnh'}</span>
         </div>
-        <input type="file" id="p4FileInput" accept="image/*" style="display:none;" />
-        ${
-          imgUrl
-            ? `
-              <div class="p4-uploaded-wrap">
-                <img src="${escapeAttr(imgUrl)}" alt="Ảnh bài làm Phần IV" class="p4-uploaded-thumb" id="p4PreviewThumb" title="Bấm để phóng to ảnh" />
-                <div class="p4-uploaded-actions">
-                  <button type="button" class="btn btn-secondary btn-sm" id="btnP4ZoomImg">Phóng to ảnh</button>
-                  <button type="button" class="btn btn-secondary btn-sm" id="btnP4ChangeImg">Đổi ảnh khác</button>
-                  <button type="button" class="btn btn-danger-outline btn-sm" id="btnP4RemoveImg">Xóa ảnh</button>
-                </div>
-              </div>
-            `
-            : `
-              <button type="button" class="p4-drop-btn" id="btnP4PickImg">
-                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <rect x="3" y="5" width="18" height="14" rx="2.5"/>
-                  <circle cx="8.5" cy="10.5" r="1.5"/>
-                  <path d="M21 15l-5-5L5 19"/>
-                </svg>
-                <strong>Chọn hoặc chụp 1 ảnh bài làm Phần IV</strong>
-                <span>Hỗ trợ JPG, PNG, ảnh chụp điện thoại (tự động nén rõ nét)</span>
-              </button>
-            `
-        }
+        <input type="file" id="p4FileInput" accept="image/*" multiple style="display:none;" />
+        <div class="p4-slots-grid">
+          ${renderSlot(0)}
+          ${renderSlot(1)}
+        </div>
       </div>
     `;
   }
 
   function renderPart4ReviewUploadSummary(res) {
-    const imgUrl = state.answers?.part4Image || '';
+    const imgs = getPart4Images(state.answers);
     const p4 = res?.part4 || {};
-    const showRegrade = Boolean(state.submissionId && imgUrl && (state.canRegradeEssay || p4.status === 'pending_ai'));
+    const showRegrade = Boolean(state.submissionId && imgs.length > 0 && (state.canRegradeEssay || p4.status === 'pending_ai'));
     return `
       <div class="card p4-review-photo-card">
         <div class="p4-review-photo-head">
           <div>
-            <strong>Bài làm Phần IV đã nộp</strong>
+            <strong>Bài làm Phần IV đã nộp ${imgs.length > 0 ? `(${imgs.length} ảnh)` : ''}</strong>
             ${p4.overallNote ? `<div class="p4-review-overall">${sanitizeMathHtml(p4.overallNote)}</div>` : ''}
           </div>
           ${
@@ -1305,10 +1344,23 @@ export function createExamRunner({ rootEl, uiHelpers }) {
           }
         </div>
         ${
-          imgUrl
-            ? `<div class="p4-review-thumb-wrap">
-                 <img src="${escapeAttr(imgUrl)}" alt="Ảnh bài làm tự luận" class="p4-uploaded-thumb" id="p4PreviewThumb" title="Bấm để phóng to" />
-                 <button type="button" class="btn btn-secondary btn-sm" id="btnP4ZoomImg">Phóng to ảnh bài làm</button>
+          imgs.length > 0
+            ? `<div class="p4-review-grid ${imgs.length > 1 ? 'is-two' : 'is-one'}">
+                 ${imgs
+                   .map(
+                     (url, i) => `
+                   <div class="p4-review-slot">
+                     <div class="p4-slot-top">
+                       <span class="p4-slot-badge">Ảnh ${i + 1}</span>
+                       <button type="button" class="btn btn-secondary btn-xs" data-p4-zoom="${i}">Phóng to</button>
+                     </div>
+                     <div class="p4-slot-img-box" data-p4-zoom="${i}" title="Bấm để phóng to Ảnh ${i + 1}">
+                       <img src="${escapeAttr(url)}" alt="Ảnh ${i + 1} bài làm tự luận" class="p4-slot-img" />
+                     </div>
+                   </div>
+                 `
+                   )
+                   .join('')}
                </div>`
             : `<div class="p4-review-noimg">Học sinh chưa tải ảnh bài làm Phần IV.</div>`
         }
@@ -1410,7 +1462,7 @@ export function createExamRunner({ rootEl, uiHelpers }) {
       else if (cnt > 0) classes.push('partial');
     }
     if (part === 'part3' && (state.answers.part3[qId] || '').trim() !== '') classes.push('answered');
-    if (part === 'part4' && state.answers.part4Image) classes.push('answered');
+    if (part === 'part4' && getPart4Images(state.answers).length > 0) classes.push('answered');
     if (state.flagged.has(qId)) classes.push('flagged');
     return classes.join(' ');
   }
@@ -1446,8 +1498,13 @@ export function createExamRunner({ rootEl, uiHelpers }) {
         clearTimer();
         state.onExit?.();
       });
-      rootEl.querySelector('#p4PreviewThumb')?.addEventListener('click', () => openEssayImageLightbox(state.answers?.part4Image));
-      rootEl.querySelector('#btnP4ZoomImg')?.addEventListener('click', () => openEssayImageLightbox(state.answers?.part4Image));
+      rootEl.querySelectorAll('[data-p4-zoom]').forEach((el) => {
+        el.addEventListener('click', () => {
+          const imgs = getPart4Images(state.answers);
+          const idx = Number(el.dataset.p4Zoom) || 0;
+          if (imgs[idx]) openEssayImageLightbox(imgs[idx]);
+        });
+      });
       rootEl.querySelector('#btnRegradePart4Ai')?.addEventListener('click', async () => {
         if (!state.submissionId) return;
         showAiGradingOverlay('Đang chấm lại Phần IV (Tự luận) bằng AI...');
@@ -1467,27 +1524,63 @@ export function createExamRunner({ rootEl, uiHelpers }) {
       return;
     }
 
-    // Part IV Single-Image Upload Bindings
+    // Part IV Multi-Image Upload Bindings (up to 2 side-by-side images)
     const p4FileInp = rootEl.querySelector('#p4FileInput');
-    const triggerPickP4 = () => p4FileInp?.click();
-    rootEl.querySelector('#btnP4PickImg')?.addEventListener('click', triggerPickP4);
-    rootEl.querySelector('#btnP4ChangeImg')?.addEventListener('click', triggerPickP4);
-    rootEl.querySelector('#p4PreviewThumb')?.addEventListener('click', () => openEssayImageLightbox(state.answers?.part4Image));
-    rootEl.querySelector('#btnP4ZoomImg')?.addEventListener('click', () => openEssayImageLightbox(state.answers?.part4Image));
-    rootEl.querySelector('#btnP4RemoveImg')?.addEventListener('click', () => {
-      state.answers.part4Image = '';
-      scheduleDraftAutoSave();
-      render(false);
+    let pendingP4Slot = -1;
+    const triggerPickP4 = (slotIdx = -1) => {
+      pendingP4Slot = slotIdx;
+      p4FileInp?.click();
+    };
+    rootEl.querySelectorAll('[data-p4-pick]').forEach((btn) => {
+      btn.addEventListener('click', () => triggerPickP4(Number(btn.dataset.p4Pick)));
+    });
+    rootEl.querySelectorAll('[data-p4-change]').forEach((btn) => {
+      btn.addEventListener('click', () => triggerPickP4(Number(btn.dataset.p4Change)));
+    });
+    rootEl.querySelectorAll('[data-p4-zoom]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const imgs = getPart4Images(state.answers);
+        const idx = Number(el.dataset.p4Zoom) || 0;
+        if (imgs[idx]) openEssayImageLightbox(imgs[idx]);
+      });
+    });
+    rootEl.querySelectorAll('[data-p4-remove]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.p4Remove);
+        const imgs = [...getPart4Images(state.answers)];
+        if (idx >= 0 && idx < imgs.length) {
+          imgs.splice(idx, 1);
+          setPart4Images(imgs);
+          scheduleDraftAutoSave();
+          render(false);
+        }
+      });
     });
     p4FileInp?.addEventListener('change', async () => {
-      const f = p4FileInp.files?.[0];
+      const files = Array.from(p4FileInp.files || []).slice(0, 2);
       p4FileInp.value = '';
-      if (!f) return;
+      if (!files.length) return;
       try {
-        const dataUrl = await compressEssayImageFile(f);
-        state.answers.part4Image = dataUrl;
+        const imgs = [...getPart4Images(state.answers)];
+        const compressed = [];
+        for (const f of files) {
+          compressed.push(await compressEssayImageFile(f));
+        }
+        if (compressed.length === 2) {
+          setPart4Images(compressed);
+        } else if (pendingP4Slot >= 0 && pendingP4Slot < imgs.length) {
+          imgs[pendingP4Slot] = compressed[0];
+          setPart4Images(imgs);
+        } else if (imgs.length < 2) {
+          imgs.push(compressed[0]);
+          setPart4Images(imgs);
+        } else {
+          imgs[1] = compressed[0];
+          setPart4Images(imgs);
+        }
+        const totalNow = getPart4Images(state.answers).length;
         scheduleDraftAutoSave();
-        showToast('Đã tải ảnh bài làm Phần IV (1 ảnh duy nhất)!', 'success');
+        showToast(`Đã tải ${totalNow}/2 ảnh bài làm Phần IV!`, 'success');
         render(false);
         rootEl.querySelector('#p4UploadCard')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       } catch (err) {
@@ -1644,7 +1737,7 @@ export function createExamRunner({ rootEl, uiHelpers }) {
     const { done, total } = countAnswered();
     const unanswered = total - done;
     const p4Len = state.exam?.part4?.length || 0;
-    const hasP4Img = Boolean(state.answers?.part4Image);
+    const hasP4Img = getPart4Images(state.answers).length > 0;
     openModal({
       title: 'Xác nhận nộp bài thi',
       bodyHtml: `
@@ -1749,7 +1842,8 @@ export function createExamRunner({ rootEl, uiHelpers }) {
     }
 
     let res = gradeExam(state.exam, state.answers);
-    const hasEssayToGrade = Boolean((state.exam?.part4?.length || 0) > 0 && state.answers?.part4Image);
+    const p4Imgs = getPart4Images(state.answers);
+    const hasEssayToGrade = Boolean((state.exam?.part4?.length || 0) > 0 && p4Imgs.length > 0);
     if (hasEssayToGrade) {
       showAiGradingOverlay('Đang nộp bài & chấm Phần IV bằng Gemini AI...');
     }
@@ -1800,7 +1894,8 @@ export function createExamRunner({ rootEl, uiHelpers }) {
       try {
         const prevOut = await api.gradeEssayPreview({
           part4: state.exam.part4,
-          part4Image: state.answers.part4Image,
+          part4Image: p4Imgs[0] || '',
+          part4Images: p4Imgs,
         });
         if (prevOut?.part4) {
           res.part4 = prevOut.part4;

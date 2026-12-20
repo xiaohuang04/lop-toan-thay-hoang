@@ -1550,6 +1550,29 @@ def compile_exam_latex_fields(
     return exam
 
 
+def extract_essay_max_points(text: str, default: float = 1.0) -> float:
+    """Detect point tag like (0,5 điểm), [1.0 điểm], (0,75 đ), [2 điểm] in an essay stem."""
+    raw = str(text or "")
+    if not raw:
+        return round(float(default), 2)
+    cleaned = re.sub(r"<[^>]+>", " ", raw)
+    cleaned = re.sub(r"\\(?:textbf|textit|emph|mathrm|text)\s*\{([^{}]*)\}", r"\1", cleaned)
+    cleaned = cleaned.replace("$", "")
+    m = re.search(
+        r"[\(\[]\s*(\d+(?:[.,]\d+)?)\s*(?:điểm|diem|đ)\s*\.?\s*[\)\]]",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    if m:
+        try:
+            val = round(float(m.group(1).replace(",", ".")), 2)
+            if 0 < val <= 10:
+                return val
+        except (TypeError, ValueError):
+            pass
+    return round(float(default), 2)
+
+
 def parse_extest_latex(raw_tex: str, filename: str = "") -> dict:
     r"""
     Parse a Vietnamese LaTeX ex_test exam into EduLab 2025 structure:
@@ -1775,6 +1798,7 @@ def parse_extest_latex(raw_tex: str, filename: str = "") -> dict:
                     "figureTex": fig_tex,
                     "figureHtml": fig_html,
                     "answer": essay_answer,
+                    "maxPoints": extract_essay_max_points(stem_tex or stem_html),
                     "explanation": explanation,
                     "explanationTex": explanation_tex,
                 })
@@ -2541,6 +2565,7 @@ def parse_structured_exam_text(raw_text: str, filename: str = "", source_format:
                 "id": f"{source_format}-p4-{len(part4)+1}-{stamp}",
                 "topic": "",
                 "stem": clean_body.replace("\n", "<br/>"),
+                "maxPoints": extract_essay_max_points(clean_body),
                 "explanation": explanation,
             })
 

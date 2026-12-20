@@ -2183,7 +2183,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
           }, 180)
         );
       };
-      card.querySelectorAll('textarea, input[type="text"], input:not([type])').forEach((el) => {
+      card.querySelectorAll('textarea, input[type="text"], input[type="number"], input:not([type])').forEach((el) => {
         el.addEventListener('input', onFieldMutate);
       });
       card.querySelectorAll('input[type="radio"], select[data-st-ans]').forEach((el) => {
@@ -2587,6 +2587,9 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
       if (r.part3 && r.part3.total > 0) {
         segs.push(`P.III: ${r.part3.correct}/${r.part3.total}`);
         wrongCount += Math.max(0, r.part3.total - r.part3.correct);
+      }
+      if (r.part4 && (r.part4.total > 0 || Number(r.part4.max) > 0)) {
+        segs.push(`P.IV: ${formatScoreVN(r.part4.score || 0)}/${formatScoreVN(r.part4.max || 0)}đ`);
       }
       return { text: segs.join(' · '), wrongCount };
     };
