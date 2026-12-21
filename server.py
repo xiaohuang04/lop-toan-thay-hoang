@@ -4507,6 +4507,177 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                     save_db(db, keys=["sky_garden"])
                 return self.send_json(200, {"ok": True})
 
+            if path == "/api/sky-garden/rename":
+                raw_name = body.get("gardenName") if isinstance(body, dict) else ""
+                result, err = sky_garden.rename_garden(db, user["id"], raw_name)
+                if err:
+                    return self.send_json(400, {"error": err})
+                save_db(db, keys=["sky_garden"])
+                return self.send_json(200, {
+                    "result": result,
+                    "garden": sky_garden.serialize_garden_view(db, user, user),
+                })
+
+            if path == "/api/sky-garden/customize":
+                result, err = sky_garden.update_customization(db, user["id"], body if isinstance(body, dict) else {})
+                if err:
+                    return self.send_json(400, {"error": err})
+                save_db(db, keys=["sky_garden"])
+                return self.send_json(200, {
+                    "result": result,
+                    "garden": sky_garden.serialize_garden_view(db, user, user),
+                })
+
+            if path == "/api/sky-garden/swap-slots":
+                try:
+                    slot_a = int(body.get("slotA", -1))
+                    slot_b = int(body.get("slotB", -1))
+                except (TypeError, ValueError):
+                    slot_a, slot_b = -1, -1
+                result, err = sky_garden.swap_slots(db, user["id"], slot_a, slot_b)
+                if err:
+                    return self.send_json(400, {"error": err})
+                save_db(db, keys=["sky_garden"])
+                return self.send_json(200, {
+                    "result": result,
+                    "garden": sky_garden.serialize_garden_view(db, user, user),
+                })
+
+            if path == "/api/sky-garden/sabotage":
+                owner_uid = str(body.get("ownerUserId") or "").strip()
+                try:
+                    slot_idx = int(body.get("slotIndex", -1))
+                except (TypeError, ValueError):
+                    slot_idx = -1
+                owner_u = next((u for u in db.get("users") or [] if isinstance(u, dict) and str(u.get("id") or "") == owner_uid), None)
+                if not owner_u:
+                    return self.send_json(404, {"error": "Không tìm thấy chủ vườn này."})
+                result, err = sky_garden.sabotage_slot(db, user, owner_u, slot_idx)
+                if err:
+                    return self.send_json(400, {"error": err})
+                save_db(db, keys=["sky_garden"])
+                return self.send_json(200, {
+                    "result": result,
+                    "garden": sky_garden.serialize_garden_view(db, owner_u, user),
+                })
+
+            if path == "/api/sky-garden/clean-slot":
+                try:
+                    slot_idx = int(body.get("slotIndex", -1))
+                except (TypeError, ValueError):
+                    slot_idx = -1
+                result, err = sky_garden.clean_slot_sabotage(db, user["id"], slot_idx)
+                if err:
+                    return self.send_json(400, {"error": err})
+                save_db(db, keys=["sky_garden"])
+                return self.send_json(200, {
+                    "result": result,
+                    "garden": sky_garden.serialize_garden_view(db, user, user),
+                })
+
+            if path == "/api/sky-garden/prank-house":
+                owner_uid = str(body.get("ownerUserId") or "").strip()
+                prank_kind = str(body.get("kind") or "paint").strip()
+                owner_u = next((u for u in db.get("users") or [] if isinstance(u, dict) and str(u.get("id") or "") == owner_uid), None)
+                if not owner_u:
+                    return self.send_json(404, {"error": "Không tìm thấy chủ vườn này."})
+                result, err = sky_garden.prank_house(db, user, owner_u, prank_kind)
+                if err:
+                    return self.send_json(400, {"error": err})
+                save_db(db, keys=["sky_garden"])
+                return self.send_json(200, {
+                    "result": result,
+                    "garden": sky_garden.serialize_garden_view(db, owner_u, user),
+                })
+
+            if path == "/api/sky-garden/clean-house":
+                result, err = sky_garden.clean_house_prank(db, user["id"])
+                if err:
+                    return self.send_json(400, {"error": err})
+                save_db(db, keys=["sky_garden"])
+                return self.send_json(200, {
+                    "result": result,
+                    "garden": sky_garden.serialize_garden_view(db, user, user),
+                })
+
+            if path == "/api/sky-garden/house/interior":
+                result, err = sky_garden.update_house_interior(db, user["id"], body if isinstance(body, dict) else {})
+                if err:
+                    return self.send_json(400, {"error": err})
+                save_db(db, keys=["sky_garden"])
+                return self.send_json(200, {
+                    "result": result,
+                    "garden": sky_garden.serialize_garden_view(db, user, user),
+                })
+
+            if path == "/api/sky-garden/house/craft":
+                recipe = str(body.get("recipe") or "").strip() if isinstance(body, dict) else ""
+                result, err = sky_garden.craft_house_item(db, user["id"], recipe)
+                if err:
+                    return self.send_json(400, {"error": err})
+                save_db(db, keys=["sky_garden"])
+                return self.send_json(200, {
+                    "result": result,
+                    "garden": sky_garden.serialize_garden_view(db, user, user),
+                })
+
+            if path == "/api/sky-garden/house/use-item":
+                item_type = str(body.get("itemType") or "").strip() if isinstance(body, dict) else ""
+                try:
+                    slot_idx = int(body.get("slotIndex"))
+                except (TypeError, ValueError):
+                    return self.send_json(400, {"error": "Ô trồng không hợp lệ."})
+                result, err = sky_garden.use_house_item_on_slot(db, user["id"], item_type, slot_idx)
+                if err:
+                    return self.send_json(400, {"error": err})
+                save_db(db, keys=["sky_garden"])
+                return self.send_json(200, {
+                    "result": result,
+                    "garden": sky_garden.serialize_garden_view(db, user, user),
+                })
+
+            if path == "/api/sky-garden/house/guestbook":
+                owner_uid = str((body or {}).get("ownerUserId") or user["id"]).strip()
+                owner_u = next((u for u in db.get("users") or [] if isinstance(u, dict) and str(u.get("id") or "") == owner_uid), None)
+                if not owner_u:
+                    return self.send_json(404, {"error": "Không tìm thấy chủ nhà này."})
+                result, err = sky_garden.manage_house_guestbook(db, user, owner_u, body if isinstance(body, dict) else {})
+                if err:
+                    return self.send_json(400, {"error": err})
+                save_db(db, keys=["sky_garden"])
+                return self.send_json(200, {
+                    "result": result,
+                    "garden": sky_garden.serialize_garden_view(db, owner_u, user),
+                })
+
+            if path == "/api/sky-garden/house/study/start":
+                try:
+                    dur = int((body or {}).get("durationMin") or 25)
+                except (TypeError, ValueError):
+                    dur = 25
+                result, err = sky_garden.start_house_study(db, user["id"], dur)
+                if err:
+                    return self.send_json(400, {"error": err})
+                save_db(db, keys=["sky_garden"])
+                return self.send_json(200, {
+                    "result": result,
+                    "garden": sky_garden.serialize_garden_view(db, user, user),
+                })
+
+            if path == "/api/sky-garden/house/study/complete":
+                try:
+                    dur = int((body or {}).get("durationMin") or 25)
+                except (TypeError, ValueError):
+                    dur = 25
+                result, err = sky_garden.complete_house_study(db, user["id"], dur)
+                if err:
+                    return self.send_json(400, {"error": err})
+                save_db(db, keys=["sky_garden"])
+                return self.send_json(200, {
+                    "result": result,
+                    "garden": sky_garden.serialize_garden_view(db, user, user),
+                })
+
             if path == "/api/admin/sky-garden/grant":
                 if user.get("role") != "admin":
                     return self.send_json(403, {"error": "Chỉ giáo viên mới có quyền tặng hạt giống."})

@@ -1,7 +1,9 @@
-import { api } from './api.js?v=20261218g';
+import { api } from './api.js?v=20261220o';
 import { escapeHtml, escapeAttr } from './exam-engine.js?v=20261127p';
-import { createSkyGarden3D } from './sky-garden-3d.js?v=20261219a';
+import { createSkyGarden3D } from './sky-garden-3d.js?v=20261220s';
 import { renderPlantAvatar } from './sky-garden-avatars.js?v=20261219a';
+import { renderCosmeticIcon } from './sky-garden-cosmetics-icons.js?v=20261220o';
+import { createHouseInteriorController } from './sky-garden-interior-ui.js?v=20261220t';
 
 const STAGE_NAMES = ['Hạt mầm', 'Cây non', 'Đang ra nụ', 'Trưởng thành'];
 const CATEGORY_BADGE_MAP = {
@@ -24,6 +26,10 @@ const ICON_PATHS = {
   close: '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>',
   sparkle: '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16z"/>',
   sun: '<circle cx="12" cy="12" r="4.2"/><line x1="12" y1="2.5" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="21.5"/><line x1="4.9" y1="4.9" x2="6.7" y2="6.7"/><line x1="17.3" y1="17.3" x2="19.1" y2="19.1"/><line x1="2.5" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="21.5" y2="12"/><line x1="4.9" y1="19.1" x2="6.7" y2="17.3"/><line x1="17.3" y1="6.7" x2="19.1" y2="4.9"/>',
+  sunset: '<path d="M17 18a5 5 0 0 0-10 0"/><line x1="12" y1="9" x2="12" y2="2"/><line x1="4.22" y1="10.22" x2="5.64" y2="11.64"/><line x1="1" y1="18" x2="3" y2="18"/><line x1="21" y1="18" x2="23" y2="18"/><line x1="18.36" y1="11.64" x2="19.78" y2="10.22"/><line x1="23" y1="22" x2="1" y2="22"/>',
+  moon: '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>',
+  mountain: '<path d="M3 20h18L14 6l-4 7-3-4-4 11z"/>',
+  layers: '<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>',
   droplet: '<path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/>',
   clock: '<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 13.8"/>',
   lock: '<rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
@@ -37,6 +43,15 @@ const ICON_PATHS = {
   alert: '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>',
   steal: '<path d="M18 11V6a2 2 0 0 0-4 0v4"/><path d="M14 10V4a2 2 0 0 0-4 0v6"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2a8 8 0 0 1-6.5-3.4L3 14a2 2 0 0 1 3-2.6L8 13"/>',
   harvest: '<path d="M5 10h14l-1.5 9a2 2 0 0 1-2 1.7h-7a2 2 0 0 1-2-1.7L5 10z"/><path d="M9 10V6a3 3 0 0 1 6 0v4"/><line x1="9" y1="14" x2="9" y2="17"/><line x1="15" y1="14" x2="15" y2="17"/>',
+  home: '<path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/><path d="M9 21v-6a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v6"/>',
+  paw: '<circle cx="11" cy="5.5" r="2"/><circle cx="17.5" cy="8" r="2"/><circle cx="6.5" cy="9" r="2"/><circle cx="19" cy="14" r="1.8"/><path d="M12 11.5c-3.1 0-5.4 2.4-5.4 5 0 2 1.5 3.3 3.4 3.3 1 0 1.4-.3 2-.3s1 .3 2 .3c1.9 0 3.4-1.3 3.4-3.3 0-2.6-2.3-5-5.4-5z"/>',
+  palette: '<circle cx="13.5" cy="6.5" r="1.2" fill="currentColor"/><circle cx="17.5" cy="10.5" r="1.2" fill="currentColor"/><circle cx="8.5" cy="7.5" r="1.2" fill="currentColor"/><circle cx="6.5" cy="12.5" r="1.2" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.9 0 1.7-.7 1.7-1.6 0-.4-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1 0-.9.7-1.6 1.6-1.6H16c3.3 0 6-2.7 6-6 0-4.9-4.5-8.6-10-8.6z"/>',
+  bug: '<path d="M8 2l1.88 1.88"/><path d="M14.12 3.88L16 2"/><path d="M9 7.13v-1a3 3 0 1 1 6 0v1"/><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6z"/><path d="M12 20v-9"/><path d="M6.53 9C4.6 8.8 3 7.1 3 5"/><path d="M6 13H2"/><path d="M3 21c0-2.1 1.7-3.9 3.8-4"/><path d="M20.97 5c0 2.1-1.6 3.8-3.5 4"/><path d="M22 13h-4"/><path d="M17.2 17c2.1.1 3.8 1.9 3.8 4"/>',
+  swap: '<polyline points="16 3 21 8 16 13"/><line x1="21" y1="8" x2="7" y2="8"/><polyline points="8 21 3 16 8 11"/><line x1="3" y1="16" x2="17" y2="16"/>',
+  broom: '<path d="M19 3l-7 7"/><path d="M11 10l-4 1-4 7 6 3 5-6 1-4z"/><path d="M5 17l4 2"/>',
+  star: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
+  heart: '<path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>',
+  crown: '<path d="M2 18h20L20 7l-4.5 4L12 4 8.5 11 4 7l-2 11z"/>',
   bolt: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>',
   shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
   archive: '<rect x="2" y="4" width="20" height="5" rx="1.5"/><path d="M4 9v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9"/><line x1="10" y1="13" x2="14" y2="13"/>',
@@ -120,6 +135,7 @@ export function createSkyGardenController({ uiHelpers, getUser, onExit }) {
 
   let overlayEl = null;
   let engine3d = null;
+  let interiorCtrl = null;
   let tickInterval = null;
   let themeInterval = null;
   let keydownHandler = null;
@@ -134,7 +150,10 @@ export function createSkyGardenController({ uiHelpers, getUser, onExit }) {
     activeGarden: null,
     neighbors: [],
     selectedSlot: -1, // -1 = no pot inspector open (panoramic view); >= 0 shows floating pot card
-    openDrawer: null, // null | 'neighbors' | 'bag' | 'almanac' | 'thefts'
+    swapSourceSlot: -1, // >= 0 when user is picking target pot to swap positions (Free!)
+    house3dMenuOpen: false, // 3D floating bar above neighbor house (no popup modal)
+    openDrawer: null, // null | 'shop' | 'pets' | 'neighbors' | 'bag' | 'almanac' | 'thefts'
+    shopTab: 'house', // 'house' | 'biome' | 'decor'
     entryReportOpen: false,
     entryReportShown: false,
     entryReportUnreadCount: 0,
@@ -143,10 +162,16 @@ export function createSkyGardenController({ uiHelpers, getUser, onExit }) {
     busy: false,
     neighborSearch: '',
     almanacFilter: 'all', // 'all' | 'fruit' | 'flower' | 'ornamental'
+    localThemeOverride: null, // null | 'day' | 'sunset' | 'night' (local admin only)
   };
 
   function isAdmin() {
     return getUser?.()?.role === 'admin';
+  }
+
+  function isLocalAdmin() {
+    const h = window.location?.hostname || '';
+    return isAdmin() && (h === 'localhost' || h === '127.0.0.1');
   }
 
   function elapsedSinceLoad() {
@@ -165,8 +190,42 @@ export function createSkyGardenController({ uiHelpers, getUser, onExit }) {
   }
 
   function syncRealtimeTheme(serverHour = null) {
-    const theme = computeRealtimeTheme(serverHour);
+    const theme = state.localThemeOverride || computeRealtimeTheme(serverHour);
     engine3d?.setTheme(theme);
+    interiorCtrl?.setSkyTheme(theme);
+  }
+
+  function renderLocalAdminLightBar() {
+    if (!overlayEl) return;
+    const el = overlayEl.querySelector('#sgAdminLightBar');
+    if (!el) return;
+    if (!isLocalAdmin()) {
+      el.style.display = 'none';
+      el.innerHTML = '';
+      return;
+    }
+    const cur = state.localThemeOverride || engine3d?.getTheme?.() || computeRealtimeTheme();
+    el.style.display = 'inline-flex';
+    el.innerHTML = `
+      <button type="button" class="sg-light-btn ${cur === 'day' ? 'is-active' : ''}" data-admin-light="day" title="Ánh sáng Ban ngày">
+        ${sgIcon('sun', 14)}<span>Ngày</span>
+      </button>
+      <button type="button" class="sg-light-btn ${cur === 'sunset' ? 'is-active' : ''}" data-admin-light="sunset" title="Ánh sáng Hoàng hôn">
+        ${sgIcon('sunset', 14)}<span>Hoàng hôn</span>
+      </button>
+      <button type="button" class="sg-light-btn ${cur === 'night' ? 'is-active' : ''}" data-admin-light="night" title="Ánh sáng Ban đêm">
+        ${sgIcon('moon', 14)}<span>Đêm</span>
+      </button>
+    `;
+    el.querySelectorAll('[data-admin-light]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.getAttribute('data-admin-light');
+        state.localThemeOverride = mode;
+        engine3d?.setTheme(mode);
+        interiorCtrl?.setSkyTheme(mode);
+        renderLocalAdminLightBar();
+      });
+    });
   }
 
   function applyGardenResponse(gardenData, { keepSelection = true, isOwn = null } = {}) {
@@ -178,12 +237,56 @@ export function createSkyGardenController({ uiHelpers, getUser, onExit }) {
     }
     if (!keepSelection) {
       state.selectedSlot = -1;
+      state.house3dMenuOpen = false;
     }
     if (engine3d) {
       syncRealtimeTheme(gardenData.serverHour ?? null);
       engine3d.setGardenData(gardenData, state.selectedSlot);
     }
+    interiorCtrl?.updateGarden(gardenData);
     renderAllLayers();
+  }
+
+  function enterHouseInterior(initialStation = null) {
+    if (!state.activeGarden) return;
+    state.house3dMenuOpen = false;
+    state.openDrawer = null;
+    state.selectedSlot = -1;
+    engine3d?.setSelectedSlot(-1);
+    renderAllLayers();
+    if (!interiorCtrl) {
+      interiorCtrl = createHouseInteriorController({
+        showToast,
+        onGardenUpdated: (nextGarden) => {
+          applyGardenResponse(nextGarden, { keepSelection: false, isOwn: Boolean(nextGarden?.isOwner) });
+        },
+        onClose: () => {
+          renderAllLayers();
+        },
+      });
+    }
+    const curTheme = state.localThemeOverride || engine3d?.getTheme?.() || computeRealtimeTheme(state.activeGarden.serverHour ?? null);
+    interiorCtrl.open(state.activeGarden, curTheme, initialStation);
+  }
+
+  async function handleUseHouseItem(itemType, slotIndex) {
+    if (state.busy) return;
+    state.busy = true;
+    try {
+      const res = await api.useSkyGardenHouseItem({ itemType, slotIndex });
+      state.busy = false;
+      applyGardenResponse(res.garden, { keepSelection: true, isOwn: true });
+      if (itemType === 'miracle_water') {
+        engine3d?.playWaterEffect(slotIndex);
+        showToast('Đã dùng Bình Nước Thần tưới ngay lập tức!', 'success');
+      } else if (itemType === 'ward_charm') {
+        engine3d?.playHarvestEffect(slotIndex);
+        showToast('Đã dán Bùa Che Chở bảo vệ chậu cây 12 giờ!', 'success');
+      }
+    } catch (err) {
+      state.busy = false;
+      showToast(err?.message || 'Không thể dùng vật phẩm này.', 'error');
+    }
   }
 
   async function loadMyGarden({ silent = false, keepSelection = false } = {}) {
@@ -300,13 +403,171 @@ export function createSkyGardenController({ uiHelpers, getUser, onExit }) {
     try {
       const res = await api.stealSkyGarden({ ownerUserId: g.owner.id, slotIndex });
       state.busy = false;
-      engine3d?.playStealEffect(slotIndex);
+      if (res.result?.blockedByGuardDog) {
+        showToast('Cún Canh Vườn của chủ nhà đã sủa đuổi bạn! (Mất 1 lượt phá)', 'warning');
+      } else {
+        engine3d?.playStealEffect(slotIndex);
+      }
       applyGardenResponse(res.garden, { keepSelection: true, isOwn: false });
       refreshNeighborsSilently();
     } catch (err) {
       state.busy = false;
       showToast(err?.message || 'Không thể hái trộm chậu này.', 'warning');
     }
+  }
+
+  async function handleSabotage(slotIndex) {
+    const g = state.activeGarden;
+    if (!g || g.isOwner || state.busy) return;
+    state.busy = true;
+    try {
+      const res = await api.sabotageSkyGarden({ ownerUserId: g.owner.id, slotIndex });
+      state.busy = false;
+      const r = res.result || {};
+      if (r.blockedByGuardDog) {
+        showToast('Cún Canh Vườn của chủ nhà đã sủa đuổi bạn! (Mất 1 lượt phá)', 'warning');
+      } else {
+        engine3d?.playSabotageEffect(slotIndex, r.kind || 'worm');
+      }
+      applyGardenResponse(res.garden, { keepSelection: true, isOwn: false });
+      refreshNeighborsSilently();
+    } catch (err) {
+      state.busy = false;
+      showToast(err?.message || 'Không thể phá chậu này.', 'warning');
+    }
+  }
+
+  async function handleCleanSlot(slotIndex) {
+    if (state.busy) return;
+    state.busy = true;
+    try {
+      const res = await api.cleanSkyGardenSlot(slotIndex);
+      state.busy = false;
+      engine3d?.playCleanEffect(slotIndex);
+      applyGardenResponse(res.garden, { keepSelection: true, isOwn: true });
+      refreshNeighborsSilently();
+    } catch (err) {
+      state.busy = false;
+      showToast(err?.message || 'Không thể dọn chậu này.', 'error');
+    }
+  }
+
+  async function handlePrankHouse(kind) {
+    const g = state.activeGarden;
+    if (!g || g.isOwner || state.busy) return;
+    state.busy = true;
+    try {
+      const res = await api.prankSkyGardenHouse({ ownerUserId: g.owner.id, kind });
+      state.busy = false;
+      state.house3dMenuOpen = false;
+      closeHouseRenameModal();
+      if (res.result?.blockedByGuardDog) {
+        showToast('Cún Canh Vườn đã sủa đuổi bạn khỏi mái nhà!', 'warning');
+      } else {
+        engine3d?.playHouseCelebration();
+      }
+      applyGardenResponse(res.garden, { keepSelection: false, isOwn: false });
+      refreshNeighborsSilently();
+    } catch (err) {
+      state.busy = false;
+      showToast(err?.message || 'Không thể trêu ngôi nhà này.', 'warning');
+    }
+  }
+
+  async function handleCleanHouse() {
+    if (state.busy) return;
+    state.busy = true;
+    try {
+      const res = await api.cleanSkyGardenHouse();
+      state.busy = false;
+      closeHouseRenameModal();
+      engine3d?.playHouseCelebration();
+      applyGardenResponse(res.garden, { keepSelection: false, isOwn: true });
+    } catch (err) {
+      state.busy = false;
+      showToast(err?.message || 'Không thể dọn nhà.', 'error');
+    }
+  }
+
+  async function handleSwapSlots(slotA, slotB) {
+    if (state.busy) return;
+    state.busy = true;
+    try {
+      const res = await api.swapSkyGardenSlots(slotA, slotB);
+      state.busy = false;
+      state.swapSourceSlot = -1;
+      state.selectedSlot = slotB;
+      applyGardenResponse(res.garden, { keepSelection: true, isOwn: true });
+      engine3d?.playCleanEffect(slotB);
+    } catch (err) {
+      state.busy = false;
+      state.swapSourceSlot = -1;
+      showToast(err?.message || 'Không thể đổi vị trí chậu.', 'error');
+      renderAllLayers();
+    }
+  }
+
+  async function handleCustomize(payload, { celebrateHouse = false } = {}) {
+    if (state.busy) return false;
+    state.busy = true;
+    try {
+      const res = await api.customizeSkyGarden(payload);
+      state.busy = false;
+      applyGardenResponse(res.garden, { keepSelection: true, isOwn: true });
+      if (celebrateHouse) engine3d?.playHouseCelebration();
+      return true;
+    } catch (err) {
+      state.busy = false;
+      showToast(err?.message || 'Không thể cập nhật trang trí.', 'warning');
+      return false;
+    }
+  }
+
+  function formatSecurityEventHtml(it) {
+    const et = it.eventType || 'steal';
+    const clsTag = it.thiefClass ? ` <span class="sg-cls-tag">${escapeHtml(it.thiefClass)}</span>` : '';
+    const who = `<strong>${escapeHtml(it.thiefName || 'Ẩn danh')}</strong>${clsTag}`;
+    if (et === 'guard_blocked') {
+      return {
+        ico: 'shield',
+        line: `Cún Canh Vườn đã sủa đuổi ${who} khi lẻn vào <strong>${escapeHtml(it.speciesName || 'khu vườn')}</strong>`,
+        badge: 'Cún bảo vệ',
+        lossTxt: '',
+      };
+    }
+    if (et === 'worm') {
+      return {
+        ico: 'bug',
+        line: `${who} đã thả <strong>Sâu Lười</strong> vào chậu <strong>${escapeHtml(it.speciesName || 'cây')}</strong> (+30p chờ tưới)`,
+        badge: 'Thả sâu',
+        lossTxt: '',
+      };
+    }
+    if (et === 'weed') {
+      return {
+        ico: 'leaf',
+        line: `${who} đã gieo <strong>Cỏ Dại</strong> vào chậu <strong>${escapeHtml(it.speciesName || 'cây')}</strong> (-15% Sinh khí)`,
+        badge: 'Gieo cỏ',
+        lossTxt: '',
+      };
+    }
+    if (et === 'house_prank') {
+      const pLbl = it.prankKind === 'cobweb' ? 'treo mạng nhện' : 'bắn sơn màu';
+      return {
+        ico: 'home',
+        line: `${who} đã <strong>${pLbl}</strong> lên ngôi nhà đỉnh mây của bạn`,
+        badge: 'Trêu nhà',
+        lossTxt: '',
+      };
+    }
+    const verb = it.category === 'flower' ? 'đã trộm' : 'đã hái trộm';
+    const lossTxt = Number(it.pointsLost || 0) > 0 ? ` · <b class="sg-loss-txt">-${it.pointsLost} Giọt Nắng</b>` : '';
+    return {
+      ico: 'steal',
+      line: `${who} ${verb} <strong>1 ${escapeHtml(it.fruitName || 'quả')}</strong>`,
+      badge: it.speciesName || 'Trộm quả',
+      lossTxt,
+    };
   }
 
   async function handleUnlockSlot() {
@@ -552,7 +813,7 @@ export function createSkyGardenController({ uiHelpers, getUser, onExit }) {
                    <span>Vườn của <strong>${escapeHtml(g.owner.fullName)}</strong>${g.owner.className ? ` · ${escapeHtml(g.owner.className)}` : ''}</span>
                  </div>
                  <div class="sg-hud-pill is-steal">
-                   ${sgIcon('steal', 14)}<span>Còn <strong>${g.viewerStealsRemaining}/${g.maxDailySteals}</strong> lượt trộm</span>
+                   ${sgIcon('steal', 14)}<span>Còn <strong>${g.viewerStealsRemaining}/${g.maxDailySteals}</strong> lượt phá</span>
                  </div>`
               : `<div class="sg-hud-stats">
                    <div class="sg-hud-stat" title="Tổng điểm Sinh khí khu vườn">${sgIcon('sparkle', 14, 'is-emerald')}<span>Sinh khí</span><strong>${g.vitality}</strong></div>
@@ -560,7 +821,14 @@ export function createSkyGardenController({ uiHelpers, getUser, onExit }) {
                    <div class="sg-hud-stat is-sun" title="Giọt Nắng">${sgIcon('sun', 14, 'is-amber')}<strong>${g.points}</strong><span>Giọt Nắng</span></div>
                    <span class="sg-hud-sep"></span>
                    <div class="sg-hud-stat" title="Sưu tập thực vật">${sgIcon('leaf', 14, 'is-sky')}<strong>${g.counts?.discovered || 0}/${g.counts?.catalogTotal || 30}</strong></div>
-                 </div>`
+                 </div>
+                 ${
+                   state.swapSourceSlot >= 0
+                     ? `<button type="button" class="sg-hud-pill is-swap-banner" id="sgBtnCancelSwap">
+                          ${sgIcon('swap', 14)}<span>Chọn ô muốn đổi với Ô #${state.swapSourceSlot + 1} · <b>Hủy</b></span>
+                        </button>`
+                     : ''
+                 }`
         }
       </div>
 
@@ -569,6 +837,23 @@ export function createSkyGardenController({ uiHelpers, getUser, onExit }) {
           boxCount > 0
             ? `<button type="button" class="sg-hud-action is-box" id="sgBtnOpenBoxHud" title="Mở Hộp Hạt Giống">
                  ${sgIcon('gift', 16)}<span>Hộp quà</span><b class="sg-hud-badge">${boxCount}</b>
+               </button>`
+            : ''
+        }
+        ${
+          g
+            ? `<button type="button" class="sg-hud-action is-enter-house" id="sgBtnEnterHouseHud" title="${isOwner ? 'Bước vào bên trong ngôi nhà 3D' : 'Tham quan bên trong ngôi nhà'}">
+                 ${sgIcon('home', 16)}<span>${isOwner ? 'Vào nhà' : 'Tham quan nhà'}</span>
+               </button>`
+            : ''
+        }
+        ${
+          isOwner
+            ? `<button type="button" class="sg-hud-action ${state.openDrawer === 'shop' ? 'is-active' : ''}" data-open-drawer="shop" title="Cửa hàng Trang trí & Cá nhân hóa">
+                 ${sgIcon('palette', 16)}<span>Trang trí</span>
+               </button>
+               <button type="button" class="sg-hud-action ${state.openDrawer === 'pets' ? 'is-active' : ''}" data-open-drawer="pets" title="Thú cưng đảo mây & Cún Canh Vườn">
+                 ${sgIcon('paw', 16)}<span>Thú cưng</span>
                </button>`
             : ''
         }
@@ -593,7 +878,12 @@ export function createSkyGardenController({ uiHelpers, getUser, onExit }) {
       onExit?.();
     });
     hudEl.querySelector('#sgBtnReturnHome')?.addEventListener('click', () => loadMyGarden({ keepSelection: false }));
+    hudEl.querySelector('#sgBtnCancelSwap')?.addEventListener('click', () => {
+      state.swapSourceSlot = -1;
+      renderAllLayers();
+    });
     hudEl.querySelector('#sgBtnOpenBoxHud')?.addEventListener('click', () => openSeedBoxModal());
+    hudEl.querySelector('#sgBtnEnterHouseHud')?.addEventListener('click', () => enterHouseInterior(null));
     hudEl.querySelectorAll('[data-open-drawer]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const target = btn.getAttribute('data-open-drawer');
@@ -632,6 +922,14 @@ export function createSkyGardenController({ uiHelpers, getUser, onExit }) {
           } else {
             return '';
           }
+        } else if (isOwner && state.swapSourceSlot >= 0) {
+          if (idx === state.swapSourceSlot) {
+            inner = `${sgIcon('swap', 12)}<span>Ô đang chọn</span>`;
+            tone = 'is-wait';
+          } else {
+            inner = `${sgIcon('swap', 12)}<span>Đổi sang đây</span>`;
+            tone = 'is-water';
+          }
         } else if (!slot) {
           if (isOwner && (g.counts?.seedTotal || 0) > 0 && isSel) {
             inner = `${sgIcon('sprout', 12)}<span>Gieo hạt</span>`;
@@ -640,7 +938,11 @@ export function createSkyGardenController({ uiHelpers, getUser, onExit }) {
             return '';
           }
         } else if (isOwner) {
-          if (slot.isMature && slot.category === 'ornamental') {
+          if (slot.canCleanSabotage) {
+            const isW = slot.sabotage?.kind === 'worm';
+            inner = `${sgIcon(isW ? 'bug' : 'broom', 12)}<span>${isW ? 'Bắt sâu' : 'Nhổ cỏ'}</span>`;
+            tone = 'is-thirsty';
+          } else if (slot.isMature && slot.category === 'ornamental') {
             if (isSel) {
               const remExp = liveSlotSecondsUntilExpire(slot);
               inner = `${sgIcon('clock', 12)}<span class="sg-live-cd" data-cd-slot="${idx}" data-cd-kind="expire">${fmtCountdown(remExp)}</span>`;
@@ -681,6 +983,10 @@ export function createSkyGardenController({ uiHelpers, getUser, onExit }) {
             const pLbl = slot.stealPinLabel || (slot.category === 'flower' ? 'Trộm phấn' : 'Trộm quả');
             inner = `${sgIcon('steal', 12)}<span>${escapeHtml(pLbl)} (${slot.fruits})</span>`;
             tone = 'is-steal';
+          } else if (slot.canSabotage) {
+            const isW = slot.sabotageKind === 'worm';
+            inner = `${sgIcon(isW ? 'bug' : 'leaf', 12)}<span>${isW ? 'Thả sâu' : 'Gieo cỏ'}</span>`;
+            tone = 'is-sabotage';
           } else {
             return '';
           }
@@ -694,15 +1000,28 @@ export function createSkyGardenController({ uiHelpers, getUser, onExit }) {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         const idx = Number(btn.getAttribute('data-sg-pin'));
+        if (state.activeGarden?.isOwner && state.swapSourceSlot >= 0) {
+          if (idx === state.swapSourceSlot) {
+            state.swapSourceSlot = -1;
+            renderAllLayers();
+          } else {
+            handleSwapSlots(state.swapSourceSlot, idx);
+          }
+          return;
+        }
         state.selectedSlot = idx;
         engine3d?.setSelectedSlot(idx);
         const curSlot = state.activeGarden?.slots?.[idx];
-        if (state.activeGarden?.isOwner && curSlot?.canWater && liveSlotSecondsUntilWater(curSlot) <= 0) {
+        if (state.activeGarden?.isOwner && curSlot?.canCleanSabotage) {
+          handleCleanSlot(idx);
+        } else if (state.activeGarden?.isOwner && curSlot?.canWater && liveSlotSecondsUntilWater(curSlot) <= 0) {
           handleWater(idx);
         } else if (state.activeGarden?.isOwner && curSlot?.canHarvest) {
           handleHarvest(idx);
         } else if (!state.activeGarden?.isOwner && curSlot?.canSteal) {
           handleSteal(idx);
+        } else if (!state.activeGarden?.isOwner && curSlot?.canSabotage) {
+          handleSabotage(idx);
         } else {
           renderPotInspector();
           renderFloatingPinsStructure();
@@ -711,20 +1030,152 @@ export function createSkyGardenController({ uiHelpers, getUser, onExit }) {
     });
   }
 
-  function updatePinPositions(coords) {
+  function renderHouse3dFloat() {
     if (!overlayEl) return;
-    const pinLayer = overlayEl.querySelector('#sg3dPins');
-    if (!pinLayer) return;
-    coords.forEach((c) => {
-      const el = pinLayer.querySelector(`[data-sg-pin="${c.idx}"]`);
-      if (!el) return;
-      if (!c.visible) {
+    const el = overlayEl.querySelector('#sgHouse3dFloat');
+    if (!el) return;
+    const g = state.activeGarden;
+    if (!g) {
+      el.dataset.active = '0';
+      el.style.display = 'none';
+      el.innerHTML = '';
+      return;
+    }
+
+    const housePrank = g.housePrank || null;
+    const cust = g.customization || {};
+    const curGreeting = String(cust.greeting || '').trim();
+
+    if (g.isOwner) {
+      if (!housePrank && !state.house3dMenuOpen) {
+        el.dataset.active = '0';
         el.style.display = 'none';
+        el.innerHTML = '';
         return;
       }
-      el.style.display = 'inline-flex';
-      el.style.transform = `translate(-50%, -100%) translate(${c.x.toFixed(1)}px, ${c.y.toFixed(1)}px)`;
+      const pTxt = housePrank?.kind === 'cobweb' ? 'mạng nhện' : 'vết sơn';
+      el.dataset.active = '1';
+      el.innerHTML = `
+        <div class="sg-h3d-card is-owner-clean">
+          <div class="sg-h3d-actions">
+            <button type="button" class="sg-h3d-pill is-enter" id="sgH3dEnterHouse">
+              ${sgIcon('home', 14)}<span>Bước vào nhà</span>
+            </button>
+            ${
+              housePrank
+                ? `<button type="button" class="sg-h3d-pill is-clean" id="sgH3dCleanHouse">
+                     ${sgIcon('broom', 14)}<span>Dọn ${pTxt} (+2)</span>
+                   </button>`
+                : `<button type="button" class="sg-h3d-pill is-rename" id="sgH3dRenameHouse">
+                     ${sgIcon('palette', 14)}<span>Bảng tên</span>
+                   </button>`
+            }
+          </div>
+        </div>
+      `;
+      el.querySelector('#sgH3dEnterHouse')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        enterHouseInterior(null);
+      });
+      el.querySelector('#sgH3dCleanHouse')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        handleCleanHouse();
+      });
+      el.querySelector('#sgH3dRenameHouse')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        state.house3dMenuOpen = false;
+        renderHouse3dFloat();
+        openHouseRenameModal();
+      });
+      return;
+    }
+
+    if (!state.house3dMenuOpen) {
+      el.dataset.active = '0';
+      el.style.display = 'none';
+      el.innerHTML = '';
+      return;
+    }
+
+    let actionHtml = '';
+    if (housePrank) {
+      actionHtml = `
+        <div class="sg-h3d-status">
+          ${sgIcon('home', 13)}
+          <span>Đang bị <strong>${escapeHtml(housePrank.byName || 'bạn bè')}</strong> ${housePrank.kind === 'cobweb' ? 'treo mạng nhện' : 'bắn sơn'}</span>
+        </div>
+      `;
+    } else if (g.canPrankHouse) {
+      actionHtml = `
+        <div class="sg-h3d-actions">
+          <button type="button" class="sg-h3d-pill is-paint" data-h3d-prank="paint">
+            ${sgIcon('palette', 14)}<span>Bắn sơn (+3)</span>
+          </button>
+          <button type="button" class="sg-h3d-pill is-cobweb" data-h3d-prank="cobweb">
+            ${sgIcon('bug', 14)}<span>Treo mạng nhện (+3)</span>
+          </button>
+        </div>
+      `;
+    } else {
+      actionHtml = `
+        <div class="sg-h3d-status">
+          <span>Đã hết lượt phá hôm nay</span>
+        </div>
+      `;
+    }
+
+    el.dataset.active = '1';
+    el.innerHTML = `
+      <div class="sg-h3d-card">
+        ${curGreeting ? `<div class="sg-h3d-bubble">“${escapeHtml(curGreeting)}”</div>` : ''}
+        <div class="sg-h3d-actions" style="margin-bottom:6px;">
+          <button type="button" class="sg-h3d-pill is-enter" id="sgH3dVisitInside">
+            ${sgIcon('home', 14)}<span>Vào xem nhà &amp; Lưu bút</span>
+          </button>
+        </div>
+        ${actionHtml}
+      </div>
+    `;
+    el.querySelector('#sgH3dVisitInside')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      enterHouseInterior(null);
     });
+    el.querySelectorAll('[data-h3d-prank]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        handlePrankHouse(btn.getAttribute('data-h3d-prank'));
+      });
+    });
+  }
+
+  function updatePinPositions(coords, houseAnchor) {
+    if (!overlayEl) return;
+    const pinLayer = overlayEl.querySelector('#sg3dPins');
+    if (pinLayer && Array.isArray(coords)) {
+      coords.forEach((c) => {
+        const el = pinLayer.querySelector(`[data-sg-pin="${c.idx}"]`);
+        if (!el) return;
+        if (!c.visible) {
+          el.style.display = 'none';
+          return;
+        }
+        el.style.display = 'inline-flex';
+        el.style.transform = `translate(-50%, -100%) translate(${c.x.toFixed(1)}px, ${c.y.toFixed(1)}px)`;
+      });
+    }
+
+    const hEl = overlayEl.querySelector('#sgHouse3dFloat');
+    if (hEl) {
+      if (hEl.dataset.active !== '1' || !houseAnchor || !houseAnchor.visible) {
+        hEl.style.display = 'none';
+      } else {
+        const vw = overlayEl.clientWidth || window.innerWidth || 1000;
+        const clampedX = Math.max(148, Math.min(vw - 148, houseAnchor.x));
+        const clampedY = Math.max(104, houseAnchor.y - 6);
+        hEl.style.display = 'flex';
+        hEl.style.transform = `translate(-50%, -100%) translate(${clampedX.toFixed(1)}px, ${clampedY.toFixed(1)}px)`;
+      }
+    }
   }
 
   function renderPotInspector() {
@@ -855,8 +1306,30 @@ export function createSkyGardenController({ uiHelpers, getUser, onExit }) {
 
       let actionBtns = '';
       if (isOwner) {
+        const houseItems = g.house?.items || {};
+        const mwCount = Number(houseItems.miracle_water || 0);
+        const wcCount = Number(houseItems.ward_charm || 0);
+        const miracleBtnHtml =
+          !canWaterNow && (!slot.isMature || slot.needsReWater) && mwCount > 0
+            ? `<button type="button" class="sg-btn sg-btn-water sg-btn-sm" id="sgBtnUseMiracleWater" title="Bỏ qua chờ tưới bằng Bình Nước Thần">
+                 ${sgIcon('droplet', 14)}<span>Nước Thần (${mwCount})</span>
+               </button>`
+            : '';
+        const wardBtnHtml =
+          !slot.wardActive && wcCount > 0
+            ? `<button type="button" class="sg-btn sg-btn-gold sg-btn-sm" id="sgBtnUseWardCharm" title="Bảo vệ chậu khỏi trộm & phá trong 12 giờ">
+                 ${sgIcon('shield', 14)}<span>Bùa 12g (${wcCount})</span>
+               </button>`
+            : '';
+        const cleanBtnHtml = slot.canCleanSabotage
+          ? `<button type="button" class="sg-btn sg-btn-clean" id="sgBtnCleanSlot">
+               ${sgIcon(slot.sabotage?.kind === 'worm' ? 'bug' : 'broom', 15)}<span>${slot.sabotage?.kind === 'worm' ? 'Bắt sâu (+2)' : 'Nhổ cỏ (+2)'}</span>
+             </button>`
+          : '';
+        const swapBtnHtml = `<button type="button" class="sg-btn sg-btn-ghost sg-btn-sm" id="sgBtnSwapSlot" title="Đổi vị trí chậu sang ô khác (Miễn phí)">${sgIcon('swap', 14)}</button>`;
         if (!slot.isMature) {
           actionBtns = `
+            ${cleanBtnHtml}
             <button type="button" class="sg-btn ${canWaterNow ? 'sg-btn-water' : 'sg-btn-disabled'}" id="sgBtnWaterSlot" ${canWaterNow ? '' : 'disabled'}>
               ${
                 canWaterNow
@@ -864,22 +1337,29 @@ export function createSkyGardenController({ uiHelpers, getUser, onExit }) {
                   : `${sgIcon('clock', 15)}<span>Chờ tưới: <b class="sg-live-cd" data-cd-slot="${idx}" data-cd-kind="water">${fmtCountdown(remWater)}</b></span>`
               }
             </button>
+            ${miracleBtnHtml}
+            ${wardBtnHtml}
             ${
               !canWaterNow && isAdmin()
                 ? `<button type="button" class="sg-btn sg-btn-ghost sg-btn-sm" id="sgBtnAdminFastWater" title="Xem nhanh giai đoạn (GV)">${sgIcon('bolt', 14)}<span>Tưới thử</span></button>`
                 : ''
             }
+            ${swapBtnHtml}
             <button type="button" class="sg-btn sg-btn-ghost sg-btn-sm" id="sgBtnClearSlot" title="Nhổ cây">${sgIcon('trash', 14)}</button>
           `;
         } else if (isOrn) {
           actionBtns = `
-            <div class="sg-visit-note">
+            ${cleanBtnHtml}
+            <div class="sg-visit-note" style="flex:1;">
               ${sgIcon('clock', 14)}
-              <span>Cây cảnh tỏa Sinh khí trong 12 giờ rồi tự trống ô · Còn <b class="sg-live-cd" data-cd-slot="${idx}" data-cd-kind="expire">${fmtCountdown(remExpire)}</b></span>
+              <span>Còn <b class="sg-live-cd" data-cd-slot="${idx}" data-cd-kind="expire">${fmtCountdown(remExpire)}</b></span>
             </div>
+            ${wardBtnHtml}
+            ${swapBtnHtml}
           `;
         } else if (slot.needsReWater) {
           actionBtns = `
+            ${cleanBtnHtml}
             <button type="button" class="sg-btn ${canWaterNow ? 'sg-btn-water' : 'sg-btn-disabled'}" id="sgBtnWaterSlot" ${canWaterNow ? '' : 'disabled'}>
               ${
                 canWaterNow
@@ -887,39 +1367,45 @@ export function createSkyGardenController({ uiHelpers, getUser, onExit }) {
                   : `${sgIcon('clock', 15)}<span>Chờ tưới đợt ${curWave}: <b class="sg-live-cd" data-cd-slot="${idx}" data-cd-kind="water">${fmtCountdown(remWater)}</b></span>`
               }
             </button>
+            ${miracleBtnHtml}
+            ${wardBtnHtml}
             ${
               !canWaterNow && isAdmin()
                 ? `<button type="button" class="sg-btn sg-btn-ghost sg-btn-sm" id="sgBtnAdminFastWater" title="Xem nhanh đợt mới (GV)">${sgIcon('bolt', 14)}<span>Tưới thử</span></button>`
                 : ''
             }
+            ${swapBtnHtml}
           `;
         } else {
           actionBtns = `
+            ${cleanBtnHtml}
             <button type="button" class="sg-btn sg-btn-gold" id="sgBtnHarvestSlot">
               ${sgIcon('harvest', 15)}<span>Thu hoạch đợt ${curWave}/${maxH}${isFinalWave ? ' (cuối)' : ''} · +${slot.fruits * slot.fruitPoints}</span>
             </button>
+            ${wardBtnHtml}
+            ${swapBtnHtml}
           `;
         }
       } else {
-        if (slot.stealBlockReason === 'not_stealable_category' || slot.stealableCategory === false) {
-          actionBtns = `<div class="sg-visit-note">${sgIcon('shield', 14)}<span>${escapeHtml(cb.fullLabel)} — chỉ cây ăn quả và cây hoa mới có thể trộm.</span></div>`;
-        } else if (!slot.isMature) {
-          actionBtns = `<div class="sg-visit-note">Cây còn nhỏ chưa có ${escapeHtml(unitLbl)}. Ghé vườn bạn chỉ trộm phá thôi, không tưới giùm.</div>`;
-        } else if (slot.needsReWater) {
-          actionBtns = `<div class="sg-visit-note">Chủ vườn vừa thu hoạch xong — cây đang chờ tưới dưỡng đợt ${escapeHtml(unitLbl)} mới.</div>`;
-        } else if (slot.stealBlockReason === 'star_ward' || slot.stealImmune) {
-          actionBtns = `<div class="sg-visit-note">${sgIcon('shield', 14)}<span>Kết Giới Tinh Tú — loài này miễn nhiễm hoàn toàn nạn trộm phấn hoa!</span></div>`;
-        } else if (slot.canSteal) {
+        if (slot.canSteal) {
           const btnVerb = slot.category === 'flower' ? 'Trộm' : 'Hái trộm';
           actionBtns = `
             <button type="button" class="sg-btn sg-btn-steal" id="sgBtnStealSlot">
               ${sgIcon('steal', 15)}<span>${btnVerb} 1 ${escapeHtml(slot.fruitName)} (+${slot.fruitPoints})</span>
             </button>
           `;
+        } else if (slot.canSabotage) {
+          const isW = slot.sabotageKind === 'worm';
+          actionBtns = `
+            <button type="button" class="sg-btn sg-btn-sabotage" id="sgBtnSabotageSlot">
+              ${sgIcon(isW ? 'bug' : 'leaf', 15)}<span>${isW ? 'Thả Sâu Lười (+6 · +30p chờ tưới)' : 'Gieo Cỏ Dại (+5 · -15% Sinh khí)'}</span>
+            </button>
+          `;
+        } else if (slot.sabotage) {
+          const sLbl = slot.sabotage.kind === 'worm' ? 'đang có Sâu Lười' : 'đang mọc Cỏ Dại';
+          actionBtns = `<div class="sg-visit-note">${sgIcon('bug', 14)}<span>Chậu này ${sLbl} (do <strong>${escapeHtml(slot.sabotage.byName || 'bạn bè')}</strong> phá) — không thể phá chồng thêm!</span></div>`;
         } else if (slot.alreadyStole) {
           actionBtns = `<div class="sg-visit-note">Bạn đã trộm chậu này ở đợt ${escapeHtml(unitLbl)} hiện tại rồi.</div>`;
-        } else if (slot.fruits <= (slot.minKeepFruits || 1)) {
-          actionBtns = `<div class="sg-visit-note">Cây chỉ còn ${slot.fruits} ${escapeHtml(unitLbl)} được bảo vệ — không thể lấy thêm!</div>`;
         } else {
           actionBtns = `<div class="sg-visit-note">Bạn đã dùng hết ${g.maxDailySteals} lượt phá vườn hôm nay.</div>`;
         }
@@ -989,6 +1475,28 @@ export function createSkyGardenController({ uiHelpers, getUser, onExit }) {
         </div>
 
         ${
+          slot.wardActive
+            ? `<div class="sg-ward-banner">
+                 ${sgIcon('shield', 14)}
+                 <span>Đang được <strong>Bùa Che Chở</strong> bảo vệ (còn ${fmtCountdown(Math.max(0, Number(slot.wardSecondsLeft || 0) - elapsedSinceLoad()))})</span>
+               </div>`
+            : ''
+        }
+
+        ${
+          slot.sabotage
+            ? `<div class="sg-sabotage-banner">
+                 ${sgIcon(slot.sabotage.kind === 'worm' ? 'bug' : 'leaf', 14)}
+                 <span><strong>${escapeHtml(slot.sabotage.byName || 'Hàng xóm')}</strong> đã ${
+                   slot.sabotage.kind === 'worm'
+                     ? 'thả Sâu Lười (+30p chờ tưới)'
+                     : 'gieo Cỏ Dại (-15% Sinh khí chậu)'
+                 }!</span>
+               </div>`
+            : ''
+        }
+
+        ${
           slot.trait
             ? `<div class="sg-trait-box">
                  <div class="sg-trait-hd">${sgIcon('sparkle', 13)}<strong>Đặc tính: ${escapeHtml(slot.trait.name)}</strong></div>
@@ -1017,10 +1525,22 @@ export function createSkyGardenController({ uiHelpers, getUser, onExit }) {
     });
     cardEl.querySelector('#sgBtnWaterSlot')?.addEventListener('click', () => handleWater(idx, false));
     cardEl.querySelector('#sgBtnAdminFastWater')?.addEventListener('click', () => handleWater(idx, true));
+    cardEl.querySelector('#sgBtnUseMiracleWater')?.addEventListener('click', () => handleUseHouseItem('miracle_water', idx));
+    cardEl.querySelector('#sgBtnUseWardCharm')?.addEventListener('click', () => handleUseHouseItem('ward_charm', idx));
     cardEl.querySelector('#sgBtnHarvestSlot')?.addEventListener('click', () => handleHarvest(idx));
     cardEl.querySelector('#sgBtnStealSlot')?.addEventListener('click', () => handleSteal(idx));
+    cardEl.querySelector('#sgBtnSabotageSlot')?.addEventListener('click', () => handleSabotage(idx));
+    cardEl.querySelector('#sgBtnCleanSlot')?.addEventListener('click', () => handleCleanSlot(idx));
+    cardEl.querySelector('#sgBtnSwapSlot')?.addEventListener('click', () => {
+      state.swapSourceSlot = idx;
+      state.selectedSlot = -1;
+      engine3d?.setSelectedSlot(-1);
+      renderAllLayers();
+    });
     cardEl.querySelector('#sgBtnClearSlot')?.addEventListener('click', () => handleClearSlot(idx));
   }
+
+  let lastDrawerRenderKey = '';
 
   function renderDrawer() {
     if (!overlayEl) return;
@@ -1028,8 +1548,14 @@ export function createSkyGardenController({ uiHelpers, getUser, onExit }) {
     if (!drawerEl) return;
     if (!state.openDrawer) {
       drawerEl.classList.remove('is-open');
+      lastDrawerRenderKey = '';
       return;
     }
+
+    const nextRenderKey = `${state.openDrawer}|${state.openDrawer === 'shop' ? state.shopTab : ''}`;
+    const prevBody = drawerEl.querySelector('.sg-drawer-body');
+    const savedScrollTop = nextRenderKey === lastDrawerRenderKey && prevBody ? prevBody.scrollTop : 0;
+    lastDrawerRenderKey = nextRenderKey;
 
     const g = state.myGarden || state.activeGarden;
     const adminMode = isAdmin();
@@ -1037,7 +1563,202 @@ export function createSkyGardenController({ uiHelpers, getUser, onExit }) {
     let iconName = 'trophy';
     let bodyHtml = '';
 
-    if (state.openDrawer === 'neighbors') {
+    const renderCosmeticCard = (it) => {
+      const isEq = Boolean(it.equipped);
+      const isOwned = Boolean(it.owned);
+      const isUnlocked = Boolean(it.unlocked);
+      const price = Number(it.price || 0);
+      const canAfford = (g?.points || 0) >= price;
+      const isMulti = it.category === 'decor' || it.category === 'pet';
+      let btnHtml = '';
+      if (isEq) {
+        if (it.category === 'pet') {
+          btnHtml = `<button type="button" class="sg-btn sg-btn-ghost sg-btn-sm" data-cos-equip="${escapeAttr(it.id)}">Đang thả · Cất</button>`;
+        } else if (it.category === 'decor') {
+          btnHtml = `<button type="button" class="sg-btn sg-btn-ghost sg-btn-sm" data-cos-equip="${escapeAttr(it.id)}">Đang bật · Tắt</button>`;
+        } else {
+          btnHtml = `<span class="sg-cos-equipped">Đang dùng</span>`;
+        }
+      } else if (isOwned) {
+        const lbl = it.category === 'pet' ? 'Thả vườn' : it.category === 'decor' ? 'Bật lên' : 'Sử dụng';
+        btnHtml = `<button type="button" class="sg-btn sg-btn-primary sg-btn-sm" data-cos-equip="${escapeAttr(it.id)}">${lbl}</button>`;
+      } else if (!isUnlocked) {
+        btnHtml = `<span class="sg-cos-locked">${sgIcon('lock', 12)}<span>${escapeHtml(it.reqReason || 'Chưa đạt mốc')}</span></span>`;
+      } else {
+        btnHtml = `<button type="button" class="sg-btn sg-btn-gold sg-btn-sm" data-cos-buy="${escapeAttr(it.id)}" ${canAfford ? '' : 'disabled'}>${sgIcon('sun', 13)}<span>${price > 0 ? `Mua ${price}` : 'Nhận ngay'}</span></button>`;
+      }
+      return `
+        <div class="sg-cos-card ${isEq ? 'is-equipped' : ''} ${!isUnlocked && !isOwned ? 'is-locked' : ''} ${isMulti ? 'is-multi' : ''}">
+          <div class="sg-cos-ico-badge">${renderCosmeticIcon(it.id, 44)}</div>
+          <div class="sg-cos-info">
+            <div class="sg-cos-top">
+              <strong>${escapeHtml(it.name)}</strong>
+              ${it.requires ? `<span class="sg-ach-pill">${escapeHtml(it.requires.label)}</span>` : ''}
+            </div>
+            <div class="sg-cos-desc">${escapeHtml(it.desc)}</div>
+          </div>
+          <div class="sg-cos-act">${btnHtml}</div>
+        </div>
+      `;
+    };
+
+    if (state.openDrawer === 'shop') {
+      title = 'Trang trí & Cá nhân hóa';
+      iconName = 'palette';
+      const cust = g?.customization || {};
+      const catalog = Array.isArray(g?.cosmeticCatalog) ? g.cosmeticCatalog : [];
+      const roofColors = Array.isArray(g?.roofColors) ? g.roofColors : [];
+      const signIcons = Array.isArray(g?.signIcons) ? g.signIcons : [];
+      const validTabs = ['house', 'biome', 'decor'];
+      if (!validTabs.includes(state.shopTab)) state.shopTab = 'house';
+
+      const houseItems = catalog.filter((it) => it.category === 'houseStyle');
+      const frameItems = catalog.filter((it) => it.category === 'signFrame');
+      const biomeItems = catalog.filter((it) => it.category === 'islandTheme');
+      const skyItems = catalog.filter((it) => it.category === 'skyEffect');
+      const decorItems = catalog.filter((it) => it.category === 'decor');
+      const showRoofColor = cust.supportsRoofColor !== false;
+
+      let tabContentHtml = '';
+      if (state.shopTab === 'house') {
+        tabContentHtml = `
+          <div class="sg-sec-block">
+            <div class="sg-sec-label">
+              <span>Kiểu ngôi nhà</span>
+              <b>${houseItems.length} mẫu</b>
+            </div>
+            ${
+              showRoofColor
+                ? `<div class="sg-free-box is-compact">
+                     <div class="sg-free-box-row">
+                       <span>Màu mái nhà</span>
+                       <div class="sg-roof-swatches">
+                         ${roofColors
+                           .map(
+                             (rc) => `<button type="button" class="sg-roof-dot ${cust.roofColor === rc.id ? 'is-picked' : ''}" data-free-roof="${escapeAttr(rc.id)}" style="background:${escapeAttr(rc.hex)};" title="${escapeAttr(rc.label)}"></button>`
+                           )
+                           .join('')}
+                       </div>
+                     </div>
+                   </div>`
+                : ''
+            }
+            <div class="sg-cos-list">
+              ${houseItems.map(renderCosmeticCard).join('')}
+            </div>
+          </div>
+
+          <div class="sg-sec-divider"></div>
+
+          <div class="sg-sec-block">
+            <div class="sg-sec-label">
+              <span>Bảng tên &amp; Lời chào</span>
+              <b>${frameItems.length} kiểu khung</b>
+            </div>
+            <div class="sg-free-box is-compact">
+              <button type="button" class="sg-btn sg-btn-ghost sg-btn-sm" id="sgShopOpenHouseModal" style="width:100%;">
+                ${sgIcon('home', 14)}<span>Đổi tên bảng nhà &amp; Lời chào trước cửa</span>
+              </button>
+            </div>
+            <div class="sg-cos-list">
+              ${frameItems.map(renderCosmeticCard).join('')}
+            </div>
+          </div>
+        `;
+      } else if (state.shopTab === 'biome') {
+        tabContentHtml = `
+          <div class="sg-sec-block">
+            <div class="sg-sec-label">
+              <span>Chủ đề Đảo 3D</span>
+              <b>${biomeItems.length} cảnh quan</b>
+            </div>
+            <div class="sg-cos-list">
+              ${biomeItems.map(renderCosmeticCard).join('')}
+            </div>
+          </div>
+
+          <div class="sg-sec-divider"></div>
+
+          <div class="sg-sec-block">
+            <div class="sg-sec-label">
+              <span>Hiệu ứng Bầu trời</span>
+              <b>${skyItems.length} hiệu ứng</b>
+            </div>
+            <div class="sg-cos-list">
+              ${skyItems.map(renderCosmeticCard).join('')}
+            </div>
+          </div>
+        `;
+      } else {
+        tabContentHtml = `
+          <div class="sg-sec-block">
+            <div class="sg-sec-label">
+              <span>Phụ kiện góc đảo</span>
+              <b>Bật nhiều món cùng lúc</b>
+            </div>
+            <div class="sg-cos-list">
+              ${decorItems.map(renderCosmeticCard).join('')}
+            </div>
+          </div>
+        `;
+      }
+
+      bodyHtml = `
+        <div class="sg-shop-bal">
+          <span>Giọt Nắng hiện có</span>
+          <strong>${sgIcon('sun', 14, 'is-amber')} ${g?.points || 0}</strong>
+        </div>
+        <div class="sg-seg-tabs" role="tablist">
+          <button type="button" class="sg-seg-tab ${state.shopTab === 'house' ? 'is-active' : ''}" data-shop-tab="house" role="tab">
+            ${sgIcon('home', 14)}<span>Nhà</span>
+          </button>
+          <button type="button" class="sg-seg-tab ${state.shopTab === 'biome' ? 'is-active' : ''}" data-shop-tab="biome" role="tab">
+            ${sgIcon('mountain', 14)}<span>Đảo &amp; Trời</span>
+          </button>
+          <button type="button" class="sg-seg-tab ${state.shopTab === 'decor' ? 'is-active' : ''}" data-shop-tab="decor" role="tab">
+            ${sgIcon('layers', 14)}<span>Phụ kiện</span>
+          </button>
+        </div>
+        ${tabContentHtml}
+      `;
+    } else if (state.openDrawer === 'pets') {
+      title = 'Thú cưng đảo mây';
+      iconName = 'paw';
+      const cust = g?.customization || {};
+      const catalog = Array.isArray(g?.cosmeticCatalog) ? g.cosmeticCatalog : [];
+      const petItems = catalog.filter((it) => it.category === 'pet');
+      const activePetsCount = petItems.filter((it) => it.equipped).length;
+      const guardOn = Boolean(cust.guardDogActive);
+      const guardLeft = Math.max(0, Number(cust.guardDogSecondsLeft || 0) - elapsedSinceLoad());
+      const guardCost = Number(g?.guardDogCost || 120);
+
+      bodyHtml = `
+        <div class="sg-shop-bal">
+          <span>Giọt Nắng · Đang thả <b>${activePetsCount}</b> thú cưng</span>
+          <strong>${sgIcon('sun', 14, 'is-amber')} ${g?.points || 0}</strong>
+        </div>
+
+        <div class="sg-guard-card ${guardOn ? 'is-on' : ''}">
+          <div class="sg-guard-hd">
+            <div class="sg-cos-ico-badge">${renderCosmeticIcon('guard_dog', 44)}</div>
+            <div>
+              <strong>Cún Canh Vườn (24 giờ)</strong>
+              <div class="sg-cos-desc">Canh gác trước cầu thang: 45–50% tỉ lệ sủa đuổi bạn bè sang trộm quả, thả sâu hay trêu nhà!</div>
+            </div>
+          </div>
+          <div class="sg-guard-foot">
+            ${guardOn ? `<span class="sg-cos-equipped">Đang trực · Còn ${fmtCountdown(guardLeft)}</span>` : '<span class="sg-muted-sm">Chưa kích hoạt</span>'}
+            <button type="button" class="sg-btn sg-btn-gold sg-btn-sm" id="sgBtnBuyGuardDog" ${(g?.points || 0) < guardCost ? 'disabled' : ''}>
+              ${sgIcon('sun', 13)}<span>${guardOn ? `Gia hạn +24g (${guardCost})` : `Thuê ${guardCost}`}</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="sg-cos-list">
+          ${petItems.map(renderCosmeticCard).join('')}
+        </div>
+      `;
+    } else if (state.openDrawer === 'neighbors') {
       title = 'Xếp hạng & Phá vườn';
       iconName = 'trophy';
       const q = (state.neighborSearch || '').trim().toLowerCase();
@@ -1071,12 +1792,15 @@ export function createSkyGardenController({ uiHelpers, getUser, onExit }) {
                             <span>${sgIcon('sparkle', 11)} ${n.vitality}</span>
                             <span>${sgIcon('sprout', 11)} ${n.plantedCount}</span>
                             ${
-                              !n.isMe && n.stealableCount > 0
-                                ? `<span class="sg-steal-tag">${sgIcon('steal', 11)} ${n.stealableCount} chậu trộm được</span>`
+                              !n.isMe && (n.stealableCount > 0 || n.sabotageableCount > 0)
+                                ? `<span class="sg-steal-tag">${sgIcon('steal', 11)} ${
+                                    n.stealableCount > 0 ? `${n.stealableCount} trộm được` : `${n.sabotageableCount} chậu phá được`
+                                  }</span>`
                                 : n.rarest
                                   ? `<span style="color:${escapeAttr(n.rarest.rarityColor)};font-weight:700;">${escapeHtml(n.rarest.name)}</span>`
                                   : ''
                             }
+                            ${n.guardDogActive ? `<span class="sg-guard-mini" title="Đang có Cún Canh Vườn">${sgIcon('shield', 11)}</span>` : ''}
                           </div>
                         </div>
                         <div class="sg-nb-acts">
@@ -1191,19 +1915,15 @@ export function createSkyGardenController({ uiHelpers, getUser, onExit }) {
                ${logs
                  .map((it) => {
                    const rb = RARITY_BADGE_MAP[it.rarity] || RARITY_BADGE_MAP.common;
-                   const verb = it.category === 'flower' ? 'đã trộm' : 'đã hái trộm';
-                   const lossTxt = Number(it.pointsLost || 0) > 0 ? ` · <b class="sg-loss-txt">-${it.pointsLost} Giọt Nắng</b>` : '';
+                   const ev = formatSecurityEventHtml(it);
                    return `
                      <div class="sg-theft-item">
-                       <div class="sg-theft-ico">${sgIcon('steal', 16)}</div>
+                       <div class="sg-theft-ico">${sgIcon(ev.ico, 16)}</div>
                        <div class="sg-theft-info">
-                         <div class="sg-theft-line">
-                           <strong>${escapeHtml(it.thiefName)}</strong>${it.thiefClass ? ` <span class="sg-cls-tag">${escapeHtml(it.thiefClass)}</span>` : ''}
-                           ${verb} <strong>1 ${escapeHtml(it.fruitName)}</strong>
-                         </div>
+                         <div class="sg-theft-line">${ev.line}</div>
                          <div class="sg-theft-meta">
-                           <span class="sg-rarity-mini ${rb.cls}">${escapeHtml(it.speciesName)}</span>
-                           <span>${fmtTimeShort(it.at)}${lossTxt}</span>
+                           <span class="sg-rarity-mini ${rb.cls}">${escapeHtml(ev.badge)}</span>
+                           <span>${fmtTimeShort(it.at)}${ev.lossTxt}</span>
                          </div>
                        </div>
                        <button type="button" class="sg-btn sg-btn-ghost sg-btn-sm" data-revenge-uid="${escapeAttr(it.thiefId)}">
@@ -1277,6 +1997,10 @@ export function createSkyGardenController({ uiHelpers, getUser, onExit }) {
       <div class="sg-drawer-body">${bodyHtml}</div>
     `;
     drawerEl.classList.add('is-open');
+    const newBody = drawerEl.querySelector('.sg-drawer-body');
+    if (newBody && savedScrollTop > 0) {
+      newBody.scrollTop = savedScrollTop;
+    }
 
     drawerEl.querySelector('#sgCloseDrawer')?.addEventListener('click', () => {
       state.openDrawer = null;
@@ -1325,6 +2049,43 @@ export function createSkyGardenController({ uiHelpers, getUser, onExit }) {
         state.openDrawer = null;
         visitNeighbor(uid);
       });
+    });
+    drawerEl.querySelectorAll('[data-shop-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.shopTab = btn.getAttribute('data-shop-tab') || 'house';
+        renderDrawer();
+      });
+    });
+    drawerEl.querySelectorAll('[data-cos-buy]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-cos-buy');
+        handleCustomize({ action: 'buy', itemId: id }, { celebrateHouse: id.startsWith('house_') || id.startsWith('frame_') });
+      });
+    });
+    drawerEl.querySelectorAll('[data-cos-equip]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-cos-equip');
+        handleCustomize({ action: 'equip', itemId: id }, { celebrateHouse: id.startsWith('house_') || id.startsWith('frame_') });
+      });
+    });
+    drawerEl.querySelectorAll('[data-free-roof]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        handleCustomize({ action: 'free', roofColor: btn.getAttribute('data-free-roof') }, { celebrateHouse: true });
+      });
+    });
+    drawerEl.querySelectorAll('[data-free-icon]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        handleCustomize({ action: 'free', signIcon: btn.getAttribute('data-free-icon') }, { celebrateHouse: true });
+      });
+    });
+    drawerEl.querySelector('#sgBtnBuyGuardDog')?.addEventListener('click', () => {
+      handleCustomize({ action: 'buy_guard_dog' }, { celebrateHouse: false });
+    });
+    drawerEl.querySelector('#sgShopOpenHouseModal')?.addEventListener('click', () => {
+      state.openDrawer = null;
+      renderHudOverlay();
+      renderDrawer();
+      openHouseRenameModal();
     });
   }
 
@@ -1379,14 +2140,12 @@ export function createSkyGardenController({ uiHelpers, getUser, onExit }) {
             ${recent
               .slice(0, 6)
               .map((it) => {
-                const verb = it.category === 'flower' ? 'trộm' : 'hái trộm';
-                const lossTxt = Number(it.pointsLost || 0) > 0 ? ` · <b class="sg-loss-txt">-${it.pointsLost}</b>` : '';
+                const ev = formatSecurityEventHtml(it);
                 return `
                   <div class="sg-report-row">
                     <div class="sg-report-row-txt">
-                      <strong>${escapeHtml(it.thiefName)}</strong>${it.thiefClass ? ` <span class="sg-cls-tag">${escapeHtml(it.thiefClass)}</span>` : ''}
-                      đã ${verb} <strong>1 ${escapeHtml(it.fruitName)}</strong>
-                      <div class="sg-theft-meta">${fmtTimeShort(it.at)}${lossTxt}</div>
+                      ${ev.line}
+                      <div class="sg-theft-meta">${fmtTimeShort(it.at)}${ev.lossTxt}</div>
                     </div>
                     <button type="button" class="sg-btn sg-btn-steal sg-btn-sm" data-report-revenge="${escapeAttr(it.thiefId)}">
                       <span>Trả đũa</span>${sgIcon('arrowRight', 12)}
@@ -1420,9 +2179,244 @@ export function createSkyGardenController({ uiHelpers, getUser, onExit }) {
     });
   }
 
+  function closeHouseRenameModal() {
+    state.houseModalOpen = false;
+    const hostEl = overlayEl?.querySelector('#sgHouseModal');
+    if (hostEl) {
+      hostEl.classList.remove('is-open');
+      hostEl.innerHTML = '';
+    }
+  }
+
+  function openHouseRenameModal() {
+    const g = state.activeGarden;
+    const hostEl = overlayEl?.querySelector('#sgHouseModal');
+    if (!g || !hostEl) return;
+    state.houseModalOpen = true;
+    state.selectedSlot = -1;
+    renderPotInspector();
+    renderFloatingPinsStructure();
+
+    const ownerName = g.owner?.fullName || 'Học sinh';
+    const shortFirst = String(ownerName).trim().split(/\s+/).pop() || 'Mây';
+    const defaultLabel = `Nhà của ${shortFirst}`;
+    const cust = g.customization || {};
+    const curCustom = String(g.gardenName || '').trim();
+    const curDisplay = g.displayGardenName || curCustom || defaultLabel;
+    const curGreeting = String(cust.greeting || '').trim();
+    const housePrank = g.housePrank || null;
+
+    if (!g.isOwner) {
+      hostEl.innerHTML = `
+        <div class="sg-report-card sg-house-card">
+          <button type="button" class="sg-icon-close sg-report-x" id="sgHouseCloseX" aria-label="Đóng">${sgIcon('close', 16)}</button>
+          <div class="sg-house-plaque-preview">
+            <span class="sg-house-plaque-stud"></span>
+            <span class="sg-house-plaque-txt">${escapeHtml(curDisplay)}</span>
+            <span class="sg-house-plaque-stud"></span>
+          </div>
+          <h3 class="sg-report-title" style="margin-top:12px;">${escapeHtml(curDisplay)}</h3>
+          <p class="sg-report-sub">Ngôi nhà trên đỉnh mây của <strong>${escapeHtml(ownerName)}</strong>${g.owner?.className ? ` · Lớp ${escapeHtml(g.owner.className)}` : ''}.</p>
+          ${
+            curGreeting
+              ? `<div class="sg-house-greeting-bubble">“${escapeHtml(curGreeting)}”</div>`
+              : ''
+          }
+          ${
+            housePrank
+              ? `<div class="sg-sabotage-banner" style="margin-top:10px;">
+                   ${sgIcon('home', 14)}
+                   <span>Nhà này đang bị <strong>${escapeHtml(housePrank.byName || 'bạn bè')}</strong> ${housePrank.kind === 'cobweb' ? 'treo mạng nhện' : 'bắn sơn màu'}!</span>
+                 </div>`
+              : g.canPrankHouse
+                ? `<div class="sg-house-prank-row">
+                     <button type="button" class="sg-btn sg-btn-sabotage sg-btn-sm" data-prank-house="paint">${sgIcon('palette', 14)}<span>Bắn sơn (+3)</span></button>
+                     <button type="button" class="sg-btn sg-btn-steal sg-btn-sm" data-prank-house="cobweb">${sgIcon('bug', 14)}<span>Treo mạng nhện (+3)</span></button>
+                   </div>`
+                : ''
+          }
+          <div class="sg-report-actions" style="margin-top:14px;">
+            <button type="button" class="sg-btn sg-btn-ghost" id="sgHouseOkBtn">Đóng</button>
+          </div>
+        </div>
+      `;
+      hostEl.classList.add('is-open');
+      hostEl.onclick = (e) => {
+        if (e.target === hostEl) closeHouseRenameModal();
+      };
+      hostEl.querySelector('#sgHouseCloseX')?.addEventListener('click', closeHouseRenameModal);
+      hostEl.querySelector('#sgHouseOkBtn')?.addEventListener('click', closeHouseRenameModal);
+      hostEl.querySelectorAll('[data-prank-house]').forEach((btn) => {
+        btn.addEventListener('click', () => handlePrankHouse(btn.getAttribute('data-prank-house')));
+      });
+      return;
+    }
+
+    const presets = ['Biệt Thự Mây', 'Vườn Địa Đàng', 'Góc Bình Yên', 'Đảo Hoa Nắng'];
+    const roofColors = Array.isArray(g.roofColors) ? g.roofColors : [];
+    const signIcons = Array.isArray(g.signIcons) ? g.signIcons : [];
+    let pickedRoof = cust.roofColor || 'coral';
+    let pickedIcon = cust.signIcon || 'none';
+
+    hostEl.innerHTML = `
+      <div class="sg-report-card sg-house-card">
+        <button type="button" class="sg-icon-close sg-report-x" id="sgHouseCloseX" aria-label="Đóng">${sgIcon('close', 16)}</button>
+        <div class="sg-house-head-ico">${sgIcon('home', 22)}</div>
+        <h3 class="sg-report-title">Tùy chỉnh Ngôi nhà</h3>
+
+        ${
+          housePrank
+            ? `<div class="sg-sabotage-banner" style="margin-bottom:10px;justify-content:space-between;">
+                 <span><strong>${escapeHtml(housePrank.byName || 'Bạn bè')}</strong> vừa ${housePrank.kind === 'cobweb' ? 'treo mạng nhện' : 'bắn sơn màu'}!</span>
+                 <button type="button" class="sg-btn sg-btn-clean sg-btn-sm" id="sgBtnCleanHouseNow">${sgIcon('broom', 13)}<span>Dọn (+2)</span></button>
+               </div>`
+            : ''
+        }
+
+        <div class="sg-house-plaque-preview" aria-live="polite">
+          <span class="sg-house-plaque-stud"></span>
+          <span class="sg-house-plaque-main">
+            <span class="sg-house-plaque-ico ${pickedIcon === 'none' ? 'hidden' : ''}" id="sgHousePlaqueIco">${pickedIcon === 'none' ? '' : sgIcon(pickedIcon, 17)}</span>
+            <span class="sg-house-plaque-txt" id="sgHousePlaquePreview">${escapeHtml(curDisplay)}</span>
+          </span>
+          <span class="sg-house-plaque-stud"></span>
+        </div>
+
+        <div class="sg-house-input-wrap">
+          <input type="text" id="sgHouseNameInput" class="sg-house-input" maxlength="24" value="${escapeAttr(curCustom)}" placeholder="${escapeAttr(defaultLabel)}" autocomplete="off" />
+          <span class="sg-house-counter" id="sgHouseCounter">${curCustom.length}/24</span>
+        </div>
+
+        <div class="sg-house-presets">
+          ${presets
+            .map(
+              (p) => `<button type="button" class="sg-house-preset-chip" data-house-preset="${escapeAttr(p)}">${escapeHtml(p)}</button>`
+            )
+            .join('')}
+        </div>
+
+        <div class="sg-house-input-wrap" style="margin-top:10px;">
+          <input type="text" id="sgHouseGreetingInput" class="sg-house-input" maxlength="60" value="${escapeAttr(curGreeting)}" placeholder="Lời chào khi bạn ghé" autocomplete="off" />
+        </div>
+
+        ${
+          cust.supportsRoofColor !== false
+            ? `<div class="sg-free-box" style="margin-top:10px;text-align:left;">
+                 <div class="sg-free-box-row">
+                   <span>Màu mái</span>
+                   <div class="sg-roof-swatches">
+                     ${roofColors
+                       .map(
+                         (rc) => `<button type="button" class="sg-roof-dot ${pickedRoof === rc.id ? 'is-picked' : ''}" data-m-roof="${escapeAttr(rc.id)}" style="background:${escapeAttr(rc.hex)};" title="${escapeAttr(rc.label)}"></button>`
+                       )
+                       .join('')}
+                   </div>
+                 </div>
+               </div>`
+            : ''
+        }
+
+        <div class="sg-report-actions" style="margin-top:14px;">
+          <button type="button" class="sg-btn sg-btn-ghost" id="sgHouseOpenShopBtn">${sgIcon('palette', 14)}<span>Đổi kiểu nhà</span></button>
+          <button type="button" class="sg-btn sg-btn-primary" id="sgHouseSaveBtn">Lưu thay đổi</button>
+        </div>
+      </div>
+    `;
+
+    hostEl.classList.add('is-open');
+    const inp = hostEl.querySelector('#sgHouseNameInput');
+    const grInp = hostEl.querySelector('#sgHouseGreetingInput');
+    const previewEl = hostEl.querySelector('#sgHousePlaquePreview');
+    const previewIcoEl = hostEl.querySelector('#sgHousePlaqueIco');
+    const counterEl = hostEl.querySelector('#sgHouseCounter');
+    const saveBtn = hostEl.querySelector('#sgHouseSaveBtn');
+
+    const syncPreview = () => {
+      const val = String(inp?.value || '').trim();
+      if (previewEl) previewEl.textContent = val || defaultLabel;
+      if (counterEl) counterEl.textContent = `${val.length}/24`;
+      if (previewIcoEl) {
+        if (!pickedIcon || pickedIcon === 'none') {
+          previewIcoEl.innerHTML = '';
+          previewIcoEl.classList.add('hidden');
+        } else {
+          previewIcoEl.innerHTML = sgIcon(pickedIcon, 17);
+          previewIcoEl.classList.remove('hidden');
+        }
+      }
+    };
+    syncPreview();
+
+    inp?.addEventListener('input', syncPreview);
+    inp?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        saveBtn?.click();
+      }
+    });
+    setTimeout(() => {
+      inp?.focus();
+    }, 60);
+
+    hostEl.querySelector('#sgBtnCleanHouseNow')?.addEventListener('click', handleCleanHouse);
+    hostEl.querySelectorAll('[data-house-preset]').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        if (inp) {
+          inp.value = chip.getAttribute('data-house-preset') || '';
+          syncPreview();
+          inp.focus();
+        }
+      });
+    });
+    hostEl.querySelectorAll('[data-m-roof]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        pickedRoof = btn.getAttribute('data-m-roof') || 'coral';
+        hostEl.querySelectorAll('[data-m-roof]').forEach((b) => b.classList.toggle('is-picked', b === btn));
+      });
+    });
+    hostEl.querySelectorAll('[data-m-icon]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        pickedIcon = btn.getAttribute('data-m-icon') || 'none';
+        hostEl.querySelectorAll('[data-m-icon]').forEach((b) => b.classList.toggle('is-picked', b === btn));
+        syncPreview();
+      });
+    });
+
+    hostEl.onclick = (e) => {
+      if (e.target === hostEl) closeHouseRenameModal();
+    };
+    hostEl.querySelector('#sgHouseCloseX')?.addEventListener('click', closeHouseRenameModal);
+    hostEl.querySelector('#sgHouseOpenShopBtn')?.addEventListener('click', () => {
+      closeHouseRenameModal();
+      state.shopTab = 'house';
+      state.openDrawer = 'shop';
+      renderHudOverlay();
+      renderDrawer();
+    });
+
+    saveBtn?.addEventListener('click', async () => {
+      const nextVal = String(inp?.value || '').trim();
+      const nextGreeting = String(grInp?.value || '').trim();
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Đang lưu...';
+      const ok = await handleCustomize(
+        { action: 'free', gardenName: nextVal, greeting: nextGreeting, roofColor: pickedRoof, signIcon: pickedIcon },
+        { celebrateHouse: true }
+      );
+      if (ok) {
+        closeHouseRenameModal();
+      } else {
+        saveBtn.disabled = false;
+        saveBtn.textContent = 'Lưu thay đổi';
+      }
+    });
+  }
+
   function renderAllLayers() {
     renderHudOverlay();
     renderFloatingPinsStructure();
+    renderHouse3dFloat();
+    renderLocalAdminLightBar();
     renderPotInspector();
     renderDrawer();
     renderEntryReport();
@@ -1450,10 +2444,13 @@ export function createSkyGardenController({ uiHelpers, getUser, onExit }) {
     overlayEl.innerHTML = `
       <div class="sg3d-canvas-host" id="sg3dCanvasHost"></div>
       <div class="sg3d-pins" id="sg3dPins"></div>
+      <div class="sg-house-3d-float" id="sgHouse3dFloat" style="display:none;"></div>
       <div class="sg3d-hud" id="sg3dHud"></div>
+      <div class="sg-admin-light-bar" id="sgAdminLightBar" style="display:none;"></div>
       <aside class="sg-pot-float is-hidden" id="sgPotFloat"></aside>
       <aside class="sg-drawer" id="sgDrawer"></aside>
       <div class="sg-entry-report" id="sgEntryReport"></div>
+      <div class="sg-entry-report sg-house-modal" id="sgHouseModal"></div>
     `;
     document.body.appendChild(overlayEl);
     document.body.classList.add('sg-fullscreen-lock');
@@ -1463,16 +2460,43 @@ export function createSkyGardenController({ uiHelpers, getUser, onExit }) {
       engine3d = createSkyGarden3D({
         container: canvasHost,
         onSelectSlot: (idx) => {
+          if (state.activeGarden?.isOwner && state.swapSourceSlot >= 0) {
+            if (idx === state.swapSourceSlot) {
+              state.swapSourceSlot = -1;
+              renderAllLayers();
+            } else {
+              handleSwapSlots(state.swapSourceSlot, idx);
+            }
+            return;
+          }
+          state.house3dMenuOpen = false;
           state.selectedSlot = idx;
+          renderHouse3dFloat();
           renderPotInspector();
           renderFloatingPinsStructure();
         },
+        onClickHouse: () => {
+          state.selectedSlot = -1;
+          engine3d?.setSelectedSlot(-1);
+          state.house3dMenuOpen = !state.house3dMenuOpen;
+          renderPotInspector();
+          renderFloatingPinsStructure();
+          renderHouse3dFloat();
+        },
         onBackgroundClick: () => {
+          let changed = false;
           if (state.selectedSlot !== -1) {
             state.selectedSlot = -1;
             renderPotInspector();
             renderFloatingPinsStructure();
+            changed = true;
           }
+          if (state.house3dMenuOpen) {
+            state.house3dMenuOpen = false;
+            renderHouse3dFloat();
+            changed = true;
+          }
+          if (changed) engine3d?.setSelectedSlot(-1);
         },
         onProjectPins: updatePinPositions,
       });
@@ -1487,7 +2511,12 @@ export function createSkyGardenController({ uiHelpers, getUser, onExit }) {
       // Ignore if a global modal is currently open
       const modalBd = document.getElementById('modalBackdrop');
       if (modalBd && !modalBd.classList.contains('hidden')) return;
-      if (state.entryReportOpen) {
+      if (state.houseModalOpen) {
+        closeHouseRenameModal();
+      } else if (state.house3dMenuOpen) {
+        state.house3dMenuOpen = false;
+        renderHouse3dFloat();
+      } else if (state.entryReportOpen) {
         dismissEntryReport();
       } else if (state.openDrawer) {
         state.openDrawer = null;
@@ -1546,6 +2575,10 @@ export function createSkyGardenController({ uiHelpers, getUser, onExit }) {
     if (engine3d) {
       engine3d.dispose();
       engine3d = null;
+    }
+    if (interiorCtrl) {
+      interiorCtrl.close();
+      interiorCtrl = null;
     }
     if (overlayEl) {
       overlayEl.remove();

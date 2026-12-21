@@ -11,7 +11,7 @@
  */
 import { escapeHtml, escapeAttr, formatDateTimeVN, getDeadlineStatus } from './exam-engine.js?v=20261127p';
 import { attachJellyTabs } from './ux-effects.js?v=20261125l';
-import { createSkyGardenController } from './sky-garden-ui.js?v=20261219a';
+import { createSkyGardenController } from './sky-garden-ui.js?v=20261220t';
 
 const GAME_SHELLS = [
   {

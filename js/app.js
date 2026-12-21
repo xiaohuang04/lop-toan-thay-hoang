@@ -8,7 +8,7 @@ import {
   createStudentNotificationBell,
 } from './notifications-client.js?v=20261219f';
 import { createHtmlLabController } from './html-lab.js?v=20261218b';
-import { createGameHubController } from './game-hub.js?v=20261219a';
+import { createGameHubController } from './game-hub.js?v=20261220t';
 import { createTeachingLogController } from './teaching-log.js?v=20261218b';
 import { createGradebookController } from './gradebook.js?v=20261218b';
 import { createLectureSlidesController } from './lecture-slides.js?v=20261216q';
