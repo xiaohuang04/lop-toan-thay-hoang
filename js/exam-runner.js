@@ -91,6 +91,7 @@ export function createExamRunner({ rootEl, uiHelpers }) {
     onRetry: null,
     studentId: '',
     themeOverride: null,
+    themeMuted: false,
   };
 
   function canQuickSwitchTheme() {
@@ -565,6 +566,7 @@ export function createExamRunner({ rootEl, uiHelpers }) {
     state.studentClass = studentClass;
     state.isPreview = isPreview;
     state.themeOverride = null;
+    state.themeMuted = false;
     state.strictTestMode = Boolean(strictTestMode && !isPreview);
     state.violations = 0;
     state.shuffle = shuffle;
@@ -679,6 +681,7 @@ export function createExamRunner({ rootEl, uiHelpers }) {
     state.submissionId = submissionId || '';
     state.canRegradeEssay = Boolean(canRegradeEssay);
     state.themeOverride = null;
+    state.themeMuted = false;
     const revP4Imgs = getPart4Images(answers);
     state.answers = answers
       ? { ...answers, part4Image: revP4Imgs[0] || '', part4Images: revP4Imgs }
@@ -739,12 +742,13 @@ export function createExamRunner({ rootEl, uiHelpers }) {
       part3PerQuestion: 0.5,
     };
 
-    const rawDecor =
+    const configuredTheme = normalizeExamTheme(
       state.themeOverride !== null
         ? state.themeOverride
-        : state.assignment?.decorTheme || state.exam?.decorTheme || '';
-    const decorTheme = normalizeExamTheme(rawDecor);
-    const themeMeta = decorTheme ? getExamThemeMeta(decorTheme) : null;
+        : state.assignment?.decorTheme || state.exam?.decorTheme || ''
+    );
+    const decorTheme = state.themeMuted ? '' : configuredTheme;
+    const showThemeSwitch = Boolean(configuredTheme);
     const showQuickThemeBar = canQuickSwitchTheme();
     syncExamBodyTheme(decorTheme);
 
@@ -770,16 +774,23 @@ export function createExamRunner({ rootEl, uiHelpers }) {
         <div class="exam-topbar-left">
           ${
             isReview
-              ? `<button type="button" class="icon-back-btn is-primary" id="btnBackRunner" data-tooltip="Quay lại" aria-label="Quay lại">${BACK_ICON_SVG}</button>`
-              : `<button type="button" class="icon-back-btn ${state.strictTestMode ? 'is-danger' : ''}" id="btnExitExam" data-tooltip="${state.strictTestMode ? 'Thoát (Nộp bài)' : !state.timedMode && !state.isPreview ? 'Lưu tiến độ & Quay lại' : 'Thoát phòng thi'}" aria-label="${state.strictTestMode ? 'Thoát và nộp bài' : !state.timedMode && !state.isPreview ? 'Lưu tiến độ và quay lại' : 'Thoát phòng thi'}">${BACK_ICON_SVG}</button>`
+              ? `<button type="button" class="icon-back-btn is-primary" id="btnBackRunner" aria-label="Quay lại">${BACK_ICON_SVG}</button>`
+              : `<button type="button" class="icon-back-btn ${state.strictTestMode ? 'is-danger' : ''}" id="btnExitExam" aria-label="${state.strictTestMode ? 'Thoát và nộp bài' : 'Quay lại'}">${BACK_ICON_SVG}</button>`
           }
           <div class="exam-topbar-info">
             <h2>${escapeHtml(state.assignment?.title || ex.title)}</h2>
             ${
-              state.isPreview || themeMeta
+              state.isPreview || showThemeSwitch
                 ? `<div class="exam-topbar-meta">
                     ${state.isPreview ? `<span class="badge badge-warning">Chế độ xem trước của Giáo viên</span>` : ''}
-                    ${themeMeta ? `<span class="et-topbar-badge">${renderExamThemeIcon(decorTheme, 12)}<span>${escapeHtml(themeMeta.label)}</span></span>` : ''}
+                    ${
+                      showThemeSwitch
+                        ? `<button type="button" role="switch" aria-checked="${decorTheme ? 'true' : 'false'}" id="btnToggleExamTheme" class="et-mode-switch ${decorTheme ? 'is-on' : 'is-off'}">
+                            <span class="et-switch-track" aria-hidden="true"><span class="et-switch-knob"></span></span>
+                            <span class="et-switch-txt">${decorTheme ? 'Chủ đề' : 'Giao diện gốc'}</span>
+                          </button>`
+                        : ''
+                    }
                   </div>`
                 : ''
             }
@@ -1103,7 +1114,7 @@ export function createExamRunner({ rootEl, uiHelpers }) {
       </div>
     `;
 
-    bindEvents(isReview);
+    bindEvents(isReview, configuredTheme);
     renderMath(rootEl);
   }
 
@@ -1548,14 +1559,35 @@ export function createExamRunner({ rootEl, uiHelpers }) {
     return classes.join(' ');
   }
 
-  function bindEvents(isReview) {
+  function bindEvents(isReview, configuredTheme = '') {
     rootEl.querySelectorAll('[data-quick-theme]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const sy = window.scrollY;
         state.themeOverride = btn.dataset.quickTheme || '';
+        state.themeMuted = false;
         render(isReview);
         window.scrollTo(0, sy);
       });
+    });
+
+    rootEl.querySelector('#btnToggleExamTheme')?.addEventListener('click', (ev) => {
+      const btn = ev.currentTarget;
+      if (btn.dataset.toggling === '1') return;
+      btn.dataset.toggling = '1';
+      const nextMuted = !state.themeMuted;
+      const nextOn = !nextMuted;
+      btn.classList.toggle('is-on', nextOn);
+      btn.classList.toggle('is-off', !nextOn);
+      btn.setAttribute('aria-checked', nextOn ? 'true' : 'false');
+      const txtEl = btn.querySelector('.et-switch-txt');
+      if (txtEl) txtEl.textContent = nextOn ? 'Chủ đề' : 'Giao diện gốc';
+      syncExamBodyTheme(nextOn ? configuredTheme : '');
+      setTimeout(() => {
+        const sy = window.scrollY;
+        state.themeMuted = nextMuted;
+        render(isReview);
+        window.scrollTo(0, sy);
+      }, 210);
     });
 
     rootEl.querySelectorAll('[data-filter]').forEach((btn) => {

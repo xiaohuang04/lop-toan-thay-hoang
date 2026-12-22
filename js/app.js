@@ -1,5 +1,5 @@
 import { api, setToken } from './api.js?v=20261219b';
-import { createExamRunner } from './exam-runner.js?v=20261221e';
+import { createExamRunner } from './exam-runner.js?v=20261221h';
 import { createTeacherController } from './teacher-ui.js?v=20261221e';
 import { createLatexBankController } from './latex-bank.js?v=20261219e';
 import { createStudentController } from './student-ui.js?v=20261221e';
