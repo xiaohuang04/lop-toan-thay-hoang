@@ -1746,6 +1746,25 @@ def build_or_update_assignment(
             pass
 
     note = str(body.get("note", base.get("note", ""))).strip()
+    raw_decor = str(body.get("decorTheme", base.get("decorTheme", "")) or "").strip().lower()
+    valid_decor_themes = {
+        "noel",
+        "tet",
+        "midautumn",
+        "halloween",
+        "valentine",
+        "teachersday",
+        "superhero",
+        "japan",
+        "china",
+        "space",
+        "ocean",
+        "cyberpunk",
+        "botanical",
+        "magic",
+        "coffee",
+    }
+    decor_theme = raw_decor if raw_decor in valid_decor_themes else ""
     post_link_id = linked_post_id if linked_post_id is not None else str(base.get("linkedPostId", "")).strip()
     raw_pdf = body.get("pdfAttachment", base.get("pdfAttachment")) if "pdfAttachment" in body else base.get("pdfAttachment")
     pdf_attachment = None
@@ -1824,6 +1843,7 @@ def build_or_update_assignment(
         "timedMode": timed_mode,
         "durationMinutes": dur_mins if timed_mode else None,
         "allowRetake": False,
+        "decorTheme": decor_theme,
         "pdfAttachment": pdf_attachment,
         "linkedPostId": post_link_id,
         "createdAt": base.get("createdAt") or now_iso(),
@@ -4218,6 +4238,7 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                     "id": gen_id("sub"),
                     "assignmentId": asg_id,
                     "assignmentTitle": asg["title"],
+                    "decorTheme": str(asg.get("decorTheme") or ""),
                     "examId": asg["examId"],
                     "studentId": user["id"],
                     "studentUsername": user["username"],

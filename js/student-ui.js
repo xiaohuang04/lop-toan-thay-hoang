@@ -8,7 +8,7 @@ import {
   parseVnDateTime,
   getDeadlineStatus,
 } from './exam-engine.js?v=20261218b';
-import { renderFeedList, bindFeedEvents, openPdfViewerModal } from './classroom-feed.js?v=20261219d';
+import { renderFeedList, bindFeedEvents, openPdfViewerModal } from './classroom-feed.js?v=20261221e';
 
 function formatVnd(amount) {
   const n = Math.max(0, Math.round(Number(amount) || 0));
@@ -858,7 +858,11 @@ export function createStudentController({ rootEl, examRunner, uiHelpers, onUserU
       studentName: sub.studentName,
       studentClass: sub.studentClass,
       elapsedSeconds: sub.elapsedSeconds,
-      assignment: { title: sub.assignmentTitle, dueAt: asg?.dueAt },
+      assignment: {
+        title: sub.assignmentTitle,
+        dueAt: asg?.dueAt,
+        decorTheme: asg?.decorTheme || sub.decorTheme || '',
+      },
       onRetry: null,
       onExit: async () => {
         state.inRunner = false;

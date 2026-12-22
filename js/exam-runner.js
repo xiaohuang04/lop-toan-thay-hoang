@@ -11,6 +11,22 @@ import {
 } from './exam-engine.js?v=20261219b';
 import { api } from './api.js?v=20261219b';
 import { renderFlipClockHtml, updateFlipClock } from './ux-effects.js?v=20261125l';
+import {
+  EXAM_THEMES,
+  normalizeExamTheme,
+  getExamThemeMeta,
+  syncExamBodyTheme,
+  hasCustomTfIcons,
+  renderExamThemeIcon,
+  renderExamCornerArt,
+  renderExamCardCharm,
+  renderExamPartCharm,
+  renderExamMcqBadge,
+  renderExamTfBtnContent,
+  renderExamPart2Legend,
+  renderExamPageBackdrop,
+  renderExamMarginAmbience,
+} from './exam-themes.js?v=20261221e';
 
 export function createExamRunner({ rootEl, uiHelpers }) {
   const { showToast, openModal, closeModal, renderMath, setHeaderStatus } = uiHelpers;
@@ -74,7 +90,13 @@ export function createExamRunner({ rootEl, uiHelpers }) {
     onExit: null,
     onRetry: null,
     studentId: '',
+    themeOverride: null,
   };
+
+  function canQuickSwitchTheme() {
+    const h = window.location.hostname;
+    return Boolean(state.isPreview || h === 'localhost' || h === '127.0.0.1');
+  }
 
   function compressEssayImageFile(file) {
     return new Promise((resolve, reject) => {
@@ -542,6 +564,7 @@ export function createExamRunner({ rootEl, uiHelpers }) {
     state.studentName = studentName;
     state.studentClass = studentClass;
     state.isPreview = isPreview;
+    state.themeOverride = null;
     state.strictTestMode = Boolean(strictTestMode && !isPreview);
     state.violations = 0;
     state.shuffle = shuffle;
@@ -655,6 +678,7 @@ export function createExamRunner({ rootEl, uiHelpers }) {
     state.studentClass = studentClass;
     state.submissionId = submissionId || '';
     state.canRegradeEssay = Boolean(canRegradeEssay);
+    state.themeOverride = null;
     const revP4Imgs = getPart4Images(answers);
     state.answers = answers
       ? { ...answers, part4Image: revP4Imgs[0] || '', part4Images: revP4Imgs }
@@ -715,8 +739,20 @@ export function createExamRunner({ rootEl, uiHelpers }) {
       part3PerQuestion: 0.5,
     };
 
+    const rawDecor =
+      state.themeOverride !== null
+        ? state.themeOverride
+        : state.assignment?.decorTheme || state.exam?.decorTheme || '';
+    const decorTheme = normalizeExamTheme(rawDecor);
+    const themeMeta = decorTheme ? getExamThemeMeta(decorTheme) : null;
+    const showQuickThemeBar = canQuickSwitchTheme();
+    syncExamBodyTheme(decorTheme);
+
     rootEl.innerHTML = `
-      ${isReview ? renderResultHero(res) : ''}
+      <div class="exam-theme-shell ${decorTheme ? `is-themed exam-theme-${decorTheme}` : ''}">
+      ${decorTheme ? renderExamPageBackdrop(decorTheme) : ''}
+      ${decorTheme ? renderExamMarginAmbience(decorTheme) : ''}
+      ${isReview ? renderResultHero(res, decorTheme) : ''}
 
       ${
         !isReview && state.strictTestMode
@@ -730,6 +766,7 @@ export function createExamRunner({ rootEl, uiHelpers }) {
       }
 
       <div class="exam-topbar">
+        ${decorTheme ? renderExamCornerArt(decorTheme) : ''}
         <div class="exam-topbar-left">
           ${
             isReview
@@ -739,8 +776,11 @@ export function createExamRunner({ rootEl, uiHelpers }) {
           <div class="exam-topbar-info">
             <h2>${escapeHtml(state.assignment?.title || ex.title)}</h2>
             ${
-              state.isPreview
-                ? `<div class="exam-topbar-meta"><span class="badge badge-warning">Chế độ xem trước của Giáo viên</span></div>`
+              state.isPreview || themeMeta
+                ? `<div class="exam-topbar-meta">
+                    ${state.isPreview ? `<span class="badge badge-warning">Chế độ xem trước của Giáo viên</span>` : ''}
+                    ${themeMeta ? `<span class="et-topbar-badge">${renderExamThemeIcon(decorTheme, 12)}<span>${escapeHtml(themeMeta.label)}</span></span>` : ''}
+                  </div>`
                 : ''
             }
           </div>
@@ -758,6 +798,31 @@ export function createExamRunner({ rootEl, uiHelpers }) {
             : ''
         }
       </div>
+
+      ${
+        showQuickThemeBar
+          ? `
+            <div class="et-quick-bar" aria-label="Thử nhanh chủ đề trang trí">
+              <span class="et-quick-label">Thử nhanh theme:</span>
+              <div class="et-quick-pills">
+                ${EXAM_THEMES.map(
+                  (t) => `
+                    <button
+                      type="button"
+                      class="et-quick-btn ${decorTheme === t.id ? 'is-active' : ''}"
+                      data-quick-theme="${escapeAttr(t.id)}"
+                      style="--et-swatch:${t.swatch}; --et-soft:${t.soft};"
+                    >
+                      ${renderExamThemeIcon(t.id, 13)}
+                      <span>${escapeHtml(t.shortLabel)}</span>
+                    </button>
+                  `
+                ).join('')}
+              </div>
+            </div>
+          `
+          : ''
+      }
 
       <div class="exam-room-layout">
         <div>
@@ -816,8 +881,9 @@ export function createExamRunner({ rootEl, uiHelpers }) {
                 ? `
                   <div class="part-banner part-1">
                     <div class="part-banner-title" style="margin-bottom:0;">PHẦN I. Câu trắc nghiệm nhiều phương án lựa chọn</div>
+                    ${decorTheme ? renderExamPartCharm(decorTheme, 1) : ''}
                   </div>
-                  ${visibleP1.map(({ q, i }) => renderPart1Card(q, i, isReview, p1ResultMap.get(q.id), startNum)).join('')}
+                  ${visibleP1.map(({ q, i }) => renderPart1Card(q, i, isReview, p1ResultMap.get(q.id), startNum, decorTheme)).join('')}
                 `
                 : ''
             }
@@ -826,9 +892,13 @@ export function createExamRunner({ rootEl, uiHelpers }) {
               visibleP2.length > 0
                 ? `
                   <div class="part-banner part-2">
-                    <div class="part-banner-title" style="margin-bottom:0;">PHẦN II. Câu trắc nghiệm đúng sai</div>
+                    <div class="part-banner-head-wrap">
+                      <div class="part-banner-title" style="margin-bottom:0;">PHẦN II. Câu trắc nghiệm đúng sai</div>
+                      ${decorTheme ? renderExamPart2Legend(decorTheme) : ''}
+                    </div>
+                    ${decorTheme ? renderExamPartCharm(decorTheme, 2) : ''}
                   </div>
-                  ${visibleP2.map(({ q, i }) => renderPart2Card(q, i, isReview, p2ResultMap.get(q.id), startNum)).join('')}
+                  ${visibleP2.map(({ q, i }) => renderPart2Card(q, i, isReview, p2ResultMap.get(q.id), startNum, decorTheme)).join('')}
                 `
                 : ''
             }
@@ -838,8 +908,9 @@ export function createExamRunner({ rootEl, uiHelpers }) {
                 ? `
                   <div class="part-banner part-3">
                     <div class="part-banner-title" style="margin-bottom:0;">PHẦN III. Câu trắc nghiệm trả lời ngắn</div>
+                    ${decorTheme ? renderExamPartCharm(decorTheme, 3) : ''}
                   </div>
-                  ${visibleP3.map(({ q, i }) => renderPart3Card(q, i, isReview, p3ResultMap.get(q.id), startNum)).join('')}
+                  ${visibleP3.map(({ q, i }) => renderPart3Card(q, i, isReview, p3ResultMap.get(q.id), startNum, decorTheme)).join('')}
                 `
                 : ''
             }
@@ -849,9 +920,10 @@ export function createExamRunner({ rootEl, uiHelpers }) {
                 ? `
                   <div class="part-banner part-4">
                     <div class="part-banner-title" style="margin-bottom:0;">PHẦN IV. Câu hỏi tự luận</div>
+                    ${decorTheme ? renderExamPartCharm(decorTheme, 4) : ''}
                   </div>
                   ${isReview ? renderPart4ReviewUploadSummary(res) : ''}
-                  ${visibleP4.map(({ q, i }) => renderPart4Card(q, i, isReview, p4ResultMap.get(q.id), startNum)).join('')}
+                  ${visibleP4.map(({ q, i }) => renderPart4Card(q, i, isReview, p4ResultMap.get(q.id), startNum, decorTheme)).join('')}
                   ${!isReview ? renderPart4UploadCard(p4List.length) : ''}
                 `
                 : ''
@@ -922,8 +994,11 @@ export function createExamRunner({ rootEl, uiHelpers }) {
           }
 
           <div class="card omr-card">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-              <strong style="font-size:0.9rem;">${isReview ? 'Bản đồ kết quả' : 'Phiếu trả lời nhanh'}</strong>
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:8px;">
+              <strong style="font-size:0.9rem; display:inline-flex; align-items:center; gap:6px;">
+                ${decorTheme ? renderExamPartCharm(decorTheme, 2) : ''}
+                <span>${isReview ? 'Bản đồ kết quả' : 'Phiếu trả lời nhanh'}</span>
+              </strong>
               <span class="badge badge-neutral">${totalAll} câu</span>
             </div>
 
@@ -1025,13 +1100,14 @@ export function createExamRunner({ rootEl, uiHelpers }) {
           `
           : ''
       }
+      </div>
     `;
 
     bindEvents(isReview);
     renderMath(rootEl);
   }
 
-  function renderResultHero(res) {
+  function renderResultHero(res, decorTheme = '') {
     if (!res) return '';
     const hasP4 = Boolean(res.part4 && Number(res.part4.total || 0) > 0);
     if (res.maxScore === 0 && hasP4) return '';
@@ -1044,6 +1120,7 @@ export function createExamRunner({ rootEl, uiHelpers }) {
           : 'Chưa nộp ảnh';
     return `
       <div class="result-hero">
+        ${decorTheme ? renderExamCornerArt(decorTheme) : ''}
         <div class="score-ring" style="--score-pct:${res.percent}%">
           <div class="score-ring-inner">
             <div class="score-big">${formatScoreVN(res.totalScore)}</div>
@@ -1102,12 +1179,13 @@ export function createExamRunner({ rootEl, uiHelpers }) {
     `;
   }
 
-  function renderPart1Card(q, index, isReview, detail, startNum = 1) {
+  function renderPart1Card(q, index, isReview, detail, startNum = 1, decorTheme = '') {
     const selected = state.answers.part1[q.id] || null;
     const isFlagged = state.flagged.has(q.id);
     const reviewCls = isReview ? (detail?.isCorrect ? 'review-correct' : 'review-wrong') : '';
     return `
       <article class="q-card ${isFlagged && !isReview ? 'is-flagged' : ''} ${reviewCls}" id="q-${q.id}">
+        ${decorTheme ? renderExamCardCharm(decorTheme, index) : ''}
         <div class="q-head">
           <div class="q-head-left">
             <span class="q-number">Câu ${startNum + index}</span>
@@ -1135,7 +1213,7 @@ export function createExamRunner({ rootEl, uiHelpers }) {
               }
               return `
                 <button class="mcq-option ${cls}" data-p1-q="${q.id}" data-p1-opt="${opt.key}" ${isReview ? 'disabled' : ''}>
-                  <span class="mcq-letter">${opt.key}</span>
+                  ${renderExamMcqBadge(decorTheme, opt.key)}
                   <span>${sanitizeMathHtml(opt.text || '')}</span>
                 </button>
               `;
@@ -1147,7 +1225,7 @@ export function createExamRunner({ rootEl, uiHelpers }) {
     `;
   }
 
-  function renderPart2Card(q, index, isReview, detail, startNum = 1) {
+  function renderPart2Card(q, index, isReview, detail, startNum = 1, decorTheme = '') {
     const userMap = state.answers.part2[q.id] || {};
     const isFlagged = state.flagged.has(q.id);
     let reviewCls = '';
@@ -1158,6 +1236,7 @@ export function createExamRunner({ rootEl, uiHelpers }) {
     }
     return `
       <article class="q-card ${isFlagged && !isReview ? 'is-flagged' : ''} ${reviewCls}" id="q-${q.id}">
+        ${decorTheme ? renderExamCardCharm(decorTheme, index + 1) : ''}
         <div class="q-head">
           <div class="q-head-left">
             <span class="q-number" style="background:var(--p2-bg);color:var(--p2-text);border-color:var(--p2-border);">Câu ${startNum + index}</span>
@@ -1193,8 +1272,8 @@ export function createExamRunner({ rootEl, uiHelpers }) {
                     }
                   </div>
                   <div class="tf-controls">
-                    <button class="tf-btn ${uVal === true ? 'active-true' : ''}" data-p2-q="${q.id}" data-p2-st="${st.key}" data-p2-val="true" ${isReview ? 'disabled' : ''}>Đúng</button>
-                    <button class="tf-btn ${uVal === false ? 'active-false' : ''}" data-p2-q="${q.id}" data-p2-st="${st.key}" data-p2-val="false" ${isReview ? 'disabled' : ''}>Sai</button>
+                    <button class="tf-btn ${hasCustomTfIcons(decorTheme) ? 'is-theme-ico' : ''} ${uVal === true ? 'active-true' : ''}" data-p2-q="${q.id}" data-p2-st="${st.key}" data-p2-val="true" title="Đúng" aria-label="Đúng" ${isReview ? 'disabled' : ''}>${renderExamTfBtnContent(decorTheme, true)}</button>
+                    <button class="tf-btn ${hasCustomTfIcons(decorTheme) ? 'is-theme-ico' : ''} ${uVal === false ? 'active-false' : ''}" data-p2-q="${q.id}" data-p2-st="${st.key}" data-p2-val="false" title="Sai" aria-label="Sai" ${isReview ? 'disabled' : ''}>${renderExamTfBtnContent(decorTheme, false)}</button>
                   </div>
                 </div>
               `;
@@ -1206,13 +1285,14 @@ export function createExamRunner({ rootEl, uiHelpers }) {
     `;
   }
 
-  function renderPart3Card(q, index, isReview, detail, startNum = 1) {
+  function renderPart3Card(q, index, isReview, detail, startNum = 1, decorTheme = '') {
     const val = state.answers.part3[q.id] || '';
     const slots = formatShortAnswerSlots(val);
     const isFlagged = state.flagged.has(q.id);
     const reviewCls = isReview ? (detail?.isCorrect ? 'review-correct' : 'review-wrong') : '';
     return `
       <article class="q-card ${isFlagged && !isReview ? 'is-flagged' : ''} ${reviewCls}" id="q-${q.id}">
+        ${decorTheme ? renderExamCardCharm(decorTheme, index + 2) : ''}
         <div class="q-head">
           <div class="q-head-left">
             <span class="q-number" style="background:var(--p3-bg);color:var(--p3-text);border-color:var(--p3-border);">Câu ${startNum + index}</span>
@@ -1368,7 +1448,7 @@ export function createExamRunner({ rootEl, uiHelpers }) {
     `;
   }
 
-  function renderPart4Card(q, index, isReview, detail, startNum = 1) {
+  function renderPart4Card(q, index, isReview, detail, startNum = 1, decorTheme = '') {
     const isFlagged = state.flagged.has(q.id);
     const hasSolOrAns = Boolean((q.explanation || '').trim() || (q.answer || '').trim());
     const qMax = Number(detail?.max ?? q.maxPoints ?? 1) || 1;
@@ -1386,6 +1466,7 @@ export function createExamRunner({ rootEl, uiHelpers }) {
     `;
     return `
       <article class="q-card ${isFlagged && !isReview ? 'is-flagged' : ''} ${reviewCls}" id="q-${q.id}">
+        ${decorTheme ? renderExamCardCharm(decorTheme, index + 3) : ''}
         <div class="q-head">
           <div class="q-head-left">
             <span class="q-number q-number-p4">Câu ${startNum + index}</span>
@@ -1468,6 +1549,15 @@ export function createExamRunner({ rootEl, uiHelpers }) {
   }
 
   function bindEvents(isReview) {
+    rootEl.querySelectorAll('[data-quick-theme]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const sy = window.scrollY;
+        state.themeOverride = btn.dataset.quickTheme || '';
+        render(isReview);
+        window.scrollTo(0, sy);
+      });
+    });
+
     rootEl.querySelectorAll('[data-filter]').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.filter = btn.dataset.filter;
@@ -1496,6 +1586,7 @@ export function createExamRunner({ rootEl, uiHelpers }) {
       rootEl.querySelector('#btnRetryExam')?.addEventListener('click', () => state.onRetry?.());
       rootEl.querySelector('#btnBackRunner')?.addEventListener('click', () => {
         clearTimer();
+        syncExamBodyTheme('');
         state.onExit?.();
       });
       rootEl.querySelectorAll('[data-p4-zoom]').forEach((el) => {
@@ -1683,6 +1774,7 @@ export function createExamRunner({ rootEl, uiHelpers }) {
       clearTimer();
       teardownStrictMode(true);
       teardownDraftAutoSave();
+      syncExamBodyTheme('');
       showToast('Đã lưu tiến độ bài làm! Bạn có thể quay lại làm tiếp bất cứ lúc nào.', 'success');
       state.onExit?.();
     };
@@ -1701,6 +1793,7 @@ export function createExamRunner({ rootEl, uiHelpers }) {
       if (state.isPreview) {
         clearTimer();
         teardownStrictMode(true);
+        syncExamBodyTheme('');
         state.onExit?.();
         return;
       }
@@ -1823,6 +1916,7 @@ export function createExamRunner({ rootEl, uiHelpers }) {
           closeModal();
           clearTimer();
           teardownStrictMode(true);
+          syncExamBodyTheme('');
           state.onExit?.();
         });
       },
@@ -1933,6 +2027,7 @@ export function createExamRunner({ rootEl, uiHelpers }) {
       clearTimer();
       teardownStrictMode(true);
       teardownDraftAutoSave();
+      syncExamBodyTheme('');
     },
     isTaking: () => state.mode === 'taking' && timerId !== null,
   };

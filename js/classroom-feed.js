@@ -11,6 +11,7 @@ import {
 } from './exam-engine.js?v=20261218b';
 import { loadPdfJs } from './pdf-reader.js?v=20261123d';
 import { mountAnimatedDropzone } from './ux-dropzone.js?v=20261124z2';
+import { renderExamThemePickerHtml, bindExamThemePicker } from './exam-themes.js?v=20261221e';
 
 export function openPdfViewerModal(url, title = 'Tài liệu PDF', uiHelpers = {}) {
   const { openModal, closeModal } = uiHelpers;
@@ -1304,6 +1305,10 @@ export function openPostComposerModal({
                     </label>
                   </div>
                   <div class="form-group" style="margin-bottom:10px;">
+                    <label>Họa tiết trang trí khi HS làm bài</label>
+                    ${renderExamThemePickerHtml({ inputName: 'postAsgDecorTheme', selectedTheme: linkedAssignment?.decorTheme || '' })}
+                  </div>
+                  <div class="form-group" style="margin-bottom:10px;">
                     <label>File đề PDF đính kèm</label>
                     <div class="asg-pdf-picker">
                       <input type="file" id="postAsgPdfInput" accept="application/pdf,.pdf" class="hidden" />
@@ -1480,6 +1485,7 @@ export function openPostComposerModal({
           onlineDurWrap.classList.toggle('hidden', !onlineTimedChk.checked);
         });
       }
+      bindExamThemePicker(m, 'postAsgDecorTheme');
 
       let postAsgPdf = linkedAssignment?.pdfAttachment?.url ? { ...linkedAssignment.pdfAttachment } : null;
       const postPdfInp = m.querySelector('#postAsgPdfInput');
@@ -1772,6 +1778,7 @@ export function openPostComposerModal({
               timedMode,
               durationMinutes,
               shuffle: Boolean(m.querySelector('#postAsgShuffle')?.checked),
+              decorTheme: m.querySelector('input[name="postAsgDecorTheme"]:checked')?.value || '',
               pdfAttachment: postAsgPdf,
               note: m.querySelector('#postAsgOnlineNote')?.value.trim() || '',
             };

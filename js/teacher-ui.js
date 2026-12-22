@@ -1,5 +1,6 @@
 import { api } from './api.js?v=20261218a';
 import { MATH_CURRICULUM } from './curriculum-data.js?v=20261128a';
+import { renderExamThemePickerHtml, bindExamThemePicker } from './exam-themes.js?v=20261221e';
 import {
   extractTextFromPdfFile,
   renderPdfBase64ToPngDataUrl,
@@ -68,7 +69,7 @@ import {
   bindFeedEvents,
   openPostComposerModal,
   getTargetStudentsForAssignment,
-} from './classroom-feed.js?v=20261219d';
+} from './classroom-feed.js?v=20261221e';
 import {
   formatDateVNAdmin,
   getCurrentMonthKey,
@@ -2713,7 +2714,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
                 studentName: sub.studentName,
                 studentClass: sub.studentClass,
                 elapsedSeconds: sub.elapsedSeconds,
-                assignment: { title: sub.assignmentTitle },
+                assignment: { title: sub.assignmentTitle, decorTheme: asg?.decorTheme || sub.decorTheme || '' },
                 onExit: () => {
                   state.inRunner = false;
                   render();
@@ -3130,6 +3131,11 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
                     }
                   </div>
                 </div>
+
+                <div class="form-group" style="margin-top:12px;">
+                  <label>Họa tiết trang trí khi HS làm bài</label>
+                  ${renderExamThemePickerHtml({ inputName: 'asgDecorTheme', selectedTheme: existing?.decorTheme || '' })}
+                </div>
               `
           }
         </div>
@@ -3265,6 +3271,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
         };
 
         noDueChk?.addEventListener('change', syncNoDueUi);
+        bindExamThemePicker(modalEl, 'asgDecorTheme');
 
         const getSubMode = () => modalEl.querySelector('input[name="asgSubMode"]:checked')?.value || initSubMode;
 
@@ -3526,6 +3533,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
               durationMinutes: timedMode ? durationMinutes : null,
               shuffle: modalEl.querySelector('#asgShuffle').checked,
               allowRetake: false,
+              decorTheme: modalEl.querySelector('input[name="asgDecorTheme"]:checked')?.value || '',
               pdfAttachment: attachedPdf,
               assignAll: allChk.checked,
               targetClasses: [],
@@ -4362,6 +4370,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
       btn.addEventListener('click', () => {
         const sub = state.data.submissions.find((s) => s.id === btn.dataset.viewSub);
         const exam = state.data.exams.find((e) => e.id === sub?.examId);
+        const asg = state.data.assignments.find((a) => a.id === sub?.assignmentId);
         if (!sub || !exam) {
           showToast('Không tìm thấy đề gốc của bài nộp này.', 'error');
           return;
@@ -4376,7 +4385,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
           studentName: sub.studentName,
           studentClass: sub.studentClass,
           elapsedSeconds: sub.elapsedSeconds,
-          assignment: { title: sub.assignmentTitle },
+          assignment: { title: sub.assignmentTitle, decorTheme: asg?.decorTheme || sub.decorTheme || '' },
           onExit: () => render(),
         });
       });
