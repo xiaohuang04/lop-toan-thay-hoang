@@ -10,6 +10,7 @@ Hybrid Storage Layer for Lớp toán thầy Hoàng:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sys
@@ -18,6 +19,41 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+
+SHARDED_LIST_KEYS: dict[str, tuple[str, str, int]] = {
+    # db_key: (index_key, row_prefix, read_batch_size)
+    "exams": ("exams_index", "exam:", 4),
+    "submissions": ("submissions_index", "sub:", 10),
+    "omr_exams": ("omr_exams_index", "omr:", 4),
+    "study_games": ("study_games_index", "sgame:", 4),
+}
+
+LIGHTWEIGHT_BOOT_KEYS: tuple[str, ...] = (
+    "users",
+    "assignments",
+    "assignment_drafts",
+    "posts",
+    "files",
+    "notifications",
+    "push_subscriptions",
+    "sessions",
+    "teaching_log",
+    "settings",
+    "tuition",
+    "tutoring",
+    "k12_progress",
+    "omr_presets",
+    "analytics",
+    "gradebook",
+    "review_curriculum",
+    "study_game_progress",
+    "sky_garden",
+    "exams_index",
+    "submissions_index",
+    "omr_exams_index",
+    "study_games_index",
+    "latex_bank_q_index",
+)
 
 
 class StorageBackend:
@@ -48,6 +84,12 @@ class StorageBackend:
         self._db_mtime: float | None = None
         self._sessions_cache: dict | None = None
         self._models_cache: list[dict] | None = None
+        self._booted_supabase: bool = False
+        # Per-item sharding trackers (keeps Supabase JSONB rows small and immune to statement_timeout)
+        self._shard_hashes: dict[str, dict[str, str]] = {}
+        self._shard_index_cache: dict[str, list[str]] = {}
+        self._shard_migrated: set[str] = set()
+        self._shard_meta_hashes: dict[str, str] = {}
 
     @property
     def mode(self) -> str:
@@ -92,21 +134,30 @@ class StorageBackend:
                     return json.loads(raw) if raw.strip() else None
             except urllib.error.HTTPError as e:
                 detail = e.read().decode("utf-8", errors="replace")
-                if e.code in (500, 502, 503, 504) and attempt < max_attempts:
-                    time.sleep(0.6)
+                is_stmt_timeout = "57014" in detail or "statement timeout" in detail.lower()
+                if e.code in (500, 502, 503, 504) and not is_stmt_timeout and attempt < max_attempts:
+                    time.sleep(0.5)
                     continue
                 raise RuntimeError(f"Supabase HTTP {e.code}: {detail}") from e
             except Exception as e:
                 if attempt < max_attempts:
-                    time.sleep(0.6)
+                    time.sleep(0.5)
                     continue
                 raise RuntimeError(f"Supabase connection error: {e}") from e
 
     def _sb_get_kv(self, key: str):
-        rows = self._sb_request("GET", f"app_store?key=eq.{urllib.parse.quote(key)}&select=value")
+        rows = self._sb_request("GET", f"app_store?key=eq.{urllib.parse.quote(key, safe='')}&select=value")
         if isinstance(rows, list) and rows:
             return rows[0].get("value")
         return None
+
+    def _sb_get_many_kv(self, keys: list[str]) -> dict[str, object]:
+        if not keys:
+            return {}
+        quoted = ",".join('"' + k.replace("\\", "\\\\").replace('"', '\\"') + '"' for k in keys)
+        encoded = urllib.parse.quote(f"in.({quoted})", safe="().,")
+        rows = self._sb_request("GET", f"app_store?key={encoded}&select=key,value")
+        return {r["key"]: r["value"] for r in (rows or []) if isinstance(r, dict) and "key" in r}
 
     def _sb_set_kv(self, key: str, value) -> None:
         self._sb_request(
@@ -115,6 +166,167 @@ class StorageBackend:
             body=[{"key": key, "value": value}],
             extra_headers={"Prefer": "resolution=merge-duplicates,return=minimal"},
         )
+
+    def _sb_delete_kv(self, key: str) -> None:
+        self._sb_request("DELETE", f"app_store?key=eq.{urllib.parse.quote(key, safe='')}")
+
+    @staticmethod
+    def _item_hash(item: object) -> str:
+        raw = json.dumps(item, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        return hashlib.sha1(raw).hexdigest()
+
+    @staticmethod
+    def _ensure_item_id(item: dict, fallback_prefix: str, idx: int) -> str:
+        iid = str(item.get("id") or "").strip()
+        if not iid:
+            iid = f"{fallback_prefix}_{idx}"
+            item["id"] = iid
+        return iid
+
+    def _load_sharded_items(
+        self,
+        tracker_name: str,
+        index_ids: list,
+        prefix: str,
+        batch_size: int,
+    ) -> list[dict]:
+        clean_ids: list[str] = []
+        seen: set[str] = set()
+        for raw_id in index_ids:
+            sid = str(raw_id or "").strip()
+            if sid and sid not in seen:
+                seen.add(sid)
+                clean_ids.append(sid)
+
+        fetched: dict[str, object] = {}
+        for i in range(0, len(clean_ids), max(1, batch_size)):
+            chunk = clean_ids[i : i + max(1, batch_size)]
+            full_keys = [f"{prefix}{sid}" for sid in chunk]
+            try:
+                rows_map = self._sb_get_many_kv(full_keys)
+                fetched.update(rows_map)
+            except Exception as batch_err:
+                # Fallback to 1-by-1 fetch if a batch hits statement timeout
+                sys.stderr.write(f"[EduLab] Batch load fallback for {tracker_name} ({batch_err})\n")
+                sys.stderr.flush()
+                for fk in full_keys:
+                    val = self._sb_get_kv(fk)
+                    if val is not None:
+                        fetched[fk] = val
+
+        items: list[dict] = []
+        hashes: dict[str, str] = {}
+        actual_ids: list[str] = []
+        for sid in clean_ids:
+            val = fetched.get(f"{prefix}{sid}")
+            if isinstance(val, dict):
+                items.append(val)
+                hashes[sid] = self._item_hash(val)
+                actual_ids.append(sid)
+
+        self._shard_hashes[tracker_name] = hashes
+        self._shard_index_cache[tracker_name] = actual_ids
+        self._shard_migrated.add(tracker_name)
+        return items
+
+    def _save_sharded_items(
+        self,
+        tracker_name: str,
+        items: list,
+        index_key: str,
+        prefix: str,
+        legacy_key: str | None = None,
+    ) -> None:
+        clean_items: list[tuple[str, dict]] = []
+        seen_ids: set[str] = set()
+        for idx, raw_item in enumerate(items if isinstance(items, list) else []):
+            if not isinstance(raw_item, dict):
+                continue
+            iid = self._ensure_item_id(raw_item, tracker_name, idx)
+            if iid in seen_ids:
+                continue
+            seen_ids.add(iid)
+            clean_items.append((iid, raw_item))
+
+        already_migrated = tracker_name in self._shard_migrated
+        prev_hashes = self._shard_hashes.setdefault(tracker_name, {})
+        prev_index = self._shard_index_cache.get(tracker_name)
+
+        new_ids = [iid for iid, _ in clean_items]
+        new_id_set = set(new_ids)
+
+        # 1. Upsert only new or modified items (1 small row per request -> immune to statement_timeout)
+        for iid, item in clean_items:
+            h = self._item_hash(item)
+            if not already_migrated or prev_hashes.get(iid) != h:
+                self._sb_set_kv(f"{prefix}{iid}", item)
+                prev_hashes[iid] = h
+
+        # 2. Delete removed item rows
+        removed_ids = [old_id for old_id in list(prev_hashes.keys()) if old_id not in new_id_set]
+        for old_id in removed_ids:
+            self._sb_delete_kv(f"{prefix}{old_id}")
+            prev_hashes.pop(old_id, None)
+
+        # 3. Update compact index key only when needed
+        if not already_migrated or prev_index != new_ids:
+            self._sb_set_kv(index_key, new_ids)
+            self._shard_index_cache[tracker_name] = list(new_ids)
+
+        # 4. Mark migrated and shrink legacy monolithic row (best-effort) to reclaim PostgreSQL TOAST space
+        if not already_migrated:
+            self._shard_migrated.add(tracker_name)
+            if legacy_key:
+                try:
+                    self._sb_set_kv(legacy_key, {"__sharded__": True})
+                except Exception as shrink_err:
+                    sys.stderr.write(f"[EduLab] Non-fatal legacy shrink warning for {legacy_key}: {shrink_err}\n")
+                    sys.stderr.flush()
+
+    def _load_sharded_list_on_boot(self, coll_key: str, index_val) -> list[dict]:
+        index_key, prefix, batch_size = SHARDED_LIST_KEYS[coll_key]
+        if isinstance(index_val, list):
+            return self._load_sharded_items(coll_key, index_val, prefix, batch_size)
+        legacy = self._sb_get_kv(coll_key)
+        if isinstance(legacy, list):
+            return legacy
+        return []
+
+    def _load_latex_bank_on_boot(self, q_index_val) -> dict | None:
+        meta = self._sb_get_kv("latex_bank")
+        if not isinstance(meta, dict):
+            return None
+        if isinstance(q_index_val, list):
+            questions = self._load_sharded_items("latex_bank_questions", q_index_val, "lbq:", 25)
+            bank = {k: v for k, v in meta.items() if k != "__questionsSharded__"}
+            bank["questions"] = questions
+            meta_only = {k: v for k, v in bank.items() if k != "questions"}
+            meta_only["questions"] = []
+            meta_only["__questionsSharded__"] = True
+            self._shard_meta_hashes["latex_bank"] = self._item_hash(meta_only)
+            return bank
+        return meta
+
+    def _save_latex_bank_sharded(self, bank) -> None:
+        if not isinstance(bank, dict):
+            self._sb_set_kv("latex_bank", {})
+            return
+        questions = bank.get("questions") if isinstance(bank.get("questions"), list) else []
+        already_migrated = "latex_bank_questions" in self._shard_migrated
+        self._save_sharded_items(
+            "latex_bank_questions",
+            questions,
+            index_key="latex_bank_q_index",
+            prefix="lbq:",
+            legacy_key=None,
+        )
+        meta_only = {k: v for k, v in bank.items() if k != "questions"}
+        meta_only["questions"] = []
+        meta_only["__questionsSharded__"] = True
+        mh = self._item_hash(meta_only)
+        if not already_migrated or self._shard_meta_hashes.get("latex_bank") != mh:
+            self._sb_set_kv("latex_bank", meta_only)
+            self._shard_meta_hashes["latex_bank"] = mh
 
     # =========================================================
     # LOCAL FILE HELPERS
@@ -141,29 +353,37 @@ class StorageBackend:
     def init(self) -> dict:
         if self.use_supabase:
             try:
-                return self._init_supabase()
+                db = self._init_supabase()
+                self._booted_supabase = True
+                return db
             except Exception as e:
                 self.supabase_error = str(e)
                 sys.stderr.write(f"[EduLab] Supabase init warning: {e}\n")
                 sys.stderr.flush()
-                # Fall back cleanly so server still boots and reports error
+                # Never downgrade to empty local disk after Supabase already booted cleanly once!
+                if self._booted_supabase:
+                    raise
+                # Fall back cleanly on initial boot so server still starts and reports error
                 self.use_supabase = False
         return self._init_local()
 
     def _init_supabase(self) -> dict:
-        # Only fetch core metadata keys on boot — never load heavy `file:<id>` blobs into boot RAM
-        rows = self._sb_request(
-            "GET",
-            "app_store?key=in.(users,exams,assignments,submissions,assignment_drafts,posts,files,notifications,push_subscriptions,sessions,teaching_log,settings,tuition,tutoring,k12_progress,latex_bank,omr_exams,omr_presets,analytics,gradebook,review_curriculum,study_games,study_game_progress,sky_garden)&select=key,value",
-        )
-        kv = {r["key"]: r["value"] for r in (rows or []) if isinstance(r, dict)}
+        # Reset shard trackers cleanly on (re)init
+        self._shard_hashes = {}
+        self._shard_index_cache = {}
+        self._shard_migrated = set()
+        self._shard_meta_hashes = {}
 
-        if "users" in kv and "exams" in kv:
+        # Fetch lightweight keys first — heavy collections (exams, submissions, omr_exams, study_games, latex_bank)
+        # are loaded individually or via per-item shards so boot never hits PostgREST statement_timeout.
+        kv = self._sb_get_many_kv(list(LIGHTWEIGHT_BOOT_KEYS))
+
+        if "users" in kv:
             db = {
                 "users": kv.get("users", []),
-                "exams": kv.get("exams", []),
+                "exams": self._load_sharded_list_on_boot("exams", kv.get("exams_index")),
                 "assignments": kv.get("assignments", []),
-                "submissions": kv.get("submissions", []),
+                "submissions": self._load_sharded_list_on_boot("submissions", kv.get("submissions_index")),
                 "assignment_drafts": kv.get("assignment_drafts", {}) if isinstance(kv.get("assignment_drafts"), dict) else {},
                 "posts": kv.get("posts", []),
                 "files": kv.get("files", []),
@@ -174,13 +394,13 @@ class StorageBackend:
                 "tuition": kv.get("tuition") if isinstance(kv.get("tuition"), dict) else None,
                 "tutoring": kv.get("tutoring") if isinstance(kv.get("tutoring"), dict) else None,
                 "k12_progress": kv.get("k12_progress") if isinstance(kv.get("k12_progress"), dict) else None,
-                "latex_bank": kv.get("latex_bank") if isinstance(kv.get("latex_bank"), dict) else None,
-                "omr_exams": kv.get("omr_exams", []) if isinstance(kv.get("omr_exams"), list) else [],
+                "latex_bank": self._load_latex_bank_on_boot(kv.get("latex_bank_q_index")),
+                "omr_exams": self._load_sharded_list_on_boot("omr_exams", kv.get("omr_exams_index")),
                 "omr_presets": kv.get("omr_presets") if isinstance(kv.get("omr_presets"), list) else None,
                 "analytics": kv.get("analytics") if isinstance(kv.get("analytics"), dict) else None,
                 "gradebook": kv.get("gradebook") if isinstance(kv.get("gradebook"), dict) else None,
                 "review_curriculum": kv.get("review_curriculum") if isinstance(kv.get("review_curriculum"), dict) else None,
-                "study_games": kv.get("study_games", []) if isinstance(kv.get("study_games"), list) else [],
+                "study_games": self._load_sharded_list_on_boot("study_games", kv.get("study_games_index")),
                 "study_game_progress": kv.get("study_game_progress", {}) if isinstance(kv.get("study_game_progress"), dict) else {},
                 "sky_garden": kv.get("sky_garden", {"gardens": {}}) if isinstance(kv.get("sky_garden"), dict) else {"gardens": {}},
             }
@@ -191,7 +411,8 @@ class StorageBackend:
                 if isinstance(seeded_games, list) and seeded_games:
                     db["study_games"] = seeded_games
                     try:
-                        self._sb_set_kv("study_games", seeded_games)
+                        idx_key, prefix, _ = SHARDED_LIST_KEYS["study_games"]
+                        self._save_sharded_items("study_games", seeded_games, idx_key, prefix, legacy_key="study_games")
                         print(f"[EduLab] Seeded {len(seeded_games)} study games into Supabase Cloud!")
                         sys.stdout.flush()
                     except Exception as se:
@@ -227,37 +448,32 @@ class StorageBackend:
                 "sky_garden": seeded.get("sky_garden", {"gardens": {}}),
             }
             self._sessions_cache = {}
-            self._sb_request(
-                "POST",
-                "app_store?on_conflict=key",
-                body=[
-                    {"key": "users", "value": db["users"]},
-                    {"key": "exams", "value": db["exams"]},
-                    {"key": "assignments", "value": db["assignments"]},
-                    {"key": "submissions", "value": db["submissions"]},
-                    {"key": "assignment_drafts", "value": db["assignment_drafts"]},
-                    {"key": "posts", "value": db["posts"]},
-                    {"key": "files", "value": db["files"]},
-                    {"key": "notifications", "value": db["notifications"]},
-                    {"key": "push_subscriptions", "value": db["push_subscriptions"]},
-                    {"key": "teaching_log", "value": db["teaching_log"] or {}},
-                    {"key": "settings", "value": db["settings"] or {}},
-                    {"key": "tuition", "value": db["tuition"] or {}},
-                    {"key": "tutoring", "value": db["tutoring"] or {}},
-                    {"key": "k12_progress", "value": db["k12_progress"] or {}},
-                    {"key": "latex_bank", "value": db["latex_bank"] or {}},
-                    {"key": "omr_exams", "value": db["omr_exams"]},
-                    {"key": "omr_presets", "value": db["omr_presets"] or []},
-                    {"key": "analytics", "value": db["analytics"] or {}},
-                    {"key": "gradebook", "value": db["gradebook"] or {}},
-                    {"key": "review_curriculum", "value": db["review_curriculum"] or {}},
-                    {"key": "study_games", "value": db["study_games"]},
-                    {"key": "study_game_progress", "value": db["study_game_progress"]},
-                    {"key": "sky_garden", "value": db["sky_garden"]},
-                    {"key": "sessions", "value": {}},
-                ],
-                extra_headers={"Prefer": "resolution=merge-duplicates,return=minimal"},
-            )
+            plain_seed_items = [
+                ("users", db["users"]),
+                ("assignments", db["assignments"]),
+                ("assignment_drafts", db["assignment_drafts"]),
+                ("posts", db["posts"]),
+                ("files", db["files"]),
+                ("notifications", db["notifications"]),
+                ("push_subscriptions", db["push_subscriptions"]),
+                ("teaching_log", db["teaching_log"] or {}),
+                ("settings", db["settings"] or {}),
+                ("tuition", db["tuition"] or {}),
+                ("tutoring", db["tutoring"] or {}),
+                ("k12_progress", db["k12_progress"] or {}),
+                ("omr_presets", db["omr_presets"] or []),
+                ("analytics", db["analytics"] or {}),
+                ("gradebook", db["gradebook"] or {}),
+                ("review_curriculum", db["review_curriculum"] or {}),
+                ("study_game_progress", db["study_game_progress"]),
+                ("sky_garden", db["sky_garden"]),
+                ("sessions", {}),
+            ]
+            for sk, sv in plain_seed_items:
+                self._sb_set_kv(sk, sv)
+            for coll_key, (idx_key, prefix, _) in SHARDED_LIST_KEYS.items():
+                self._save_sharded_items(coll_key, db[coll_key], idx_key, prefix, legacy_key=coll_key)
+            self._save_latex_bank_sharded(db["latex_bank"] or {})
             print("[EduLab] Seeded initial data into Supabase Cloud successfully!")
             sys.stdout.flush()
 
@@ -371,12 +587,19 @@ class StorageBackend:
                 "sky_garden",
             )
             try:
-                # Upsert one key per request to prevent oversized combined PostgREST payloads / RAM spikes
+                # Upsert one key per request; heavy collections are sharded per-item so
+                # no single PostgREST statement ever approaches PostgreSQL statement_timeout.
                 for k in target_keys:
-                    val = db.get(k)
-                    if val is None:
-                        val = {} if k in dict_keys else []
-                    self._sb_set_kv(k, val)
+                    if k in SHARDED_LIST_KEYS:
+                        idx_key, prefix, _ = SHARDED_LIST_KEYS[k]
+                        self._save_sharded_items(k, db.get(k) or [], idx_key, prefix, legacy_key=k)
+                    elif k == "latex_bank":
+                        self._save_latex_bank_sharded(db.get("latex_bank"))
+                    else:
+                        val = db.get(k)
+                        if val is None:
+                            val = {} if k in dict_keys else []
+                        self._sb_set_kv(k, val)
             except Exception:
                 # Invalidate in-memory cache so RAM never drifts out of sync with cloud DB on failed write
                 self._db_cache = None
