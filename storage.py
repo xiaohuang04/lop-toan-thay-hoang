@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -71,17 +72,35 @@ class StorageBackend:
 
     def _sb_request(self, method: str, endpoint: str, body=None, extra_headers: dict | None = None):
         url = f"{self.supabase_url}/rest/v1/{endpoint.lstrip('/')}"
-        data = json.dumps(body, ensure_ascii=False).encode("utf-8") if body is not None else None
-        req = urllib.request.Request(url, data=data, headers=self._sb_headers(extra_headers), method=method)
-        try:
-            with urllib.request.urlopen(req, timeout=60) as resp:
-                raw = resp.read().decode("utf-8")
-                return json.loads(raw) if raw.strip() else None
-        except urllib.error.HTTPError as e:
-            detail = e.read().decode("utf-8", errors="replace")
-            raise RuntimeError(f"Supabase HTTP {e.code}: {detail}") from e
-        except Exception as e:
-            raise RuntimeError(f"Supabase connection error: {e}") from e
+        data = (
+            json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            if body is not None
+            else None
+        )
+        if data is not None and len(data) > 5 * 1024 * 1024:
+            sys.stderr.write(
+                f"[EduLab] Warning: large Supabase payload ({len(data) / (1024 * 1024):.2f} MB) for {method} {endpoint}\n"
+            )
+            sys.stderr.flush()
+        headers = self._sb_headers(extra_headers)
+        max_attempts = 2
+        for attempt in range(1, max_attempts + 1):
+            req = urllib.request.Request(url, data=data, headers=headers, method=method)
+            try:
+                with urllib.request.urlopen(req, timeout=60) as resp:
+                    raw = resp.read().decode("utf-8")
+                    return json.loads(raw) if raw.strip() else None
+            except urllib.error.HTTPError as e:
+                detail = e.read().decode("utf-8", errors="replace")
+                if e.code in (500, 502, 503, 504) and attempt < max_attempts:
+                    time.sleep(0.6)
+                    continue
+                raise RuntimeError(f"Supabase HTTP {e.code}: {detail}") from e
+            except Exception as e:
+                if attempt < max_attempts:
+                    time.sleep(0.6)
+                    continue
+                raise RuntimeError(f"Supabase connection error: {e}") from e
 
     def _sb_get_kv(self, key: str):
         rows = self._sb_request("GET", f"app_store?key=eq.{urllib.parse.quote(key)}&select=value")
@@ -335,20 +354,33 @@ class StorageBackend:
     def save_db(self, db: dict, keys: list[str] | None = None) -> None:
         self._db_cache = db
         if self.use_supabase:
-            target_keys = keys or ["users", "exams", "assignments", "submissions", "posts", "files"]
-            payload = [
-                {
-                    "key": k,
-                    "value": db.get(k) if db.get(k) is not None else ({} if k in ("teaching_log", "settings", "tuition", "tutoring", "k12_progress", "latex_bank", "analytics", "gradebook", "review_curriculum", "study_game_progress", "assignment_drafts", "sky_garden") else []),
-                }
-                for k in target_keys
-            ]
-            self._sb_request(
-                "POST",
-                "app_store?on_conflict=key",
-                body=payload,
-                extra_headers={"Prefer": "resolution=merge-duplicates,return=minimal"},
+            raw_keys = keys or ["users", "exams", "assignments", "submissions", "posts", "files"]
+            target_keys = list(dict.fromkeys(raw_keys))
+            dict_keys = (
+                "teaching_log",
+                "settings",
+                "tuition",
+                "tutoring",
+                "k12_progress",
+                "latex_bank",
+                "analytics",
+                "gradebook",
+                "review_curriculum",
+                "study_game_progress",
+                "assignment_drafts",
+                "sky_garden",
             )
+            try:
+                # Upsert one key per request to prevent oversized combined PostgREST payloads / RAM spikes
+                for k in target_keys:
+                    val = db.get(k)
+                    if val is None:
+                        val = {} if k in dict_keys else []
+                    self._sb_set_kv(k, val)
+            except Exception:
+                # Invalidate in-memory cache so RAM never drifts out of sync with cloud DB on failed write
+                self._db_cache = None
+                raise
         else:
             self._atomic_write_json(self.db_file, db)
             try:

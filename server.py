@@ -18,6 +18,7 @@ import secrets
 import sys
 import threading
 import time
+import traceback
 import urllib.parse
 import urllib.request
 import uuid
@@ -2659,7 +2660,34 @@ def _notification_scheduler_loop():
 
 class EduLabHandler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
+        self._response_started = False
         super().__init__(*args, directory=str(BASE_DIR), **kwargs)
+
+    def send_response(self, code, message=None):
+        self._response_started = True
+        super().send_response(code, message)
+
+    def _safe_handle(self, handler_fn):
+        self._response_started = False
+        try:
+            return handler_fn()
+        except (BrokenPipeError, ConnectionResetError):
+            return
+        except Exception as exc:
+            traceback.print_exc(file=sys.stderr)
+            sys.stderr.flush()
+            if not getattr(self, "_response_started", False):
+                msg = str(exc) or exc.__class__.__name__
+                try:
+                    if "Supabase" in msg:
+                        self.send_json(
+                            503,
+                            {"error": f"Không thể đồng bộ dữ liệu lên máy chủ lưu trữ. Vui lòng thử lại ({msg[:180]})."},
+                        )
+                    else:
+                        self.send_json(500, {"error": f"Lỗi xử lý trên máy chủ: {msg[:180]}"})
+                except Exception:
+                    pass
 
     def end_headers(self):
         if (
@@ -2768,6 +2796,9 @@ class EduLabHandler(SimpleHTTPRequestHandler):
     # HTTP METHODS
     # =========================================================
     def do_GET(self):
+        return self._safe_handle(self._do_GET)
+
+    def _do_GET(self):
         parsed = urlparse(self.path)
         path = parsed.path
 
@@ -3680,6 +3711,9 @@ class EduLabHandler(SimpleHTTPRequestHandler):
             return self.send_json(404, {"error": "API không tồn tại."})
 
     def do_POST(self):
+        return self._safe_handle(self._do_POST)
+
+    def _do_POST(self):
         parsed = urlparse(self.path)
         path = parsed.path
         if LIVE_GAME.handle_http(self, "POST", parsed):
@@ -3933,7 +3967,7 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 if len(new_pw) < 4:
                     return self.send_json(400, {"error": "Mật khẩu mới phải có ít nhất 4 ký tự."})
                 user["passwordHash"] = hash_password(new_pw)
-                save_db(db)
+                save_db(db, keys=["users"])
                 return self.send_json(200, {"ok": True, "message": "Đổi mật khẩu thành công!"})
 
             # Sync Study Game Progress & Preserved Review Unlocks (never shrinks unlocks on reset)
@@ -5172,7 +5206,7 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                         pending_pdfs_out.update(pend_pdfs)
                     if batch_pdf and not batch_pdf_out:
                         batch_pdf_out = batch_pdf
-                save_db(db)
+                save_db(db, keys=["exams"])
                 payload = {"exams": created}
                 if pending_pdfs_out:
                     payload["pendingTikzPdfs"] = pending_pdfs_out
@@ -5218,7 +5252,7 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                     "createdAt": now_iso(),
                 }
                 db["users"].append(new_student)
-                save_db(db)
+                save_db(db, keys=["users"])
                 return self.send_json(201, {"student": public_user(new_student)})
 
             # Preview / compile a single exam question instantly (LaTeX + TikZ)
@@ -5615,6 +5649,9 @@ class EduLabHandler(SimpleHTTPRequestHandler):
             return self.send_json(404, {"error": "API không tồn tại."})
 
     def do_PUT(self):
+        return self._safe_handle(self._do_PUT)
+
+    def _do_PUT(self):
         parsed = urlparse(self.path)
         path = parsed.path
         if LIVE_GAME.handle_http(self, "PUT", parsed):
@@ -5662,11 +5699,14 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                     else:
                         return self.send_json(400, {"error": "Ảnh đại diện không hợp lệ hoặc vượt quá giới hạn sau khi nén."})
                 # Also refresh display name on past submissions for consistency
+                subs_changed = False
                 for s in db["submissions"]:
                     if s["studentId"] == user["id"]:
-                        s["studentName"] = user["fullName"]
-                        s["studentClass"] = user["className"]
-                save_db(db)
+                        if s.get("studentName") != user["fullName"] or s.get("studentClass") != user["className"]:
+                            s["studentName"] = user["fullName"]
+                            s["studentClass"] = user["className"]
+                            subs_changed = True
+                save_db(db, keys=["users", "submissions"] if subs_changed else ["users"])
                 return self.send_json(200, {"user": public_user(user)})
 
             # Student saves in-progress draft for untimed assignments (PUT)
@@ -5791,7 +5831,7 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                     if len(new_pw) < 4:
                         return self.send_json(400, {"error": "Mật khẩu mới phải có ít nhất 4 ký tự."})
                     stu["passwordHash"] = hash_password(new_pw)
-                save_db(db)
+                save_db(db, keys=["users"])
                 return self.send_json(200, {"student": public_user(stu)})
 
             # Update Assignment
@@ -6295,6 +6335,9 @@ class EduLabHandler(SimpleHTTPRequestHandler):
             return self.send_json(404, {"error": "API không tồn tại."})
 
     def do_DELETE(self):
+        return self._safe_handle(self._do_DELETE)
+
+    def _do_DELETE(self):
         parsed = urlparse(self.path)
         path = parsed.path
         if LIVE_GAME.handle_http(self, "DELETE", parsed):
@@ -6311,6 +6354,10 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 return self.send_json(403, {"error": "Chỉ tài khoản Giáo viên (Admin) mới có quyền xóa."})
 
             if path == "/api/admin/omr/presets":
+                try:
+                    body = self.read_body_json()
+                except Exception:
+                    body = {}
                 raw_presets = body.get("presets") if isinstance(body, dict) else None
                 if not isinstance(raw_presets, list):
                     return self.send_json(400, {"error": "Danh sách mẫu cấu trúc không hợp lệ."})
@@ -6356,39 +6403,69 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 return self.send_json(200, {"ok": True, "analytics": db["analytics"]})
 
             if path.startswith("/api/admin/exams/"):
-                exam_id = path.split("/api/admin/exams/", 1)[1]
+                exam_id = unquote(path.split("/api/admin/exams/", 1)[1]).strip("/")
                 db["exams"] = [e for e in db["exams"] if e["id"] != exam_id]
                 removed_asg_ids = {a["id"] for a in db["assignments"] if a.get("examId") == exam_id}
-                db["assignments"] = [a for a in db["assignments"] if a.get("examId") != exam_id]
-                for p in db.get("posts", []):
-                    if p.get("linkedAssignmentId") in removed_asg_ids:
-                        p["linkedAssignmentId"] = ""
-                save_db(db)
+                changed_keys = ["exams"]
+                if removed_asg_ids:
+                    db["assignments"] = [a for a in db["assignments"] if a.get("examId") != exam_id]
+                    changed_keys.append("assignments")
+                    posts_changed = False
+                    for p in db.get("posts", []):
+                        if p.get("linkedAssignmentId") in removed_asg_ids:
+                            p["linkedAssignmentId"] = ""
+                            posts_changed = True
+                    if posts_changed:
+                        changed_keys.append("posts")
+                    drafts_changed = False
+                    if isinstance(db.get("assignment_drafts"), dict):
+                        for dk in [
+                            k for k in db["assignment_drafts"]
+                            if any(k.startswith(f"{aid}:") for aid in removed_asg_ids)
+                        ]:
+                            db["assignment_drafts"].pop(dk, None)
+                            drafts_changed = True
+                    if drafts_changed:
+                        changed_keys.append("assignment_drafts")
+                save_db(db, keys=changed_keys)
                 return self.send_json(200, {"ok": True})
 
             if path.startswith("/api/admin/students/"):
-                stu_id = path.split("/api/admin/students/", 1)[1]
+                stu_id = unquote(path.split("/api/admin/students/", 1)[1]).strip("/")
                 db["users"] = [u for u in db["users"] if not (u["id"] == stu_id and u["role"] == "student")]
+                asg_changed = False
                 for a in db["assignments"]:
-                    a["studentIds"] = [sid for sid in a.get("studentIds", []) if sid != stu_id]
-                    if isinstance(a.get("manualChecks"), dict):
+                    old_sids = a.get("studentIds", [])
+                    new_sids = [sid for sid in old_sids if sid != stu_id]
+                    if len(new_sids) != len(old_sids):
+                        a["studentIds"] = new_sids
+                        asg_changed = True
+                    if isinstance(a.get("manualChecks"), dict) and stu_id in a["manualChecks"]:
                         a["manualChecks"].pop(stu_id, None)
-                save_db(db)
+                        asg_changed = True
+                save_db(db, keys=["users", "assignments"] if asg_changed else ["users"])
                 return self.send_json(200, {"ok": True})
 
             if path.startswith("/api/admin/assignments/"):
-                asg_id = path.split("/api/admin/assignments/", 1)[1]
+                asg_id = unquote(path.split("/api/admin/assignments/", 1)[1]).strip("/")
                 db["assignments"] = [a for a in db["assignments"] if a["id"] != asg_id]
+                posts_changed = False
                 for p in db.get("posts", []):
                     if p.get("linkedAssignmentId") == asg_id:
                         p["linkedAssignmentId"] = ""
+                        posts_changed = True
                 draft_prefix = f"{asg_id}:"
                 drafts_changed = False
                 if isinstance(db.get("assignment_drafts"), dict):
                     for dk in [k for k in db["assignment_drafts"] if k.startswith(draft_prefix)]:
                         db["assignment_drafts"].pop(dk, None)
                         drafts_changed = True
-                save_db(db, keys=["assignments", "posts", "assignment_drafts"] if drafts_changed else ["assignments", "posts"])
+                changed_keys = ["assignments"]
+                if posts_changed:
+                    changed_keys.append("posts")
+                if drafts_changed:
+                    changed_keys.append("assignment_drafts")
+                save_db(db, keys=changed_keys)
                 return self.send_json(200, {"ok": True})
 
             if path.startswith("/api/admin/posts/"):
