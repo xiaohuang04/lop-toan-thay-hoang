@@ -84,6 +84,11 @@ class StorageBackend:
         self._db_mtime: float | None = None
         self._sessions_cache: dict | None = None
         self._models_cache: list[dict] | None = None
+        self._models_meta_cache: list[dict] | None = None
+        # Bounded in-memory LRU cache for hot uploaded files (PDFs/images) so /file/<id> doesn't re-hit Supabase
+        self._file_bytes_cache: dict[str, bytes] = {}
+        self._file_cache_bytes_total: int = 0
+        self._file_cache_max_bytes: int = 16 * 1024 * 1024
         self._booted_supabase: bool = False
         # Per-item sharding trackers (keeps Supabase JSONB rows small and immune to statement_timeout)
         self._shard_hashes: dict[str, dict[str, str]] = {}
@@ -125,7 +130,8 @@ class StorageBackend:
             )
             sys.stderr.flush()
         headers = self._sb_headers(extra_headers)
-        max_attempts = 2
+        is_small_payload = data is None or len(data) <= 450 * 1024
+        max_attempts = 3 if is_small_payload else 2
         for attempt in range(1, max_attempts + 1):
             req = urllib.request.Request(url, data=data, headers=headers, method=method)
             try:
@@ -135,13 +141,14 @@ class StorageBackend:
             except urllib.error.HTTPError as e:
                 detail = e.read().decode("utf-8", errors="replace")
                 is_stmt_timeout = "57014" in detail or "statement timeout" in detail.lower()
-                if e.code in (500, 502, 503, 504) and not is_stmt_timeout and attempt < max_attempts:
-                    time.sleep(0.5)
-                    continue
+                if e.code in (500, 502, 503, 504) and attempt < max_attempts:
+                    if not is_stmt_timeout or is_small_payload:
+                        time.sleep(0.8 * attempt)
+                        continue
                 raise RuntimeError(f"Supabase HTTP {e.code}: {detail}") from e
             except Exception as e:
                 if attempt < max_attempts:
-                    time.sleep(0.5)
+                    time.sleep(0.8 * attempt)
                     continue
                 raise RuntimeError(f"Supabase connection error: {e}") from e
 
@@ -169,6 +176,69 @@ class StorageBackend:
 
     def _sb_delete_kv(self, key: str) -> None:
         self._sb_request("DELETE", f"app_store?key=eq.{urllib.parse.quote(key, safe='')}")
+
+    def _sb_delete_kv_prefix(self, key_prefix: str) -> None:
+        encoded = urllib.parse.quote(f"like.{key_prefix}*", safe=".*")
+        self._sb_request("DELETE", f"app_store?key={encoded}")
+
+    _CHUNK_THRESHOLD_BYTES: int = 300 * 1024
+    _CHUNK_SLICE_CHARS: int = 240 * 1024
+
+    def _sb_set_item_safe(self, full_key: str, item: dict) -> None:
+        """
+        Upsert a single sharded dict item safely into Supabase app_store.
+        If serialized JSON exceeds 300 KB (e.g., exams with many PNG/SVG figures),
+        automatically splits it into <= 240 KB chunk rows so no single PostgREST
+        statement ever approaches PostgreSQL's 8s statement_timeout (57014).
+        """
+        raw_str = json.dumps(item, ensure_ascii=False, separators=(",", ":"))
+        raw_bytes_len = len(raw_str.encode("utf-8"))
+        if raw_bytes_len <= self._CHUNK_THRESHOLD_BYTES:
+            self._sb_set_kv(full_key, item)
+            return
+
+        step = self._CHUNK_SLICE_CHARS
+        chunks = [raw_str[i : i + step] for i in range(0, len(raw_str), step)]
+        for c_idx, chunk_txt in enumerate(chunks):
+            self._sb_set_kv(f"{full_key}:chunk:{c_idx}", {"__chunk__": chunk_txt})
+        manifest = {"__chunked__": True, "chunks": len(chunks), "id": item.get("id", "")}
+        self._sb_set_kv(full_key, manifest)
+
+    def _sb_hydrate_item_if_chunked(self, full_key: str, val: object) -> dict | None:
+        if not isinstance(val, dict):
+            return None
+        if not val.get("__chunked__"):
+            return val
+        num_chunks = int(val.get("chunks") or 0)
+        if num_chunks <= 0:
+            return None
+        chunk_keys = [f"{full_key}:chunk:{c_idx}" for c_idx in range(num_chunks)]
+        fetched_chunks: dict[str, object] = {}
+        for i in range(0, len(chunk_keys), 4):
+            sub_keys = chunk_keys[i : i + 4]
+            try:
+                fetched_chunks.update(self._sb_get_many_kv(sub_keys))
+            except Exception:
+                for ck in sub_keys:
+                    cv = self._sb_get_kv(ck)
+                    if cv is not None:
+                        fetched_chunks[ck] = cv
+        parts: list[str] = []
+        for ck in chunk_keys:
+            cv = fetched_chunks.get(ck)
+            if isinstance(cv, dict) and isinstance(cv.get("__chunk__"), str):
+                parts.append(cv["__chunk__"])
+            elif isinstance(cv, str):
+                parts.append(cv)
+            else:
+                return None
+        try:
+            parsed = json.loads("".join(parts))
+            return parsed if isinstance(parsed, dict) else None
+        except Exception as exc:
+            sys.stderr.write(f"[EduLab] Chunk reassembly error for {full_key}: {exc}\n")
+            sys.stderr.flush()
+            return None
 
     @staticmethod
     def _item_hash(item: object) -> str:
@@ -218,7 +288,8 @@ class StorageBackend:
         hashes: dict[str, str] = {}
         actual_ids: list[str] = []
         for sid in clean_ids:
-            val = fetched.get(f"{prefix}{sid}")
+            fk = f"{prefix}{sid}"
+            val = self._sb_hydrate_item_if_chunked(fk, fetched.get(fk))
             if isinstance(val, dict):
                 items.append(val)
                 hashes[sid] = self._item_hash(val)
@@ -255,17 +326,21 @@ class StorageBackend:
         new_ids = [iid for iid, _ in clean_items]
         new_id_set = set(new_ids)
 
-        # 1. Upsert only new or modified items (1 small row per request -> immune to statement_timeout)
+        # 1. Upsert only new or modified items (auto-chunked <= 240 KB per row -> immune to 57014 timeout)
         for iid, item in clean_items:
             h = self._item_hash(item)
             if not already_migrated or prev_hashes.get(iid) != h:
-                self._sb_set_kv(f"{prefix}{iid}", item)
+                self._sb_set_item_safe(f"{prefix}{iid}", item)
                 prev_hashes[iid] = h
 
-        # 2. Delete removed item rows
+        # 2. Delete removed item rows (and any sub-chunk rows)
         removed_ids = [old_id for old_id in list(prev_hashes.keys()) if old_id not in new_id_set]
         for old_id in removed_ids:
             self._sb_delete_kv(f"{prefix}{old_id}")
+            try:
+                self._sb_delete_kv_prefix(f"{prefix}{old_id}:chunk:")
+            except Exception:
+                pass
             prev_hashes.pop(old_id, None)
 
         # 3. Update compact index key only when needed
@@ -646,6 +721,36 @@ class StorageBackend:
             "html": html_content,
         }
 
+    def list_models_meta(self) -> list[dict]:
+        """Lightweight metadata list without loading multi-MB HTML payloads from Supabase/disk."""
+        if self._models_cache is not None:
+            return [{k: v for k, v in m.items() if k != "html"} for m in self._models_cache]
+        if self.use_supabase:
+            if self._models_meta_cache is None:
+                rows = self._sb_request(
+                    "GET",
+                    "html_models?select=id,name,file_name,added_at&order=created_at.desc",
+                )
+                meta_map = self._sb_get_kv("models_meta")
+                if not isinstance(meta_map, dict):
+                    meta_map = {}
+                self._models_meta_cache = []
+                for r in (rows or []):
+                    extra = meta_map.get(r["id"], {}) if isinstance(meta_map.get(r["id"]), dict) else {}
+                    merged = {**r, **extra}
+                    norm = self._normalize_model(merged, "")
+                    norm.pop("html", None)
+                    self._models_meta_cache.append(norm)
+            return list(self._models_meta_cache)
+
+        db = self.load_db()
+        out = []
+        for m in db.get("models", []):
+            norm = self._normalize_model(m, "")
+            norm.pop("html", None)
+            out.append(norm)
+        return out
+
     def list_models(self) -> list[dict]:
         if self.use_supabase:
             if self._models_cache is None:
@@ -661,6 +766,7 @@ class StorageBackend:
                     extra = meta_map.get(r["id"], {}) if isinstance(meta_map.get(r["id"]), dict) else {}
                     merged = {**r, **extra}
                     self._models_cache.append(self._normalize_model(merged, r.get("html", "")))
+                self._models_meta_cache = [{k: v for k, v in m.items() if k != "html"} for m in self._models_cache]
             return list(self._models_cache)
 
         db = self.load_db()
@@ -716,6 +822,7 @@ class StorageBackend:
                 self.list_models()
             self._models_cache = [m for m in (self._models_cache or []) if m["id"] != full_model["id"]]
             self._models_cache.insert(0, full_model)
+            self._models_meta_cache = None
             self._save_supabase_models_meta()
             return full_model
 
@@ -764,6 +871,7 @@ class StorageBackend:
                     extra_headers={"Prefer": "return=minimal"},
                 )
             self._models_cache = models
+            self._models_meta_cache = None
             self._save_supabase_models_meta()
             return target
 
@@ -791,6 +899,7 @@ class StorageBackend:
             if self._models_cache is None:
                 self.list_models()
             self._models_cache = [m for m in (self._models_cache or []) if m["id"] != model_id]
+            self._models_meta_cache = None
             self._save_supabase_models_meta()
             return
 
@@ -804,6 +913,23 @@ class StorageBackend:
     # =========================================================
     # CLASSROOM UPLOADED FILES STORAGE (PDF HANDOUTS, IMAGES, DOCS)
     # =========================================================
+    def _cache_file_bytes(self, file_id: str, raw_bytes: bytes) -> None:
+        sz = len(raw_bytes)
+        if sz <= 0 or sz > 6 * 1024 * 1024:
+            return
+        if file_id in self._file_bytes_cache:
+            self._file_cache_bytes_total -= len(self._file_bytes_cache.pop(file_id))
+        while self._file_bytes_cache and self._file_cache_bytes_total + sz > self._file_cache_max_bytes:
+            oldest_k = next(iter(self._file_bytes_cache))
+            self._file_cache_bytes_total -= len(self._file_bytes_cache.pop(oldest_k))
+        self._file_bytes_cache[file_id] = raw_bytes
+        self._file_cache_bytes_total += sz
+
+    def _evict_file_cache(self, file_id: str) -> None:
+        old = self._file_bytes_cache.pop(file_id, None)
+        if old is not None:
+            self._file_cache_bytes_total = max(0, self._file_cache_bytes_total - len(old))
+
     def add_file(self, file_meta: dict, raw_bytes: bytes) -> dict:
         import base64 as _b64
 
@@ -823,16 +949,28 @@ class StorageBackend:
             self.uploads_dir.mkdir(parents=True, exist_ok=True)
             (self.uploads_dir / file_id).write_bytes(raw_bytes)
 
+        self._cache_file_bytes(file_id, raw_bytes)
         db["files"] = [f for f in db["files"] if f["id"] != file_id]
         db["files"].insert(0, file_meta)
         self.save_db(db, keys=["files"])
         return file_meta
 
-    def get_file(self, file_id: str) -> tuple[dict | None, bytes | None]:
-        import base64 as _b64
-
+    def get_file_meta(self, file_id: str) -> dict | None:
         db = self.load_db()
         meta = next((f for f in db.get("files", []) if f["id"] == file_id), None)
+        return dict(meta) if isinstance(meta, dict) else None
+
+    def read_file_bytes(self, file_id: str, meta: dict | None = None) -> tuple[dict | None, bytes | None]:
+        """Reads raw file bytes (safe to call OUTSIDE global LOCK to avoid blocking concurrent requests)."""
+        import base64 as _b64
+
+        cached = self._file_bytes_cache.get(file_id)
+        if cached is not None and meta is not None:
+            # Refresh LRU position
+            self._file_bytes_cache.pop(file_id, None)
+            self._file_bytes_cache[file_id] = cached
+            return meta, cached
+
         if self.use_supabase:
             row = self._sb_get_kv(f"file:{file_id}")
             if not isinstance(row, dict) or not row.get("base64Data"):
@@ -843,18 +981,27 @@ class StorageBackend:
                     "fileName": row.get("fileName", "document"),
                     "mimeType": row.get("mimeType", "application/octet-stream"),
                 }
-            return meta, _b64.b64decode(row["base64Data"])
+            raw_bytes = _b64.b64decode(row["base64Data"])
+            self._cache_file_bytes(file_id, raw_bytes)
+            return meta, raw_bytes
 
         if not meta:
             return None, None
         fpath = self.uploads_dir / file_id
         if not fpath.exists():
             return None, None
-        return meta, fpath.read_bytes()
+        raw_bytes = fpath.read_bytes()
+        self._cache_file_bytes(file_id, raw_bytes)
+        return meta, raw_bytes
+
+    def get_file(self, file_id: str) -> tuple[dict | None, bytes | None]:
+        meta = self.get_file_meta(file_id)
+        return self.read_file_bytes(file_id, meta)
 
     def delete_file(self, file_id: str) -> None:
         db = self.load_db()
         db["files"] = [f for f in db.get("files", []) if f["id"] != file_id]
+        self._evict_file_cache(file_id)
         if self.use_supabase:
             try:
                 self._sb_request("DELETE", f"app_store?key=eq.{urllib.parse.quote(f'file:{file_id}')}")

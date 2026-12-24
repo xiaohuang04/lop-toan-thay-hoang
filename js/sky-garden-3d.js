@@ -1183,12 +1183,13 @@ export function createSkyGarden3D({ container, onSelectSlot, onClickHouse, onBac
   const width = Math.max(320, container.clientWidth || 720);
   const height = Math.max(340, container.clientHeight || 520);
 
+  const isMobileGpu = Boolean(window.matchMedia?.('(pointer: coarse)').matches) || window.innerWidth <= 820;
   const camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 200);
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobileGpu ? 1.35 : 2));
   renderer.setSize(width, height);
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = isMobileGpu ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.1;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -1234,7 +1235,8 @@ export function createSkyGarden3D({ container, onSelectSlot, onClickHouse, onBac
   const sunLight = new THREE.DirectionalLight(THEME_PRESETS.day.sunColor, THEME_PRESETS.day.sunIntensity);
   sunLight.position.set(...THEME_PRESETS.day.sunPos);
   sunLight.castShadow = true;
-  sunLight.shadow.mapSize.set(1024, 1024);
+  const shadowDim = isMobileGpu ? 512 : 1024;
+  sunLight.shadow.mapSize.set(shadowDim, shadowDim);
   sunLight.shadow.camera.near = 4;
   sunLight.shadow.camera.far = 55;
   const d = 11;
@@ -3591,6 +3593,10 @@ export function createSkyGarden3D({ container, onSelectSlot, onClickHouse, onBac
   function animate() {
     if (disposed) return;
     rafId = requestAnimationFrame(animate);
+    if (document.hidden) {
+      clock.getDelta();
+      return;
+    }
     const dt = Math.min(0.05, clock.getDelta());
     const t = clock.getElapsedTime();
 

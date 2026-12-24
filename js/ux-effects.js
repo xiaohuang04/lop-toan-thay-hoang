@@ -614,10 +614,7 @@ export function renderSegmentedStorageMeterHtml(stats, formatBytesFn) {
     <div class="u472-meter" id="u472Meter">
       <div class="u472-readout">
         <span class="u472-r-label" id="u472ReadoutLabel">Tổng dung lượng đã dùng</span>
-        <span class="u472-r-val" id="u472ReadoutVal">
-          <strong>${escHtml(formatBytesFn(stats.totalBytes))}</strong>
-          <span>/ 500 MB (${String(pct).replace('.', ',')}%)</span>
-        </span>
+        <span class="u472-r-val" id="u472ReadoutVal"><strong>${escHtml(formatBytesFn(stats.totalBytes))}</strong><span>/500 MB (${String(pct).replace('.', ',')}%)</span></span>
       </div>
       <div class="u472-track" id="u472Track">
         ${segs
@@ -663,7 +660,7 @@ export function bindSegmentedStorageMeter(containerEl, stats, formatBytesFn) {
   const track = meter.querySelector('#u472Track');
   const lblEl = meter.querySelector('#u472ReadoutLabel');
   const valEl = meter.querySelector('#u472ReadoutVal');
-  const defaultValHtml = `<strong>${escHtml(formatBytesFn(stats.totalBytes))}</strong> <span>/ 500 MB (${String(pct).replace('.', ',')}%)</span>`;
+  const defaultValHtml = `<strong>${escHtml(formatBytesFn(stats.totalBytes))}</strong><span>/500 MB (${String(pct).replace('.', ',')}%)</span>`;
 
   // Sequential grow-in animation on open
   requestAnimationFrame(() => {
@@ -1142,13 +1139,29 @@ function enhanceSelectToCombobox(selectEl) {
 }
 
 let animateUiBooted = false;
+const IS_COARSE_TOUCH = () =>
+  Boolean(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
 
 export function scanAnimateUiPrimitives(root = document.body) {
   if (!root || root.nodeType !== 1) return;
+  if (
+    root.classList?.contains('katex') ||
+    root.classList?.contains('u435-stack') ||
+    root.id === 'exam5MinBanner' ||
+    root.tagName === 'SVG'
+  ) {
+    return;
+  }
   if (root.matches?.('input[type="checkbox"]')) enhanceCheckbox(root);
-  if (root.matches?.('select')) enhanceSelectToCombobox(root);
-  root.querySelectorAll?.('input[type="checkbox"]:not([data-aui-chk="1"])').forEach(enhanceCheckbox);
-  root.querySelectorAll?.('select:not([data-aui-cb="1"])').forEach(enhanceSelectToCombobox);
+  // On mobile touchscreens, keep native <select> pickers (much smoother & zero extra MutationObservers)
+  const skipCombobox = IS_COARSE_TOUCH();
+  if (!skipCombobox && root.matches?.('select')) enhanceSelectToCombobox(root);
+  const chks = root.querySelectorAll?.('input[type="checkbox"]:not([data-aui-chk="1"])');
+  if (chks && chks.length) chks.forEach(enhanceCheckbox);
+  if (!skipCombobox) {
+    const sels = root.querySelectorAll?.('select:not([data-aui-cb="1"])');
+    if (sels && sels.length) sels.forEach(enhanceSelectToCombobox);
+  }
 }
 
 export function initAnimateUiPrimitives() {
@@ -1160,19 +1173,32 @@ export function initAnimateUiPrimitives() {
   scanAnimateUiPrimitives(document.body);
 
   let pending = false;
+  const queuedRoots = new Set();
   const mo = new MutationObserver((mutations) => {
-    let hasAdded = false;
-    for (const m of mutations) {
-      if (m.addedNodes && m.addedNodes.length > 0) {
-        hasAdded = true;
-        break;
+    for (let i = 0; i < mutations.length; i++) {
+      const added = mutations[i].addedNodes;
+      if (!added || added.length === 0) continue;
+      for (let j = 0; j < added.length; j++) {
+        const node = added[j];
+        if (node && node.nodeType === 1) {
+          const cl = node.classList;
+          if (cl && (cl.contains('katex') || cl.contains('katex-display') || cl.contains('u435-t'))) continue;
+          if (node.tagName === 'SVG' || node.tagName === 'STYLE' || node.tagName === 'SCRIPT') continue;
+          queuedRoots.add(node);
+        }
       }
     }
-    if (!hasAdded || pending) return;
+    if (queuedRoots.size === 0 || pending) return;
     pending = true;
     requestAnimationFrame(() => {
       pending = false;
-      scanAnimateUiPrimitives(document.body);
+      const batch = Array.from(queuedRoots);
+      queuedRoots.clear();
+      for (let i = 0; i < batch.length; i++) {
+        if (batch[i].isConnected) {
+          scanAnimateUiPrimitives(batch[i]);
+        }
+      }
     });
   });
   mo.observe(document.body, { childList: true, subtree: true });

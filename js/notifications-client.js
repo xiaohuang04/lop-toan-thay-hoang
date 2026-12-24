@@ -1,5 +1,5 @@
-import { api } from './api.js?v=20261205a';
-import { escapeHtml, escapeAttr, formatDateTimeVN } from './exam-engine.js?v=20261127p';
+import { api } from './api.js?v=20261224c';
+import { escapeHtml, escapeAttr, formatDateTimeVN } from './exam-engine.js?v=20261218b';
 
 const SEEN_KEY_PREFIX = 'edulab_seen_ntfs_v1_';
 

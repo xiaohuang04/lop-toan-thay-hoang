@@ -383,6 +383,173 @@ def _request_cloud_pdf(doc: str) -> tuple[bytes | None, str | None, bool]:
     return None, err or err2, False
 
 
+def _request_texlive_exam_pdf(doc: str, extra_files: dict[str, str], timeout: int = 60) -> tuple[bytes | None, str | None, bool]:
+    """Cloud pdflatex via texlive.net with bundled custom .sty files (e.g., ex_test.sty)."""
+    boundary = "----EduLabExamTeXBoundary9b4c"
+
+    def _part(name: str, val: str) -> bytes:
+        return (
+            f"--{boundary}\r\n"
+            f'Content-Disposition: form-data; name="{name}"\r\n\r\n'
+            f"{val}\r\n"
+        ).encode("utf-8")
+
+    chunks = [
+        _part("filename[]", "document.tex"),
+        _part("filecontents[]", doc),
+    ]
+    for fname, fcontent in (extra_files or {}).items():
+        chunks.append(_part("filename[]", fname))
+        chunks.append(_part("filecontents[]", fcontent))
+    chunks.extend([
+        _part("engine", "pdflatex"),
+        _part("return", "pdf"),
+        f"--{boundary}--\r\n".encode("utf-8"),
+    ])
+    req = urllib.request.Request(
+        "https://texlive.net/cgi-bin/latexcgi",
+        data=b"".join(chunks),
+        headers={
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "User-Agent": "EduLab/2025",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read()
+            if raw and raw.startswith(b"%PDF"):
+                return raw, None, False
+            text = raw.decode("utf-8", errors="replace")
+            err_lines = [ln.strip() for ln in text.splitlines() if ln.strip().startswith("!")]
+            if err_lines:
+                return None, err_lines[0][:180], True
+            return None, "texlive.net không trả về PDF hợp lệ.", False
+    except urllib.error.HTTPError as e:
+        body_txt = e.read().decode("utf-8", errors="replace")
+        err_lines = [ln.strip() for ln in body_txt.splitlines() if ln.strip().startswith("!")]
+        if err_lines:
+            return None, err_lines[0][:180], True
+        return None, f"texlive.net HTTP {e.code}", False
+    except Exception as exc:
+        return None, f"texlive.net: {exc}", False
+
+
+def _request_ytotech_exam_pdf(doc: str, extra_files: dict[str, str], timeout: int = 60) -> tuple[bytes | None, str | None, bool]:
+    """Secondary cloud pdflatex fallback via latex.ytotech.com with bundled .sty files."""
+    resources = [{"main": True, "content": doc}]
+    for fname, fcontent in (extra_files or {}).items():
+        resources.append({"path": fname, "content": fcontent})
+    payload = json.dumps({"compiler": "pdflatex", "resources": resources}).encode("utf-8")
+    req = urllib.request.Request(
+        "https://latex.ytotech.com/builds/sync",
+        data=payload,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            ctype = resp.headers.get("Content-Type", "")
+            raw = resp.read()
+            if raw and ("application/pdf" in ctype or raw.startswith(b"%PDF")):
+                return raw, None, False
+            return None, "Máy chủ biên dịch không trả về file PDF.", False
+    except urllib.error.HTTPError as e:
+        body = e.read().decode("utf-8", errors="replace")
+        try:
+            j = json.loads(body)
+            logs = str(j.get("logs", ""))
+            err_lines = [ln.strip() for ln in logs.splitlines() if ln.strip().startswith("!")]
+            if err_lines:
+                return None, err_lines[0][:180], True
+        except Exception:
+            pass
+        return None, f"ytotech HTTP {e.code}", False
+    except Exception as exc:
+        return None, f"ytotech: {exc}", False
+
+
+def compile_exam_tex_to_pdf(tex_source: str) -> tuple[bytes | None, str | None]:
+    """
+    Compile a full ex_test LaTeX exam document into PDF bytes using bundled tex-assets/ex_test.sty.
+    Uses local pdflatex (2 passes for \\pageref{mylt}) when available, with automatic cloud fallback
+    (texlive.net -> ytotech) for cloud hosts without TeX Live installed.
+    """
+    doc = str(tex_source or "").strip()
+    if not doc:
+        return None, "Nội dung mã LaTeX đang trống."
+
+    sty_path = Path(__file__).resolve().parent / "tex-assets" / "ex_test.sty"
+    sty_text = sty_path.read_text(encoding="utf-8", errors="replace") if sty_path.exists() else ""
+
+    pdflatex = shutil.which("pdflatex")
+    if pdflatex:
+        tmp_dir = Path(tempfile.mkdtemp(prefix="edulab_exam_pdf_"))
+        try:
+            if sty_path.exists():
+                shutil.copy2(sty_path, tmp_dir / "ex_test.sty")
+            (tmp_dir / "ans").mkdir(exist_ok=True)
+            tex_file = tmp_dir / "exam.tex"
+            pdf_file = tmp_dir / "exam.pdf"
+            tex_file.write_text(doc, encoding="utf-8")
+
+            last_stdout = ""
+            for _pass_no in (1, 2):
+                proc = subprocess.run(
+                    [pdflatex, "-interaction=nonstopmode", "exam.tex"],
+                    cwd=str(tmp_dir),
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=90,
+                )
+                last_stdout = proc.stdout or ""
+                if proc.returncode != 0:
+                    err_lines = [ln.strip() for ln in last_stdout.splitlines() if ln.strip().startswith("!")]
+                    fatal_markers = (
+                        "! Missing number",
+                        "! Illegal unit of measure",
+                        "! Undefined control sequence",
+                        "! LaTeX Error:",
+                        "! Emergency stop",
+                        "! Missing $ inserted",
+                        "! Extra }",
+                        "! Missing }",
+                    )
+                    if not pdf_file.exists() or any(any(m in ln for m in fatal_markers) for ln in err_lines):
+                        err_msg = err_lines[0][:200] if err_lines else "Lỗi biên dịch LaTeX (pdflatex)."
+                        return None, err_msg
+
+            if pdf_file.exists() and pdf_file.stat().st_size > 200:
+                return pdf_file.read_bytes(), None
+            err_lines = [ln.strip() for ln in last_stdout.splitlines() if ln.strip().startswith("!")]
+            return None, err_lines[0][:200] if err_lines else "Không tạo được file PDF từ mã LaTeX."
+        except subprocess.TimeoutExpired:
+            return None, "Biên dịch PDF quá thời gian cho phép (90 giây)."
+        except Exception as exc:
+            return None, f"Lỗi biên dịch PDF cục bộ: {exc}"
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+    # Cloud fallback (e.g., Render.com without local pdflatex)
+    cloud_doc = doc.replace("[ans/ansTN]", "[ansTN]").replace("{ans/ansTN", "{ansTN")
+    extra_files = {"ex_test.sty": sty_text} if sty_text else {}
+
+    raw, err, is_syntax = _request_texlive_exam_pdf(cloud_doc, extra_files, timeout=60)
+    if raw:
+        return raw, None
+    if is_syntax:
+        return None, f"Lỗi cú pháp LaTeX: {err}"
+
+    raw2, err2, is_syntax2 = _request_ytotech_exam_pdf(cloud_doc, extra_files, timeout=60)
+    if raw2:
+        return raw2, None
+    if is_syntax2:
+        return None, f"Lỗi cú pháp LaTeX: {err2}"
+    return None, f"Không thể biên dịch PDF trên máy chủ đám mây ({err or err2}). Thầy có thể tải file .tex về biên dịch bằng MiKTeX."
+
+
 def _compile_single_tikz_cloud(tikz_code: str) -> tuple[str | None, str | None, str | None]:
     """
     Cloud compiler (for Render.com where pdflatex is not installed) via texlive.net -> ytotech fallback.
@@ -621,6 +788,7 @@ def clean_latex_fragment(
         "hphantom",
     ):
         s = replace_command_1arg(s, _cmd1, lambda a: "")
+    s = re.sub(r"\\def\\dotEX\s*\{[^}]*\}", "", s)
     s = re.sub(
         r"\\(noindent|indent|smallskip|medskip|bigskip|hfill|vfill|newpage|clearpage|pagebreak|nopagebreak|linebreak|nolinebreak|centering|raggedright|raggedleft|allowdisplaybreaks|selectfont|normalsize|small|footnotesize|scriptsize|tiny|large|Large|LARGE|huge|Huge)\b",
         "",
@@ -1612,12 +1780,13 @@ def parse_extest_latex(raw_tex: str, filename: str = "") -> dict:
             topic = m_tag.group(1).strip()
 
         block = strip_latex_comments(raw_block).strip()
-        # Strip optional [...] right after \begin{ex}[...]
+        # Strip optional [...] right after \begin{ex}[...] and optional \def\dotEX{...}
         if block.startswith("["):
             opt_tag, rest_pos = read_balanced(block, 0, "[", "]")
             if opt_tag and not topic:
                 topic = opt_tag.strip()
             block = block[rest_pos:].strip()
+        block = re.sub(r"^\\def\\dotEX\s*\{[^}]*\}\s*", "", block).strip()
 
         # Extract \loigiai{...} and optional \dapso{...}
         explanation = ""
@@ -1704,11 +1873,14 @@ def parse_extest_latex(raw_tex: str, filename: str = "") -> dict:
                 "topic": "",
                 "stem": stem_html,
                 "stemTex": stem_tex,
+                "stemTexHash": _short_tex_hash(stem_tex) if stem_tex else "",
                 "figureTex": fig_tex,
+                "figureTexHash": _short_tex_hash(fig_tex) if fig_tex else "",
                 "figureHtml": fig_html,
                 "statements": statements,
                 "explanation": explanation,
                 "explanationTex": explanation_tex,
+                "explanationTexHash": _short_tex_hash(explanation_tex) if explanation_tex else "",
             })
 
         elif m_sa:
@@ -1735,11 +1907,14 @@ def parse_extest_latex(raw_tex: str, filename: str = "") -> dict:
                 "topic": "",
                 "stem": stem_html,
                 "stemTex": stem_tex,
+                "stemTexHash": _short_tex_hash(stem_tex) if stem_tex else "",
                 "figureTex": fig_tex,
+                "figureTexHash": _short_tex_hash(fig_tex) if fig_tex else "",
                 "figureHtml": fig_html,
                 "answer": ans_clean or "0",
                 "explanation": explanation,
                 "explanationTex": explanation_tex,
+                "explanationTexHash": _short_tex_hash(explanation_tex) if explanation_tex else "",
             })
 
         elif m_mc:
@@ -1779,12 +1954,15 @@ def parse_extest_latex(raw_tex: str, filename: str = "") -> dict:
                 "topic": "",
                 "stem": stem_html,
                 "stemTex": stem_tex,
+                "stemTexHash": _short_tex_hash(stem_tex) if stem_tex else "",
                 "figureTex": fig_tex,
+                "figureTexHash": _short_tex_hash(fig_tex) if fig_tex else "",
                 "figureHtml": fig_html,
                 "options": options,
                 "answer": correct_key,
                 "explanation": explanation,
                 "explanationTex": explanation_tex,
+                "explanationTexHash": _short_tex_hash(explanation_tex) if explanation_tex else "",
             })
         else:
             # Essay / Tự luận question (no \choice, \choiceTF, or \shortans)
@@ -1795,12 +1973,15 @@ def parse_extest_latex(raw_tex: str, filename: str = "") -> dict:
                     "topic": "",
                     "stem": stem_html,
                     "stemTex": stem_tex,
+                    "stemTexHash": _short_tex_hash(stem_tex) if stem_tex else "",
                     "figureTex": fig_tex,
+                    "figureTexHash": _short_tex_hash(fig_tex) if fig_tex else "",
                     "figureHtml": fig_html,
                     "answer": essay_answer,
                     "maxPoints": extract_essay_max_points(stem_tex or stem_html),
                     "explanation": explanation,
                     "explanationTex": explanation_tex,
+                    "explanationTexHash": _short_tex_hash(explanation_tex) if explanation_tex else "",
                 })
             else:
                 warnings.append(f"Bỏ qua khối ex #{idx} vì nội dung trống.")

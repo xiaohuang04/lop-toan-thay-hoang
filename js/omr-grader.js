@@ -1449,7 +1449,7 @@ export function createOmrGraderController({ uiHelpers }) {
       <div class="omr-stats-wrap ${isMobile ? 'is-mob' : ''}">
         <div class="omr-kpi-grid">
           <div class="omr-kpi-card"><div class="omr-kpi-val">${stats.n}</div><div class="omr-kpi-lbl">Bài đã chấm</div></div>
-          <div class="omr-kpi-card is-blue"><div class="omr-kpi-val">${formatScoreComma(stats.avg)}</div><div class="omr-kpi-lbl">Điểm TB / ${formatScoreComma(stats.maxScore)}</div></div>
+          <div class="omr-kpi-card is-blue"><div class="omr-kpi-val">${formatScoreComma(stats.avg)}</div><div class="omr-kpi-lbl">Điểm TB/${formatScoreComma(stats.maxScore)}</div></div>
           <div class="omr-kpi-card is-green"><div class="omr-kpi-val">${formatScoreComma(stats.max)}</div><div class="omr-kpi-lbl">Cao nhất</div></div>
           <div class="omr-kpi-card is-rose"><div class="omr-kpi-val">${formatScoreComma(stats.min)}</div><div class="omr-kpi-lbl">Thấp nhất</div></div>
           <div class="omr-kpi-card"><div class="omr-kpi-val">${stats.passPct}%</div><div class="omr-kpi-lbl">Đạt (≥ ${formatScoreComma(stats.maxScore * 0.5)}đ)</div></div>

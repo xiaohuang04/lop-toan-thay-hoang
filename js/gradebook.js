@@ -1767,10 +1767,10 @@ export function createGradebookController({ rootEl, uiHelpers, onRouteChange }) 
               <tr class="gbs-row-total">
                 <td><strong>Đạt trở lên (≥ 5,0)</strong></td>
                 <td style="text-align:center; font-family:var(--font-mono);">
-                  <strong>${origDist.passUp} / ${origDist.scored} HS</strong> <span class="gbs-pct">(${formatPct(origDist.passUp, origDist.scored)})</span>
+                  <strong>${origDist.passUp}/${origDist.scored} HS</strong> <span class="gbs-pct">(${formatPct(origDist.passUp, origDist.scored)})</span>
                 </td>
                 <td style="text-align:center; font-family:var(--font-mono);" class="gbs-td-star">
-                  <strong>${adjDist.passUp} / ${adjDist.scored} HS</strong> <span class="gbs-pct">(${formatPct(adjDist.passUp, adjDist.scored)})</span>
+                  <strong>${adjDist.passUp}/${adjDist.scored} HS</strong> <span class="gbs-pct">(${formatPct(adjDist.passUp, adjDist.scored)})</span>
                 </td>
                 <td style="text-align:center; font-family:var(--font-mono);">
                   <span class="gbs-delta ${diffPassUp === 0 ? 'is-zero' : diffPassUp > 0 ? 'is-pos' : 'is-neg'}">

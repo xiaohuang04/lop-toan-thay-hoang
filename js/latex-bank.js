@@ -6,6 +6,7 @@ import {
   replaceTokensInExamOrDeck,
 } from './pdf-reader.js?v=20261201b';
 import { createSaveProgressBar } from './ux-effects.js?v=20261201a';
+import { upgradeDisplayMathStyle } from './exam-tex-export.js?v=20261224l';
 
 export const QTYPE_LIST = [
   { id: 'mcq', num: '1', label: 'Nhiều PA', fullLabel: '1. Nhiều phương án', badgeCls: 'is-mcq' },
@@ -2445,7 +2446,7 @@ export function createLatexBankController({ rootEl, api, uiHelpers, onExamPushed
     const byId = new Map(state.questions.map((q) => [q.id, q]));
     const picked = state.basketIds.map((id) => byId.get(id)).filter(Boolean);
     if (!picked.length) return false;
-    const tex = picked.map((q) => q.latex).join('\n\n');
+    const tex = picked.map((q) => upgradeDisplayMathStyle(q.latex || '')).join('\n\n');
     try {
       await navigator.clipboard.writeText(tex);
       if (clearAfter) {
@@ -3607,7 +3608,7 @@ export function createLatexBankController({ rootEl, api, uiHelpers, onExamPushed
     };
 
     openModal({
-      title: `Xem chi tiết câu hỏi (${curIdx + 1} / ${list.length})`,
+      title: `Xem chi tiết câu hỏi (${curIdx + 1}/${list.length})`,
       xl: true,
       bodyHtml: `<div class="qb-zoom-wrap" id="qbZoomWrap"></div>`,
       footerHtml: `
@@ -3658,7 +3659,7 @@ export function createLatexBankController({ rootEl, api, uiHelpers, onExamPushed
           const basketPos = inBasket ? state.basketIds.indexOf(q.id) + 1 : 0;
 
           if (titleEl) {
-            titleEl.textContent = `Câu #${curIdx + 1} / ${list.length}`;
+            titleEl.textContent = `Câu #${curIdx + 1}/${list.length}`;
           }
           if (prevBtn) prevBtn.disabled = curIdx <= 0;
           if (nextBtn) nextBtn.disabled = curIdx >= list.length - 1;
@@ -3742,7 +3743,7 @@ export function createLatexBankController({ rootEl, api, uiHelpers, onExamPushed
           const q = list[curIdx];
           if (!q) return;
           try {
-            await navigator.clipboard.writeText(q.latex || '');
+            await navigator.clipboard.writeText(upgradeDisplayMathStyle(q.latex || ''));
             const span = copyBtn.querySelector('span');
             if (span) {
               const orig = span.textContent;
@@ -4047,7 +4048,7 @@ export function createLatexBankController({ rootEl, api, uiHelpers, onExamPushed
           const q = state.questions.find((x) => x.id === id);
           if (!q) return;
           try {
-            await navigator.clipboard.writeText(q.latex || '');
+            await navigator.clipboard.writeText(upgradeDisplayMathStyle(q.latex || ''));
             showToast('Đã copy mã LaTeX câu hỏi!', 'success');
           } catch {
             showToast('Không thể copy tự động.', 'error');

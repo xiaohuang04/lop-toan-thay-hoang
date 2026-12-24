@@ -1,22 +1,9 @@
-import { api, setToken } from './api.js?v=20261219b';
-import { createExamRunner } from './exam-runner.js?v=20261221h';
-import { createTeacherController } from './teacher-ui.js?v=20261221e';
-import { createLatexBankController } from './latex-bank.js?v=20261219e';
-import { createStudentController } from './student-ui.js?v=20261221e';
+import { api, setToken } from './api.js?v=20261224c';
 import {
   registerPwaServiceWorker,
   createStudentNotificationBell,
-} from './notifications-client.js?v=20261219f';
-import { createHtmlLabController } from './html-lab.js?v=20261218b';
-import { createGameHubController } from './game-hub.js?v=20261220t';
-import { createTeachingLogController } from './teaching-log.js?v=20261218b';
-import { createGradebookController } from './gradebook.js?v=20261218b';
-import { createLectureSlidesController } from './lecture-slides.js?v=20261216q';
-import { createOmrGraderController } from './omr-grader.js?v=20261218b';
-import { createMathReviewController } from './math-review.js?v=20261218b';
+} from './notifications-client.js?v=20261224b';
 import { escapeHtml, escapeAttr, formatDateOnlyVN, parseVnDateOnlyToIso } from './exam-engine.js?v=20261218b';
-import { mountAnimatedDropzone } from './ux-dropzone.js?v=20261124z2';
-import { mountAvatarCropper } from './avatar-cropper.js?v=20261124z2';
 import {
   attachJellyTabs,
   createStackingToaster,
@@ -24,7 +11,7 @@ import {
   bindSegmentedStorageMeter,
   initAnimateUiPrimitives,
   scanAnimateUiPrimitives,
-} from './ux-effects.js?v=20261125l';
+} from './ux-effects.js?v=20261224a';
 
 const authScreen = document.getElementById('authScreen');
 const appShell = document.getElementById('appShell');
@@ -191,21 +178,44 @@ document.addEventListener('keydown', (e) => {
 
 function fitInlineMath(container) {
   if (!container) return;
-  container.querySelectorAll('.katex').forEach((node) => {
-    if (node.closest('.katex-display')) return;
-    node.classList.remove('is-katex-wrap');
+  const nodes = container.querySelectorAll('.katex');
+  if (!nodes.length) return;
+  // Pass 1: batch class reset
+  const candidates = [];
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i];
+    if (node.closest('.katex-display')) continue;
+    if (node.classList.contains('is-katex-wrap')) node.classList.remove('is-katex-wrap');
     const box =
-      node.closest('.ls-q-stem, .ls-opt-val, .ls-tf-val, .q-stem, .opt-text, .tf-text, .solution-box, .qb-opt-txt, .qb-tf-txt, .qb-sol-box') || node.parentElement;
-    if (!box) return;
+      node.closest('.ls-q-stem, .ls-opt-val, .ls-tf-val, .q-stem, .opt-text, .tf-text, .solution-box, .qb-opt-txt, .qb-tf-txt, .qb-sol-box') ||
+      node.parentElement;
+    if (box) candidates.push([node, box]);
+  }
+  if (!candidates.length) return;
+  // Pass 2: batch layout reads (zero interleaved read/write layout thrashing!)
+  const toWrap = [];
+  for (let i = 0; i < candidates.length; i++) {
+    const [node, box] = candidates[i];
     const maxW = box.clientWidth;
     if (maxW > 48 && node.getBoundingClientRect().width > maxW - 4) {
-      node.classList.add('is-katex-wrap');
+      toWrap.push(node);
     }
-  });
+  }
+  // Pass 3: batch DOM writes
+  for (let i = 0; i < toWrap.length; i++) {
+    toWrap[i].classList.add('is-katex-wrap');
+  }
 }
+
+const HAS_MATH_DELIMITER_RE = /\$|\\\(|\\\[|\\begin\{/;
 
 function renderMath(container, onDone) {
   if (!container) return;
+  const textSample = container.textContent || '';
+  if (!HAS_MATH_DELIMITER_RE.test(textSample)) {
+    onDone?.();
+    return;
+  }
   const doRender = () => {
     if (typeof window.renderMathInElement === 'function') {
       window.renderMathInElement(container, {
@@ -276,52 +286,142 @@ const uiHelpers = {
 
 const examRoot = document.getElementById('examRoot');
 const slidesRoot = document.getElementById('slidesRoot');
-const examRunner = createExamRunner({ rootEl: examRoot, uiHelpers });
-const lectureSlidesCtrl = createLectureSlidesController({
-  uiHelpers,
-  onReturnTab: (tabName) => {
-    if (tabName) switchTab(tabName);
-  },
-});
+const omrRoot = document.getElementById('omrRoot');
 
-const teacherCtrl = createTeacherController({
-  rootEl: examRoot,
-  examRunner,
-  uiHelpers,
-  onPresentExam: (exam) => {
-    lectureSlidesCtrl.presentExam(exam, { returnTab: 'exam' });
-    switchTab('slides');
-  },
-  onExamsLoaded: (exams) => {
-    lectureSlidesCtrl.setExams(exams);
-  },
-  onOpenLatexBank: () => {
-    switchTab('latex-bank');
-  },
-});
+// =========================================================================
+// TRUE ON-DEMAND LAZY MODULE LOADERS (Students never parse 1.5MB+ Admin JS!)
+// =========================================================================
+const MOD_VER = '20261224m';
 
-const latexBankCtrl = createLatexBankController({
-  rootEl: document.getElementById('latexBankRoot'),
-  api,
-  uiHelpers,
-  onExamPushed: async (exam, { present } = {}) => {
-    await teacherCtrl.init?.();
-    if (present && exam) {
-      lectureSlidesCtrl.presentExam(exam, { returnTab: 'exam' });
-      switchTab('slides');
-    }
-  },
-});
+function showTabLoadingSkeleton(rootEl, label = 'Đang tải dữ liệu...') {
+  if (!rootEl || rootEl.children.length > 0) return;
+  rootEl.innerHTML = `<div class="card panel-card" style="text-align:center; padding:48px 20px; color:var(--text-muted); font-size:0.92rem;">${escapeHtml(label)}</div>`;
+}
 
-const studentCtrl = createStudentController({
-  rootEl: examRoot,
-  examRunner,
-  uiHelpers,
-  onUserUpdated: (u) => {
-    currentUser = u;
-    updateUserHeader();
+let _examRunnerInst = null;
+let _examRunnerPromise = null;
+async function loadExamRunner() {
+  if (_examRunnerInst) return _examRunnerInst;
+  if (!_examRunnerPromise) {
+    _examRunnerPromise = import(`./exam-runner.js?v=${MOD_VER}`).then(({ createExamRunner }) => {
+      _examRunnerInst = createExamRunner({ rootEl: examRoot, uiHelpers });
+      return _examRunnerInst;
+    });
+  }
+  return _examRunnerPromise;
+}
+
+const examRunner = {
+  isTaking: () => Boolean(_examRunnerInst?.isTaking?.()),
+  cleanup: () => _examRunnerInst?.cleanup?.(),
+  startTaking: async (opts) => {
+    const inst = await loadExamRunner();
+    return inst.startTaking(opts);
   },
-});
+  openReview: async (opts) => {
+    const inst = await loadExamRunner();
+    return inst.openReview(opts);
+  },
+};
+
+let _lectureSlidesInst = null;
+let _lectureSlidesPromise = null;
+let _cachedExamsForSlides = [];
+async function loadLectureSlidesCtrl() {
+  if (_lectureSlidesInst) return _lectureSlidesInst;
+  if (!_lectureSlidesPromise) {
+    _lectureSlidesPromise = import(`./lecture-slides.js?v=${MOD_VER}`).then(({ createLectureSlidesController }) => {
+      _lectureSlidesInst = createLectureSlidesController({
+        uiHelpers,
+        onReturnTab: (tabName) => {
+          if (tabName) switchTab(tabName);
+        },
+      });
+      if (_cachedExamsForSlides.length) _lectureSlidesInst.setExams(_cachedExamsForSlides);
+      return _lectureSlidesInst;
+    });
+  }
+  return _lectureSlidesPromise;
+}
+
+let _teacherInst = null;
+let _teacherPromise = null;
+async function loadTeacherCtrl() {
+  if (_teacherInst) return _teacherInst;
+  if (!_teacherPromise) {
+    showTabLoadingSkeleton(examRoot, 'Đang tải không gian Giáo viên...');
+    _teacherPromise = import(`./teacher-ui.js?v=${MOD_VER}`).then(({ createTeacherController }) => {
+      _teacherInst = createTeacherController({
+        rootEl: examRoot,
+        examRunner,
+        uiHelpers,
+        onPresentExam: async (exam) => {
+          const slides = await loadLectureSlidesCtrl();
+          slides.presentExam(exam, { returnTab: 'exam' });
+          switchTab('slides');
+        },
+        onExamsLoaded: (exams) => {
+          _cachedExamsForSlides = exams || [];
+          _lectureSlidesInst?.setExams?.(_cachedExamsForSlides);
+        },
+        onOpenLatexBank: () => {
+          switchTab('latex-bank');
+        },
+      });
+      return _teacherInst;
+    });
+  }
+  return _teacherPromise;
+}
+
+let _studentInst = null;
+let _studentPromise = null;
+async function loadStudentCtrl() {
+  if (_studentInst) return _studentInst;
+  if (!_studentPromise) {
+    showTabLoadingSkeleton(examRoot, 'Đang tải lớp học của bạn...');
+    _studentPromise = import(`./student-ui.js?v=${MOD_VER}`).then(({ createStudentController }) => {
+      _studentInst = createStudentController({
+        rootEl: examRoot,
+        examRunner,
+        uiHelpers,
+        onUserUpdated: (u) => {
+          currentUser = u;
+          updateUserHeader();
+        },
+      });
+      return _studentInst;
+    });
+  }
+  return _studentPromise;
+}
+
+let _latexBankInst = null;
+let _latexBankPromise = null;
+async function loadLatexBankCtrl() {
+  if (_latexBankInst) return _latexBankInst;
+  if (!_latexBankPromise) {
+    showTabLoadingSkeleton(document.getElementById('latexBankRoot'), 'Đang tải Ngân hàng câu hỏi...');
+    _latexBankPromise = import(`./latex-bank.js?v=20261224l`).then(({ createLatexBankController }) => {
+      _latexBankInst = createLatexBankController({
+        rootEl: document.getElementById('latexBankRoot'),
+        api,
+        uiHelpers,
+        onExamPushed: async (exam, { present } = {}) => {
+          const tc = await loadTeacherCtrl();
+          await tc.init?.();
+          if (present && exam) {
+            const slides = await loadLectureSlidesCtrl();
+            slides.presentExam(exam, { returnTab: 'exam' });
+            switchTab('slides');
+          }
+        },
+      });
+      return _latexBankInst;
+    });
+  }
+  return _latexBankPromise;
+}
 
 function parseRouteFromLocation() {
   const raw = (window.location.pathname || '/').replace(/\/+$/, '') || '/';
@@ -405,70 +505,144 @@ function syncBrowserUrl(targetPath, { replace = false } = {}) {
 let modelsVisibilityMode = 'all_grades';
 let canSwitchBackToAdmin = false;
 
-const labCtrl = createHtmlLabController({
-  rootEl: document.getElementById('labRoot'),
-  uiHelpers,
-  getUser: () => currentUser,
-  getVisibilityMode: () => modelsVisibilityMode,
-  onVisibilityModeChanged: (mode) => {
-    modelsVisibilityMode = mode || 'all_grades';
-    updateUserHeader();
-  },
-  onRouteChange: (subPath, opts) => {
-    if (panels.lab?.classList.contains('active')) {
-      syncBrowserUrl(subPath, opts);
-    }
-  },
-});
+let _labInst = null;
+let _labPromise = null;
+async function loadLabCtrl() {
+  if (_labInst) return _labInst;
+  if (!_labPromise) {
+    showTabLoadingSkeleton(document.getElementById('labRoot'), 'Đang tải Mô hình tương tác...');
+    _labPromise = import(`./html-lab.js?v=20261218b`).then(({ createHtmlLabController }) => {
+      _labInst = createHtmlLabController({
+        rootEl: document.getElementById('labRoot'),
+        uiHelpers,
+        getUser: () => currentUser,
+        getVisibilityMode: () => modelsVisibilityMode,
+        onVisibilityModeChanged: (mode) => {
+          modelsVisibilityMode = mode || 'all_grades';
+          updateUserHeader();
+        },
+        onRouteChange: (subPath, opts) => {
+          if (panels.lab?.classList.contains('active')) {
+            syncBrowserUrl(subPath, opts);
+          }
+        },
+      });
+      return _labInst;
+    });
+  }
+  return _labPromise;
+}
 
-const teachingLogCtrl = createTeachingLogController({
-  rootEl: document.getElementById('teachingLogRoot'),
-  uiHelpers,
-  onRouteChange: (subPath, opts) => {
-    if (panels['teaching-log']?.classList.contains('active')) {
-      syncBrowserUrl(subPath, opts);
-    }
-  },
-});
+let _teachingLogInst = null;
+let _teachingLogPromise = null;
+async function loadTeachingLogCtrl() {
+  if (_teachingLogInst) return _teachingLogInst;
+  if (!_teachingLogPromise) {
+    showTabLoadingSkeleton(document.getElementById('teachingLogRoot'), 'Đang tải Sổ báo giảng...');
+    _teachingLogPromise = import(`./teaching-log.js?v=20261218b`).then(({ createTeachingLogController }) => {
+      _teachingLogInst = createTeachingLogController({
+        rootEl: document.getElementById('teachingLogRoot'),
+        uiHelpers,
+        onRouteChange: (subPath, opts) => {
+          if (panels['teaching-log']?.classList.contains('active')) {
+            syncBrowserUrl(subPath, opts);
+          }
+        },
+      });
+      return _teachingLogInst;
+    });
+  }
+  return _teachingLogPromise;
+}
 
-const gradebookCtrl = createGradebookController({
-  rootEl: document.getElementById('gradebookRoot'),
-  uiHelpers,
-  onRouteChange: (subPath, opts) => {
-    if (panels.gradebook?.classList.contains('active')) {
-      syncBrowserUrl(subPath, opts);
-    }
-  },
-});
+let _gradebookInst = null;
+let _gradebookPromise = null;
+async function loadGradebookCtrl() {
+  if (_gradebookInst) return _gradebookInst;
+  if (!_gradebookPromise) {
+    showTabLoadingSkeleton(document.getElementById('gradebookRoot'), 'Đang tải Sổ điểm...');
+    _gradebookPromise = import(`./gradebook.js?v=20261218b`).then(({ createGradebookController }) => {
+      _gradebookInst = createGradebookController({
+        rootEl: document.getElementById('gradebookRoot'),
+        uiHelpers,
+        onRouteChange: (subPath, opts) => {
+          if (panels.gradebook?.classList.contains('active')) {
+            syncBrowserUrl(subPath, opts);
+          }
+        },
+      });
+      return _gradebookInst;
+    });
+  }
+  return _gradebookPromise;
+}
 
-const omrGraderCtrl = createOmrGraderController({ uiHelpers });
-const omrRoot = document.getElementById('omrRoot');
+let _omrInst = null;
+let _omrPromise = null;
+async function loadOmrGraderCtrl() {
+  if (_omrInst) return _omrInst;
+  if (!_omrPromise) {
+    showTabLoadingSkeleton(omrRoot, 'Đang tải trình Chấm phiếu OMR...');
+    _omrPromise = import(`./omr-grader.js?v=20261218b`).then(({ createOmrGraderController }) => {
+      _omrInst = createOmrGraderController({ uiHelpers });
+      return _omrInst;
+    });
+  }
+  return _omrPromise;
+}
 
-const mathReviewCtrl = createMathReviewController({
-  rootEl: document.getElementById('reviewRoot'),
-  uiHelpers,
-  api,
-  getUser: () => currentUser,
-  onRouteChange: (subPath, opts) => {
-    if (panels.review?.classList.contains('active')) {
-      syncBrowserUrl(subPath, opts);
-    }
-  },
-});
+let _mathReviewInst = null;
+let _mathReviewPromise = null;
+async function loadMathReviewCtrl() {
+  if (_mathReviewInst) return _mathReviewInst;
+  if (!_mathReviewPromise) {
+    showTabLoadingSkeleton(document.getElementById('reviewRoot'), 'Đang tải không gian Ôn tập...');
+    _mathReviewPromise = import(`./math-review.js?v=20261218b`).then(({ createMathReviewController }) => {
+      _mathReviewInst = createMathReviewController({
+        rootEl: document.getElementById('reviewRoot'),
+        uiHelpers,
+        api,
+        getUser: () => currentUser,
+        onRouteChange: (subPath, opts) => {
+          if (panels.review?.classList.contains('active')) {
+            syncBrowserUrl(subPath, opts);
+          }
+        },
+      });
+      return _mathReviewInst;
+    });
+  }
+  return _mathReviewPromise;
+}
 
-const gameHubCtrl = createGameHubController({
-  rootEl: document.getElementById('gameHubRoot'),
-  uiHelpers,
-  api,
-  getUser: () => currentUser,
-  getTeacherExams: () => teacherCtrl.getExams?.() || [],
-  openImportExamModal: (opts) => teacherCtrl.openSmartImportModal?.('latex', opts),
-  onRouteChange: (subPath, opts) => {
-    if (panels['game-hub']?.classList.contains('active')) {
-      syncBrowserUrl(subPath, opts);
-    }
-  },
-});
+let _gameHubInst = null;
+let _gameHubPromise = null;
+async function loadGameHubCtrl() {
+  if (_gameHubInst) return _gameHubInst;
+  if (!_gameHubPromise) {
+    showTabLoadingSkeleton(document.getElementById('gameHubRoot'), 'Đang tải Kho game...');
+    _gameHubPromise = import(`./game-hub.js?v=${MOD_VER}`).then(({ createGameHubController }) => {
+      _gameHubInst = createGameHubController({
+        rootEl: document.getElementById('gameHubRoot'),
+        uiHelpers,
+        api,
+        getUser: () => currentUser,
+        getTeacherExams: () => _teacherInst?.getExams?.() || _cachedExamsForSlides || [],
+        openImportExamModal: async (opts) => {
+          const tc = await loadTeacherCtrl();
+          tc.openSmartImportModal?.('latex', opts);
+        },
+        onRouteChange: (subPath, opts) => {
+          if (panels['game-hub']?.classList.contains('active')) {
+            syncBrowserUrl(subPath, opts);
+          }
+        },
+      });
+      return _gameHubInst;
+    });
+  }
+  return _gameHubPromise;
+}
 
 // Top-level Navigation + Clean History API URL Routing
 const tabButtons = document.querySelectorAll('.main-tab');
@@ -491,106 +665,9 @@ const mobileNavSheet = document.getElementById('mobileNavSheet');
 const mobileNavGrid = document.getElementById('mobileNavGrid');
 const btnCloseMobileNav = document.getElementById('btnCloseMobileNav');
 
-// Mobile native-app feel guards (iOS Safari + Android Chrome):
-// - Prevent pinch-to-zoom & double-tap-to-zoom
-// - Prevent iOS edge-swipe Back/Forward navigation (left/right 28px edge)
-// - Prevent accidental horizontal page dragging outside explicit wide data tables
-(() => {
-  const EDGE_PX = 28;
-  const HORIZ_SCROLL_ALLOW =
-    '.table-wrap, .omr-table-scroll, .gb-table-wrap, .tl-table-wrap, .qb-raw-pre, .qb-stage-table-wrap, .qb-pill-group, .katex-display, input[type="range"], canvas, .omr-cam-stage';
-  const INTERACTIVE_SEL = 'button, a, input, select, textarea, label, [role="button"], [role="tab"]';
-
-  let touchStartX = 0;
-  let touchStartY = 0;
-  let touchMoved = false;
-  let edgeBlockedTarget = null;
-  let allowHorizontal = false;
-  let lastTouchEnd = 0;
-
-  document.addEventListener(
-    'touchstart',
-    (e) => {
-      if (!e.touches) return;
-      if (e.touches.length > 1) {
-        edgeBlockedTarget = null;
-        e.preventDefault();
-        return;
-      }
-      const t = e.touches[0];
-      touchStartX = t.clientX;
-      touchStartY = t.clientY;
-      touchMoved = false;
-      edgeBlockedTarget = null;
-      allowHorizontal = Boolean(e.target?.closest?.(HORIZ_SCROLL_ALLOW));
-
-      const vw = window.innerWidth || document.documentElement.clientWidth || 390;
-      const nearEdge = t.clientX <= EDGE_PX || t.clientX >= vw - EDGE_PX;
-      if (nearEdge && !allowHorizontal) {
-        // Must preventDefault at touchstart to stop iOS Safari native edge-swipe Back/Forward
-        const interactive = e.target?.closest?.(INTERACTIVE_SEL);
-        if (interactive && (interactive.tagName === 'INPUT' || interactive.tagName === 'TEXTAREA' || interactive.tagName === 'SELECT')) {
-          return;
-        }
-        edgeBlockedTarget = interactive || null;
-        e.preventDefault();
-      }
-    },
-    { passive: false }
-  );
-
-  document.addEventListener(
-    'touchmove',
-    (e) => {
-      if (!e.touches) return;
-      if (e.touches.length > 1) {
-        e.preventDefault();
-        return;
-      }
-      const t = e.touches[0];
-      const dx = t.clientX - touchStartX;
-      const dy = t.clientY - touchStartY;
-      if (Math.abs(dx) > 10 || Math.abs(dy) > 10) {
-        touchMoved = true;
-      }
-      if (!allowHorizontal && Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 6) {
-        e.preventDefault();
-      }
-    },
-    { passive: false }
-  );
-
-  ['gesturestart', 'gesturechange', 'gestureend'].forEach((ev) => {
-    document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
-  });
-
-  document.addEventListener(
-    'touchend',
-    (e) => {
-      if (edgeBlockedTarget) {
-        const targetToTap = !touchMoved ? edgeBlockedTarget : null;
-        edgeBlockedTarget = null;
-        if (targetToTap) {
-          targetToTap.click();
-          return;
-        }
-      }
-      const now = Date.now();
-      if (now - lastTouchEnd <= 300) {
-        const tag = e.target?.tagName;
-        if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT' && !e.target?.isContentEditable) {
-          e.preventDefault();
-        }
-      }
-      lastTouchEnd = now;
-    },
-    { passive: false }
-  );
-
-  if (window.matchMedia?.('(pointer: coarse)').matches) {
-    document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
-  }
-})();
+// Note: Avoid global non-passive touchstart/touchmove listeners on document!
+// They disable hardware-accelerated compositor scrolling on mobile and block edge taps (like the top-right avatar).
+// Double-tap zoom and horizontal overscroll are handled cleanly via CSS (`touch-action: manipulation` + `overscroll-behavior-x: none`).
 
 function closeMobileNavSheet() {
   if (!mobileNavSheet) return;
@@ -762,10 +839,10 @@ function switchTab(tabName, { updateUrl = true, replaceUrl = false, routeOpts = 
   }
 
   if (tabName !== 'slides') {
-    lectureSlidesCtrl.cleanup();
+    _lectureSlidesInst?.cleanup?.();
   }
   if (tabName !== 'omr') {
-    omrGraderCtrl.cleanup();
+    _omrInst?.cleanup?.();
   }
 
   tabButtons.forEach((btn) => {
@@ -786,17 +863,17 @@ function switchTab(tabName, { updateUrl = true, replaceUrl = false, routeOpts = 
     if (updateUrl) {
       syncBrowserUrl('/ngan-hang-de', { replace: replaceUrl });
     }
-    latexBankCtrl.init();
+    loadLatexBankCtrl().then((c) => c.init());
   } else if (tabName === 'slides') {
     if (updateUrl) {
       syncBrowserUrl('/trinh-chieu', { replace: replaceUrl });
     }
-    lectureSlidesCtrl.mount(slidesRoot, { exams: teacherCtrl.getExams?.() || [] });
+    loadLectureSlidesCtrl().then((c) => c.mount(slidesRoot, { exams: _teacherInst?.getExams?.() || _cachedExamsForSlides || [] }));
   } else if (tabName === 'omr') {
     if (updateUrl) {
       syncBrowserUrl('/cham-phieu', { replace: replaceUrl });
     }
-    omrGraderCtrl.mount(omrRoot);
+    loadOmrGraderCtrl().then((c) => c.mount(omrRoot));
   } else if (tabName === 'live-game') {
     if (updateUrl) {
       syncBrowserUrl('/game-tuong-tac', { replace: replaceUrl });
@@ -815,7 +892,7 @@ function switchTab(tabName, { updateUrl = true, replaceUrl = false, routeOpts = 
         syncBrowserUrl('/so-diem', { replace: replaceUrl });
       }
     }
-    gradebookCtrl.init(routeOpts);
+    loadGradebookCtrl().then((c) => c.init(routeOpts));
   } else if (tabName === 'teaching-log') {
     if (updateUrl) {
       const subUrlMap = {
@@ -828,18 +905,18 @@ function switchTab(tabName, { updateUrl = true, replaceUrl = false, routeOpts = 
       const targetUrl = subUrlMap[routeOpts?.subTab] || '/so-bao-giang';
       syncBrowserUrl(targetUrl, { replace: replaceUrl });
     }
-    teachingLogCtrl.init(routeOpts);
+    loadTeachingLogCtrl().then((c) => c.init(routeOpts));
   } else if (tabName === 'game-hub') {
     if (updateUrl) {
       syncBrowserUrl('/kho-game', { replace: replaceUrl });
     }
-    gameHubCtrl.init(routeOpts);
+    loadGameHubCtrl().then((c) => c.init(routeOpts));
   } else if (tabName === 'review') {
     if (updateUrl) {
       const targetUrl = routeOpts?.subRoute ? `/on-tap/${routeOpts.subRoute}` : '/on-tap';
       syncBrowserUrl(targetUrl, { replace: replaceUrl });
     }
-    mathReviewCtrl.init(routeOpts);
+    loadMathReviewCtrl().then((c) => c.init(routeOpts));
   } else if (tabName === 'lab') {
     if (updateUrl) {
       const targetUrl = routeOpts?.manage
@@ -849,7 +926,7 @@ function switchTab(tabName, { updateUrl = true, replaceUrl = false, routeOpts = 
           : '/mo-hinh';
       syncBrowserUrl(targetUrl, { replace: replaceUrl });
     }
-    labCtrl.init(routeOpts);
+    loadLabCtrl().then((c) => c.init(routeOpts));
   } else {
     if (updateUrl) {
       syncBrowserUrl('/lop-hoc', { replace: replaceUrl });
@@ -902,6 +979,8 @@ function syncUserMenuStagger() {
   });
 }
 
+let userDropdownOpenedAt = 0;
+
 function isUserDropdownOpen() {
   return Boolean(userMenuWrap?.classList.contains('is-open'));
 }
@@ -915,7 +994,13 @@ function closeUserDropdown(returnFocus = false) {
 
 function openUserDropdown(focusAt = null) {
   if (!userMenuWrap) return;
-  syncUserMenuStagger();
+  // Close overlapping mobile popovers/drawers cleanly
+  document.getElementById('notifPopover')?.classList.add('hidden');
+  document.getElementById('notifBellTrigger')?.setAttribute('aria-expanded', 'false');
+  closeMobileNavSheet();
+  const isCompactTouch = window.innerWidth <= 820 || Boolean(window.matchMedia?.('(pointer: coarse)').matches);
+  if (!isCompactTouch) syncUserMenuStagger();
+  userDropdownOpenedAt = performance.now();
   userMenuWrap.classList.add('is-open', 'open');
   userMenuTrigger?.setAttribute('aria-expanded', 'true');
   if (focusAt !== null) {
@@ -932,6 +1017,7 @@ function toggleUserDropdown() {
 }
 
 userMenuTrigger?.addEventListener('click', (e) => {
+  e.preventDefault();
   e.stopPropagation();
   toggleUserDropdown();
 });
@@ -974,7 +1060,9 @@ userDropdown?.addEventListener('keydown', (e) => {
 document.addEventListener(
   'pointerdown',
   (e) => {
-    if (isUserDropdownOpen() && userMenuWrap && !userMenuWrap.contains(e.target)) {
+    if (!isUserDropdownOpen() || !userMenuWrap) return;
+    if (performance.now() - userDropdownOpenedAt < 120) return;
+    if (!userMenuWrap.contains(e.target)) {
       closeUserDropdown(false);
     }
   },
@@ -1313,7 +1401,7 @@ async function openStorageManagerModal() {
                 showToast(`Đã xóa mô hình "${name}".`, 'success');
                 await loadAndRender();
                 if (activeRoleCtrl && !examRunner.isTaking()) await activeRoleCtrl.init();
-                await labCtrl.init();
+                if (_labInst) await _labInst.init();
               } else {
                 const res = await api.deleteFile(id);
                 showToast(`Đã xóa tệp "${name}" khỏi bộ nhớ.`, 'success');
@@ -1688,7 +1776,7 @@ menuItemProfile?.addEventListener('click', () => {
         modalFooter.classList.remove('hidden');
       }
 
-      function openCropperView(source) {
+      async function openCropperView(source) {
         if (!cropperHost) return;
         if (activeCropper) {
           activeCropper.cleanup();
@@ -1701,6 +1789,7 @@ menuItemProfile?.addEventListener('click', () => {
         cropperHost.classList.remove('hidden');
         modalBody.scrollTop = 0;
         const curName = m.querySelector('#gProfFullName')?.value?.trim() || u.fullName || u.username;
+        const { mountAvatarCropper } = await import('./avatar-cropper.js?v=20261124z2');
         activeCropper = mountAvatarCropper(cropperHost, {
           source,
           initialPreviewUrl: draftAvatarUrl,
@@ -1758,25 +1847,29 @@ menuItemProfile?.addEventListener('click', () => {
         });
       });
 
-      mountAnimatedDropzone(m.querySelector('#gProfAvatarDrop'), {
-        inputId: 'inpGProfAvatar',
-        accept: 'image/*',
-        compact: true,
-        idleTitle: 'Kéo thả ảnh đại diện vào đây',
-        dragTitle: 'Thả ảnh để mở khung căn chỉnh tròn',
-        subNote: 'ảnh nặng tùy ý · căn chỉnh & nén gọn',
-        maxBytes: null,
-        onProcess: async (file) => {
-          if (file.type && !file.type.startsWith('image/')) {
-            throw new Error('Vui lòng chọn tệp hình ảnh (JPG, PNG, WebP...).');
-          }
-          return file;
-        },
-        onComplete: (file) => {
-          lastPickedAvatarFile = file;
-          openCropperView(file);
-        },
-        onError: (err) => showToast(err?.message || 'Không thể xử lý ảnh đại diện.', 'error'),
+      import('./ux-dropzone.js?v=20261124z2').then(({ mountAnimatedDropzone }) => {
+        const dropHost = m.querySelector('#gProfAvatarDrop');
+        if (!dropHost || !document.body.contains(dropHost)) return;
+        mountAnimatedDropzone(dropHost, {
+          inputId: 'inpGProfAvatar',
+          accept: 'image/*',
+          compact: true,
+          idleTitle: 'Kéo thả ảnh đại diện vào đây',
+          dragTitle: 'Thả ảnh để mở khung căn chỉnh tròn',
+          subNote: 'ảnh nặng tùy ý · căn chỉnh & nén gọn',
+          maxBytes: null,
+          onProcess: async (file) => {
+            if (file.type && !file.type.startsWith('image/')) {
+              throw new Error('Vui lòng chọn tệp hình ảnh (JPG, PNG, WebP...).');
+            }
+            return file;
+          },
+          onComplete: (file) => {
+            lastPickedAvatarFile = file;
+            openCropperView(file);
+          },
+          onError: (err) => showToast(err?.message || 'Không thể xử lý ảnh đại diện.', 'error'),
+        });
       });
 
       cropAvBtn?.addEventListener('click', () => {
@@ -1949,9 +2042,11 @@ const notifBell = createStudentNotificationBell({
     if (!currentUser) return;
     switchTab('exam', { updateUrl: true });
     if (currentUser.role === 'admin') {
-      await teacherCtrl.openNotificationTarget(ntf);
+      const tc = await loadTeacherCtrl();
+      await tc.openNotificationTarget(ntf);
     } else if (currentUser.role === 'student') {
-      await studentCtrl.openNotificationTarget(ntf);
+      const sc = await loadStudentCtrl();
+      await sc.openNotificationTarget(ntf);
     }
   },
 });
@@ -1960,23 +2055,25 @@ registerPwaServiceWorker(async (payload) => {
   if (!currentUser) return;
   switchTab('exam', { updateUrl: true });
   if (currentUser.role === 'admin') {
-    await teacherCtrl.openNotificationTarget(payload);
+    const tc = await loadTeacherCtrl();
+    await tc.openNotificationTarget(payload);
   } else if (currentUser.role === 'student') {
-    await studentCtrl.openNotificationTarget(payload);
+    const sc = await loadStudentCtrl();
+    await sc.openNotificationTarget(payload);
   }
 });
 
 function showAuthScreen() {
   notifBell.setUser(null);
   examRunner.cleanup();
-  labCtrl.reset();
+  _labInst?.reset?.();
   const examRootEl = document.getElementById('examRoot');
   if (examRootEl) examRootEl.innerHTML = '';
   const tlRootEl = document.getElementById('teachingLogRoot');
   if (tlRootEl) tlRootEl.innerHTML = '';
   const gbRootEl = document.getElementById('gradebookRoot');
   if (gbRootEl) gbRootEl.innerHTML = '';
-  omrGraderCtrl.cleanup();
+  _omrInst?.cleanup?.();
   if (omrRoot) omrRoot.innerHTML = '';
   const lgRootEl = document.getElementById('liveGameRoot');
   if (lgRootEl) lgRootEl.innerHTML = '';
@@ -2027,7 +2124,7 @@ btnGuestGoLogin?.addEventListener('click', () => {
 });
 
 async function enterApp(user) {
-  labCtrl.reset();
+  _labInst?.reset?.();
   currentUser = user;
   updateUserHeader();
   updateLabTabLock();
@@ -2036,9 +2133,9 @@ async function enterApp(user) {
   appShell.classList.remove('hidden');
 
   if (user.role === 'admin') {
-    activeRoleCtrl = teacherCtrl;
+    activeRoleCtrl = await loadTeacherCtrl();
   } else {
-    activeRoleCtrl = studentCtrl;
+    activeRoleCtrl = await loadStudentCtrl();
   }
   notifBell.setUser(user);
 

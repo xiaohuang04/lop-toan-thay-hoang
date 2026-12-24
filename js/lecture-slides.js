@@ -1,4 +1,4 @@
-import { api } from './api.js?v=20261126l';
+import { api } from './api.js?v=20261224c';
 import { escapeHtml, escapeAttr, sanitizeMathHtml } from './exam-engine.js?v=20261216p';
 import { cropPdfFiguresFromFile, replaceTokensInExamOrDeck } from './pdf-reader.js?v=20261201b';
 import { mountAnimatedDropzone } from './ux-dropzone.js?v=20261124z2';
@@ -887,10 +887,10 @@ export function createLectureSlidesController({ uiHelpers, onReturnTab } = {}) {
                 <div class="ls-exam-pick-grid">
                   ${exams
                     .map((ex) => {
-                      const c1 = ex.part1?.length || 0;
-                      const c2 = ex.part2?.length || 0;
-                      const c3 = ex.part3?.length || 0;
-                      const c4 = ex.part4?.length || 0;
+                      const c1 = ex.partCounts?.part1 ?? (ex.part1?.length || 0);
+                      const c2 = ex.partCounts?.part2 ?? (ex.part2?.length || 0);
+                      const c3 = ex.partCounts?.part3 ?? (ex.part3?.length || 0);
+                      const c4 = ex.partCounts?.part4 ?? (ex.part4?.length || 0);
                       return `
                         <div class="ls-exam-pick-item">
                           <div style="min-width:0; flex:1;">
@@ -1307,12 +1307,20 @@ export function createLectureSlidesController({ uiHelpers, onReturnTab } = {}) {
 
   function bindLauncherEvents() {
     mountEl.querySelectorAll('[data-present-exam]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const ex = currentExamsRef.find((e) => e.id === btn.dataset.presentExam);
-        if (ex) {
-          state.returnTab = null;
-          openExamAsDeck(ex);
+      btn.addEventListener('click', async () => {
+        let ex = currentExamsRef.find((e) => e.id === btn.dataset.presentExam);
+        if (!ex) return;
+        if (ex.isSummary) {
+          try {
+            const res = await api.getAdminExam(ex.id);
+            if (res?.exam) ex = res.exam;
+          } catch (err) {
+            uiHelpers?.showToast?.(err.message || 'Không thể tải đề trình chiếu.', 'error');
+            return;
+          }
         }
+        state.returnTab = null;
+        openExamAsDeck(ex);
       });
     });
   }
@@ -2057,9 +2065,19 @@ export function createLectureSlidesController({ uiHelpers, onReturnTab } = {}) {
         renderCurrent();
       }
     },
-    presentExam(exam, { returnTab = null } = {}) {
+    async presentExam(exam, { returnTab = null } = {}) {
+      let fullExam = exam;
+      if (fullExam?.isSummary && fullExam.id) {
+        try {
+          const res = await api.getAdminExam(fullExam.id);
+          if (res?.exam) fullExam = res.exam;
+        } catch (err) {
+          uiHelpers?.showToast?.(err.message || 'Không thể tải đề trình chiếu.', 'error');
+          return;
+        }
+      }
       state.returnTab = returnTab || null;
-      openExamAsDeck(exam);
+      openExamAsDeck(fullExam);
     },
     cleanup() {
       detachGlobalListeners();

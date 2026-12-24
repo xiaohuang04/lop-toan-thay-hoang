@@ -1700,7 +1700,7 @@
       mainBodyHtml = `
         <section class="stage-question-card">
           <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
-            <span class="badge badge-${meta.color}" style="font-size:0.86rem;">Câu ${st.questionIndex + 1} / ${st.totalQuestions} • ${meta.label}</span>
+            <span class="badge badge-${meta.color}" style="font-size:0.86rem;">Câu ${st.questionIndex + 1}/${st.totalQuestions} • ${meta.label}</span>
             ${timerHtml}
           </div>
 
@@ -1708,7 +1708,7 @@
 
           <div class="stage-metrics-row">
             <div style="font-weight:800; font-size:0.95rem; color:var(--primary); display:inline-flex; align-items:center; gap:6px;" id="liveSubmittedLabel">
-              ${icon("users", 16)} ${totalSub} / ${st.playerCount} học sinh đã nộp (${pctSub}%)
+              ${icon("users", 16)} ${totalSub}/${st.playerCount} học sinh đã nộp (${pctSub}%)
             </div>
             <div class="progress-track">
               <div class="progress-fill" style="width:${pctSub}%;"></div>
@@ -1867,7 +1867,7 @@
         <section class="stage-question-card bomb-command-banner">
           <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
             <div>
-              <span class="badge badge-amber" style="font-size:0.86rem;">${icon("bombModule", 14)} GỠ BOM MẢNH GHÉP • CÂU ${st.questionIndex + 1} / ${st.totalQuestions}</span>
+              <span class="badge badge-amber" style="font-size:0.86rem;">${icon("bombModule", 14)} GỠ BOM MẢNH GHÉP • CÂU ${st.questionIndex + 1}/${st.totalQuestions}</span>
               <h2 style="margin:10px 0 4px; font-size:1.36rem; font-weight:800;">Đề bài &amp; Mã dây đã chia nhỏ về từng máy trong đội!</h2>
               <p style="margin:0; color:var(--text-secondary); font-size:0.94rem;">
                 Người giữ đề đọc to bài toán — Người giữ bảng mã đối chiếu màu dây — Báo cho <strong>Thợ Gỡ Bom</strong> dùng kìm cắt đúng sợi dây trước khi hết giờ!
@@ -1877,7 +1877,7 @@
           </div>
           <div class="stage-metrics-row">
             <div style="font-weight:800; color:var(--primary); display:inline-flex; align-items:center; gap:6px;">
-              ${icon("wireCutter", 16)} Đã cắt dây: ${doneCnt} / ${squads.length} đội
+              ${icon("wireCutter", 16)} Đã cắt dây: ${doneCnt}/${squads.length} đội
             </div>
             <div class="progress-track">
               <div class="progress-fill" style="width:${squads.length ? Math.round((doneCnt / squads.length) * 100) : 0}%;"></div>
@@ -1894,8 +1894,8 @@
     return `
       <section class="stage-question-card">
         <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
-          <span class="badge badge-amber" style="font-size:0.86rem;">${icon("bombModule", 14)} Kết quả Gỡ Bom • Câu ${st.questionIndex + 1} / ${st.totalQuestions}</span>
-          <span class="badge badge-success" style="font-size:0.88rem;">${defusedCnt} / ${squads.length} đội gỡ thành công</span>
+          <span class="badge badge-amber" style="font-size:0.86rem;">${icon("bombModule", 14)} Kết quả Gỡ Bom • Câu ${st.questionIndex + 1}/${st.totalQuestions}</span>
+          <span class="badge badge-success" style="font-size:0.88rem;">${defusedCnt}/${squads.length} đội gỡ thành công</span>
         </div>
         <div class="stage-prompt">${formatRichText(q.prompt)}</div>
       </section>
@@ -1956,7 +1956,7 @@
           ` : ""}
           <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:12px;">
             <div style="font-weight:700; color:var(--text-secondary);">
-              Đã bỏ phiếu: <strong>${md.votesCast || 0} / ${md.eligibleVoters || 0}</strong> • Phiếu bỏ qua: <strong>${skipCnt}</strong>
+              Đã bỏ phiếu: <strong>${md.votesCast || 0}/${md.eligibleVoters || 0}</strong> • Phiếu bỏ qua: <strong>${skipCnt}</strong>
             </div>
             <button class="btn btn-purple" data-act="resolve_vote">${icon("checkCircle", 17)} Công bố kết quả bỏ phiếu</button>
           </div>
@@ -2017,13 +2017,13 @@
       ${reactorBarHtml}
       <section class="stage-question-card">
         <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
-          <span class="badge badge-purple" style="font-size:0.86rem;">Câu ${st.questionIndex + 1} / ${st.totalQuestions} • Nhiệm vụ Sửa Lò Phản Ứng</span>
+          <span class="badge badge-purple" style="font-size:0.86rem;">Câu ${st.questionIndex + 1}/${st.totalQuestions} • Nhiệm vụ Sửa Lò Phản Ứng</span>
           ${timerHtml}
         </div>
         <div class="stage-prompt">${formatRichText(q.prompt)}</div>
         <div class="stage-metrics-row">
           <div style="font-weight:800; font-size:0.95rem; color:var(--primary); display:inline-flex; align-items:center; gap:6px;" id="liveSubmittedLabel">
-            ${icon("users", 16)} ${totalSub} / ${st.playerCount} học sinh đã nộp (${pctSub}%)
+            ${icon("users", 16)} ${totalSub}/${st.playerCount} học sinh đã nộp (${pctSub}%)
           </div>
           <div class="progress-track"><div class="progress-fill" style="width:${pctSub}%;"></div></div>
         </div>
@@ -2251,7 +2251,7 @@
         <section class="gb-question-focus-modal">
           <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-              <span class="badge badge-teal" style="font-size:0.86rem;">${icon("glassBridge", 14)} Nhịp cầu ${st.questionIndex + 1} / ${st.totalQuestions}</span>
+              <span class="badge badge-teal" style="font-size:0.86rem;">${icon("glassBridge", 14)} Nhịp cầu ${st.questionIndex + 1}/${st.totalQuestions}</span>
               <div class="bridge-steps-strip">${stepDots}</div>
               ${survivalPills}
             </div>
@@ -2276,7 +2276,7 @@
           <div class="gb-question-focus-footer">
             <div style="flex:1; min-width:220px;">
               <div style="font-size:0.88rem; font-weight:800; color:var(--primary); margin-bottom:5px;" id="liveSubmittedLabel">
-                ${icon("users", 15)} Đã chọn ô kính: ${totalSub} / ${st.playerCount} học sinh (${pctSub}%)
+                ${icon("users", 15)} Đã chọn ô kính: ${totalSub}/${st.playerCount} học sinh (${pctSub}%)
               </div>
               <div class="progress-track" style="height:9px;"><div class="progress-fill" style="width:${pctSub}%;"></div></div>
             </div>
@@ -2817,7 +2817,7 @@
             ${renderMysticCardHtml(card, { showcase: true })}
           </div>
           <div class="tc-showcase-info-col">
-            <span class="tc-showcase-num">Tấm thẻ ${idx + 1} / ${TREASURE_CARDS.length} • ${escapeHtml(card.rarity)}</span>
+            <span class="tc-showcase-num">Tấm thẻ ${idx + 1}/${TREASURE_CARDS.length} • ${escapeHtml(card.rarity)}</span>
             <h2 class="tc-showcase-title">${escapeHtml(card.title)}</h2>
             <div class="tc-showcase-tag-pill">${escapeHtml(card.tag)}</div>
             <p class="tc-showcase-desc">${escapeHtml(card.detailDesc)}</p>
@@ -2829,7 +2829,7 @@
           </div>
         </div>
       `;
-      if (counterEl) counterEl.textContent = `${idx + 1} / ${TREASURE_CARDS.length}`;
+      if (counterEl) counterEl.textContent = `${idx + 1}/${TREASURE_CARDS.length}`;
       if (autoBtn) autoBtn.textContent = autoPlay ? "Tạm dừng tự chạy" : "Tự động trượt thẻ";
 
       document.querySelectorAll("[data-tc-dot]").forEach((d) => {
@@ -2880,7 +2880,7 @@
           <div class="tc-showcase-foot">
             <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
               <button type="button" class="btn btn-outline btn-sm" id="btnTcPrev" style="background:rgba(255,255,255,0.08); color:#fff; border-color:rgba(255,255,255,0.24);">← Thẻ trước</button>
-              <span id="tcShowcaseCounter" style="font-family:var(--font-mono); font-weight:800; color:#fde68a; min-width:48px; text-align:center;">1 / 6</span>
+              <span id="tcShowcaseCounter" style="font-family:var(--font-mono); font-weight:800; color:#fde68a; min-width:48px; text-align:center;">1/6</span>
               <button type="button" class="btn btn-outline btn-sm" id="btnTcNext" style="background:rgba(255,255,255,0.08); color:#fff; border-color:rgba(255,255,255,0.24);">Thẻ tiếp theo →</button>
               <button type="button" class="btn btn-outline btn-sm" id="btnTcAutoToggle" style="background:rgba(168,85,247,0.18); color:#e9d5ff; border-color:rgba(168,85,247,0.45);">Tạm dừng tự chạy</button>
             </div>
@@ -2943,7 +2943,7 @@
         <section class="tc-question-card">
           <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-              <span class="tc-badge-gold">${icon("treasureChest", 14)} Câu ${st.questionIndex + 1} / ${st.totalQuestions} • ${meta.label}</span>
+              <span class="tc-badge-gold">${icon("treasureChest", 14)} Câu ${st.questionIndex + 1}/${st.totalQuestions} • ${meta.label}</span>
               ${finalRuleBadge}
             </div>
             ${timerHtml}
@@ -2969,7 +2969,7 @@
           <div class="tc-question-footer">
             <div style="flex:1; min-width:220px;">
               <div style="font-size:0.9rem; font-weight:800; color:#fde68a; margin-bottom:6px; display:inline-flex; align-items:center; gap:6px;" id="liveSubmittedLabel">
-                ${icon("users", 16)} Đã nộp bài: ${totalSub} / ${st.playerCount} học sinh (${pctSub}%)
+                ${icon("users", 16)} Đã nộp bài: ${totalSub}/${st.playerCount} học sinh (${pctSub}%)
               </div>
               <div class="progress-track" style="background:rgba(255,255,255,0.12); height:9px;">
                 <div class="progress-fill" style="width:${pctSub}%; background:linear-gradient(90deg, #f59e0b, #a855f7);"></div>
@@ -3014,7 +3014,7 @@
           <div class="tc-pick-progress-bar">
             <div style="flex:1; min-width:220px;">
               <div style="font-size:0.92rem; font-weight:800; color:#fde68a; margin-bottom:6px;">
-                ${icon("magicCard", 16)} Đã rút Thẻ bài: <strong>${opened} / ${elig}</strong> học sinh (${pctOpen}%)
+                ${icon("magicCard", 16)} Đã rút Thẻ bài: <strong>${opened}/${elig}</strong> học sinh (${pctOpen}%)
               </div>
               <div class="progress-track" style="background:rgba(255,255,255,0.14); height:10px;">
                 <div class="progress-fill" style="width:${pctOpen}%; background:linear-gradient(90deg, #fbbf24, #34d399);"></div>
@@ -3086,8 +3086,8 @@
       ${twistBoardHtml}
       <section class="tc-question-card" style="padding:16px 22px; margin-bottom:14px;">
         <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
-          <span class="tc-badge-gold">${icon("treasureChest", 14)} Kết quả Câu ${st.questionIndex + 1} / ${st.totalQuestions}</span>
-          <span class="badge badge-success">${md.eligibleCount || 0} / ${st.playerCount} HS mở rương</span>
+          <span class="tc-badge-gold">${icon("treasureChest", 14)} Kết quả Câu ${st.questionIndex + 1}/${st.totalQuestions}</span>
+          <span class="badge badge-success">${md.eligibleCount || 0}/${st.playerCount} HS mở rương</span>
         </div>
         <div class="tc-stage-prompt" style="font-size:1.2rem; margin:8px 0 0;">${formatRichText(q.prompt)}</div>
       </section>
@@ -3103,7 +3103,7 @@
         <h3 style="margin:0 0 6px; font-size:1.22rem;">Học sinh đang trả lời trên điện thoại...</h3>
         <p style="margin:0 0 22px; color:var(--text-secondary); max-width:540px; margin-inline:auto;">
           Biểu đồ sẽ tự động tổng hợp ngay khi tất cả học sinh nộp xong, hoặc khi giáo viên bấm Kết thúc.
-          Đã nhận <strong>${totalSub} / ${st.playerCount}</strong> bài nộp.
+          Đã nhận <strong>${totalSub}/${st.playerCount}</strong> bài nộp.
         </p>
         <div>
           <button class="btn btn-primary btn-lg" data-act="lock" style="min-width:190px;">
@@ -3411,7 +3411,7 @@
                       <td style="font-family:var(--font-mono); font-weight:800;">#${p.rank}</td>
                       <td style="font-weight:700; display:flex; align-items:center; gap:9px;">${avatarBadge(p.name, p.avatar, 28)} <span>${escapeHtml(p.name)}</span></td>
                       <td>${escapeHtml(p.className || "-")}</td>
-                      <td>${p.correctCount} / ${st.totalQuestions}</td>
+                      <td>${p.correctCount}/${st.totalQuestions}</td>
                       <td style="font-family:var(--font-mono); font-weight:800; color:var(--primary);">${fmtScore(p.score)}</td>
                     </tr>
                   `
@@ -3460,7 +3460,7 @@
               <div class="u246-race-wrap" style="text-align:left;">
                 <div class="u246-race-head">
                   <strong>Đua top trực tiếp (Top ${topRace.length})</strong>
-                  <span class="u246-race-sub">Câu ${st.questionIndex + 1} / ${st.totalQuestions}</span>
+                  <span class="u246-race-sub">Câu ${st.questionIndex + 1}/${st.totalQuestions}</span>
                 </div>
                 <div class="u246-race-board" id="u246RaceBoard" style="height:${raceH}px;"></div>
               </div>
@@ -3503,7 +3503,7 @@
                     <td style="font-family:var(--font-mono); font-weight:800;">#${p.rank}</td>
                     <td style="font-weight:700; display:flex; align-items:center; gap:9px;">${avatarBadge(p.name, p.avatar, 28)} <span>${escapeHtml(p.name)}</span></td>
                     <td>${escapeHtml(p.className || "-")}</td>
-                    <td>${p.correctCount} / ${st.totalQuestions}</td>
+                    <td>${p.correctCount}/${st.totalQuestions}</td>
                     <td style="font-family:var(--font-mono); font-weight:800; color:var(--primary);">${fmtScore(p.score)}</td>
                   </tr>
                 `

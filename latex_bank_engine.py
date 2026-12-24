@@ -69,14 +69,60 @@ def compute_latex_hash(latex: str) -> str:
     return hashlib.md5(compact.encode("utf-8")).hexdigest()[:16]
 
 
+_SPECIAL_END_PUNCT_RE = re.compile(r"(?:[.?!;:…]|\\(?:ldots|dots|cdots))\s*$")
+
+
+def _option_has_special_end_punct(raw_opt: str) -> bool:
+    s = re.sub(r"\\True\b\s*", "", str(raw_opt or "")).strip()
+    if not s:
+        return False
+    s = re.sub(r"<[^>]+>", "", s).strip()
+    s = re.sub(r"""["'”’»)\]}]+$""", "", s).strip()
+    if s.endswith("$"):
+        inner = re.sub(r"""["'”’»)\]}]+$""", "", s[:-1].strip()).strip()
+        return bool(_SPECIAL_END_PUNCT_RE.search(inner))
+    return bool(_SPECIAL_END_PUNCT_RE.search(s))
+
+
+def ensure_dotex_in_raw_latex(raw_tex: str) -> str:
+    """
+    Automatically insert `\\def\\dotEX{}` right after `\\begin{ex}` when any \\choice or \\choiceTF
+    option/statement ends with special punctuation (`.`, `!`, `?`, `;`, `:`, `…`, `\\ldots`, `\\dots`).
+    """
+    s = str(raw_tex or "").strip()
+    if not s or re.search(r"\\def\\dotEX\b", s):
+        return s
+    body = re.split(r"\\loigiai\b", strip_latex_comments(s), maxsplit=1)[0]
+    m_cmd = re.search(r"\\choiceTF(?:t|fix)?\b|\\choice(?:fix|t)?\b", body)
+    if not m_cmd:
+        return s
+    p = skip_ws(body, m_cmd.end())
+    while p < len(body) and body[p] in "*!":
+        p = skip_ws(body, p + 1)
+    while p < len(body) and body[p] == "[":
+        _, p = read_balanced(body, p, "[", "]")
+        p = skip_ws(body, p)
+    needs_dotex = False
+    for _ in range(4):
+        arg, p = read_balanced(body, p, "{", "}")
+        if arg is None:
+            break
+        if _option_has_special_end_punct(arg):
+            needs_dotex = True
+            break
+    if not needs_dotex:
+        return s
+    return re.sub(r"^(\\begin\{(?:ex|bt)\}(?:\[[^\]]*\])?)", r"\1\\def\\dotEX{}", s, count=1)
+
+
 def ensure_wrapped_ex_block(raw_tex: str, qtype_hint: str = "") -> str:
-    """Ensure a single question's LaTeX is wrapped in \\begin{ex}...\\end{ex} (including essay questions)."""
+    """Ensure a single question's LaTeX is wrapped in \\begin{ex}...\\end{ex} (including essay questions) with auto \\def\\dotEX{}."""
     s = str(raw_tex or "").strip()
     if not s:
         return ""
-    if re.search(r"\\begin\{(?:ex|bt)\}", s):
-        return s
-    return f"\\begin{{ex}}\n{s}\n\\end{{ex}}"
+    if not re.search(r"\\begin\{(?:ex|bt)\}", s):
+        s = f"\\begin{{ex}}\n{s}\n\\end{{ex}}"
+    return ensure_dotex_in_raw_latex(s)
 
 
 def extract_raw_ex_blocks(raw_tex: str) -> list[str]:
@@ -178,6 +224,7 @@ def parse_latex_bank_blocks(raw_tex: str, compile_tikz: bool = True) -> dict:
         if block.startswith("["):
             _, rest_pos = read_balanced(block, 0, "[", "]")
             block = block[rest_pos:].strip()
+        block = re.sub(r"^\\def\\dotEX\s*\{[^}]*\}\s*", "", block).strip()
 
         missing_imgs: list[str] = []
         explanation_html = ""
@@ -332,17 +379,18 @@ def parse_latex_bank_blocks(raw_tex: str, compile_tikz: bool = True) -> dict:
             preview["answer"] = clean_latex_fragment(essay_answer, tikz_tokens, missing_imgs) if essay_answer else ""
             answer_summary = f"ĐS: {clean_short_answer_value(essay_answer)[:24]}" if essay_answer else ("Tự luận (bt)" if env_name == "bt" else "Tự luận")
 
+        norm_tex = ensure_dotex_in_raw_latex(orig_tex)
         items_out.append({
-            "latex": orig_tex,
+            "latex": norm_tex,
             "qtype": qtype,
             "exTag": meta["exTag"],
             "gradeHint": meta["gradeHint"],
             "levelHint": meta["levelHint"],
-            "contextHint": detect_context_hint(orig_tex),
+            "contextHint": detect_context_hint(norm_tex),
             "hasSolution": has_sol,
             "hasTikz": has_tikz,
             "answerSummary": answer_summary,
-            "contentHash": compute_latex_hash(orig_tex),
+            "contentHash": compute_latex_hash(norm_tex),
             "missingImages": sorted(set(missing_imgs)),
             "preview": preview,
         })

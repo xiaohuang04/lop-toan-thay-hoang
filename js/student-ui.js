@@ -1,4 +1,4 @@
-import { api } from './api.js?v=20261218g';
+import { api } from './api.js?v=20261224c';
 import {
   escapeHtml,
   escapeAttr,
@@ -8,7 +8,7 @@ import {
   parseVnDateTime,
   getDeadlineStatus,
 } from './exam-engine.js?v=20261218b';
-import { renderFeedList, bindFeedEvents, openPdfViewerModal } from './classroom-feed.js?v=20261221e';
+import { renderFeedList, bindFeedEvents, openPdfViewerModal } from './classroom-feed.js?v=20261224m';
 
 function formatVnd(amount) {
   const n = Math.max(0, Math.round(Number(amount) || 0));
@@ -35,6 +35,9 @@ export function createStudentController({ rootEl, examRunner, uiHelpers, onUserU
   const state = {
     subTab: 'feed', // 'feed' | 'exam' | 'tuition'
     feedSearch: '',
+    feedLimit: 10,
+    asgLimit: 12,
+    historyLimit: 15,
     data: {
       user: null,
       assignments: [],
@@ -212,6 +215,7 @@ export function createStudentController({ rootEl, examRunner, uiHelpers, onUserU
           isAdmin: false,
           assignments: state.data.assignments || [],
           exams: Object.values(state.data.examsById || {}),
+          limit: state.feedSearch.trim() ? 0 : state.feedLimit,
           emptyTitle: posts.length ? 'Không tìm thấy bài viết phù hợp' : 'Chưa có bài giảng hoặc tài liệu nào',
           emptyText: posts.length
             ? 'Thử nhập từ khóa khác hoặc xóa ô tìm kiếm.'
@@ -405,10 +409,12 @@ export function createStudentController({ rootEl, examRunner, uiHelpers, onUserU
         </div>
       `;
     }
+    const visibleAsgs = assignments.slice(0, state.asgLimit);
+    const remAsgs = Math.max(0, assignments.length - visibleAsgs.length);
 
     return `
       <div class="exam-list">
-        ${assignments
+        ${visibleAsgs
           .map((asg) => {
             const isExternal = asg.submissionMode === 'external_link';
             const asgType = asg.assignmentType === 'test' ? 'test' : 'homework';
@@ -564,11 +570,24 @@ export function createStudentController({ rootEl, examRunner, uiHelpers, onUserU
           })
           .join('')}
       </div>
+      ${
+        remAsgs > 0
+          ? `
+            <div class="list-load-more-wrap">
+              <button type="button" class="btn btn-secondary list-load-more-btn" id="btnStuLoadMoreAsgs">
+                Xem thêm bài tập (còn ${remAsgs} đề)
+              </button>
+            </div>
+          `
+          : ''
+      }
     `;
   }
 
   function renderHistorySection() {
     const { submissions } = state.data;
+    const visibleSubs = submissions.slice(0, state.historyLimit);
+    const remSubs = Math.max(0, submissions.length - visibleSubs.length);
     return `
       <div class="card" style="overflow-x:auto;">
         <table class="data-table">
@@ -586,7 +605,7 @@ export function createStudentController({ rootEl, examRunner, uiHelpers, onUserU
             ${
               submissions.length === 0
                 ? `<tr><td colspan="6" style="text-align:center; padding:36px; color:var(--text-muted);">Bạn chưa nộp bài thi nào.</td></tr>`
-                : submissions
+                : visibleSubs
                     .map((s) => {
                       const r = s.result || {};
                       const hasP4 = Boolean(r.part4 && Number(r.part4.total || 0) > 0);
@@ -612,6 +631,17 @@ export function createStudentController({ rootEl, examRunner, uiHelpers, onUserU
           </tbody>
         </table>
       </div>
+      ${
+        remSubs > 0
+          ? `
+            <div class="list-load-more-wrap">
+              <button type="button" class="btn btn-secondary list-load-more-btn" id="btnStuLoadMoreSubs">
+                Xem thêm lịch sử làm bài (còn ${remSubs} bài)
+              </button>
+            </div>
+          `
+          : ''
+      }
     `;
   }
 
@@ -637,9 +667,21 @@ export function createStudentController({ rootEl, examRunner, uiHelpers, onUserU
       });
     });
 
+    rootEl.querySelector('#btnStuLoadMoreAsgs')?.addEventListener('click', () => {
+      state.asgLimit += 12;
+      render();
+    });
+
+    rootEl.querySelector('#btnStuLoadMoreSubs')?.addEventListener('click', () => {
+      state.historyLimit += 15;
+      render();
+    });
+
     rootEl.querySelectorAll('[data-stu-goto-post]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const postId = btn.dataset.stuGotoPost;
+        const postIdx = (state.data.posts || []).findIndex((p) => p.id === postId);
+        if (postIdx >= state.feedLimit) state.feedLimit = postIdx + 5;
         state.subTab = 'feed';
         state.feedSearch = '';
         render();
@@ -660,6 +702,23 @@ export function createStudentController({ rootEl, examRunner, uiHelpers, onUserU
         isAdmin: false,
         onTakeAssignment: (asgId) => startAssignment(asgId),
         onReviewSubmission: (subId) => openSubmissionReview(subId),
+        onLoadMore: () => {
+          state.feedLimit += 10;
+          const listEl = rootEl.querySelector('#studentFeedList');
+          if (!listEl) return;
+          const filtered = filterPosts(state.data.posts || []);
+          listEl.innerHTML = renderFeedList({
+            posts: filtered,
+            isAdmin: false,
+            assignments: state.data.assignments || [],
+            exams: Object.values(state.data.examsById || {}),
+            limit: state.feedSearch.trim() ? 0 : state.feedLimit,
+            emptyTitle: 'Không tìm thấy bài viết phù hợp',
+            emptyText: 'Thử nhập từ khóa khác hoặc xóa ô tìm kiếm.',
+          });
+          wireStudentFeed(listEl);
+          renderMath(listEl);
+        },
       });
     };
 
@@ -716,10 +775,11 @@ export function createStudentController({ rootEl, examRunner, uiHelpers, onUserU
     const hasDraft = Boolean(myDraft && Number(myDraft.answeredCount || 0) > 0);
     const durationMins = Number(asg.durationMinutes || asg.exam.durationMinutes || 45);
     const totalQ =
+      Number(asg.exam.totalQuestions) ||
       (asg.exam.part1?.length || 0) +
-      (asg.exam.part2?.length || 0) +
-      (asg.exam.part3?.length || 0) +
-      (asg.exam.part4?.length || 0);
+        (asg.exam.part2?.length || 0) +
+        (asg.exam.part3?.length || 0) +
+        (asg.exam.part4?.length || 0);
 
     openModal({
       title: hasDraft ? 'Tiếp tục làm bài đang dở' : 'Xác nhận vào làm bài',
@@ -759,7 +819,7 @@ export function createStudentController({ rootEl, examRunner, uiHelpers, onUserU
                   <div class="stu-start-confirm-row">
                     <span class="stu-start-confirm-lbl">Tiến độ đã lưu</span>
                     <strong class="stu-start-confirm-val" style="color:var(--primary);">
-                      ${Number(myDraft.answeredCount || 0)} / ${Number(myDraft.totalCount || totalQ)} câu${myDraft.updatedAt ? ` • ${escapeHtml(formatDateTimeVN(myDraft.updatedAt))}` : ''}
+                      ${Number(myDraft.answeredCount || 0)}/${Number(myDraft.totalCount || totalQ)} câu${myDraft.updatedAt ? ` • ${escapeHtml(formatDateTimeVN(myDraft.updatedAt))}` : ''}
                     </strong>
                   </div>
                 `
@@ -792,15 +852,36 @@ export function createStudentController({ rootEl, examRunner, uiHelpers, onUserU
       `,
       onMount: (modalEl) => {
         modalEl.querySelector('#btnCancelStartExam')?.addEventListener('click', closeModal);
-        modalEl.querySelector('#btnConfirmStartExam')?.addEventListener('click', () => {
+        modalEl.querySelector('#btnConfirmStartExam')?.addEventListener('click', async () => {
+          const confirmBtn = modalEl.querySelector('#btnConfirmStartExam');
+          let fullExam = asg.exam;
+          let fullDraft = myDraft;
+          if (fullExam?.isSummary || fullDraft?.isSummary) {
+            if (confirmBtn) {
+              confirmBtn.disabled = true;
+              confirmBtn.textContent = 'Đang tải đề...';
+            }
+            try {
+              const detail = await api.getStudentAssignmentExam(asg.id);
+              fullExam = detail?.exam || fullExam;
+              fullDraft = !isTimed ? (detail?.draft || null) : null;
+            } catch (err) {
+              showToast(err.message || 'Không thể tải nội dung đề thi.', 'error');
+              if (confirmBtn) {
+                confirmBtn.disabled = false;
+                confirmBtn.textContent = hasDraft ? 'Làm tiếp' : 'Bắt đầu';
+              }
+              return;
+            }
+          }
           closeModal();
           clearOpenUnlockTimer();
           if (isStrictTest && document.documentElement.requestFullscreen && !document.fullscreenElement) {
             document.documentElement.requestFullscreen().catch(() => {});
           }
           state.inRunner = true;
-          examRunner.startTaking({
-            exam: asg.exam,
+          await examRunner.startTaking({
+            exam: fullExam,
             assignment: asg,
             studentId: u.id,
             studentName: u.fullName,
@@ -810,7 +891,7 @@ export function createStudentController({ rootEl, examRunner, uiHelpers, onUserU
             shuffle: Boolean(asg.shuffle),
             timedMode: isTimed,
             durationMinutes: durationMins,
-            initialDraft: myDraft,
+            initialDraft: fullDraft,
             onSaveDraft: !isTimed ? (draftPayload) => api.saveAssignmentDraft(asg.id, draftPayload) : null,
             onSubmitPersist: async ({ answers, result, elapsedSeconds, examSnapshot }) => {
               const res = await api.submitExam({
@@ -838,10 +919,20 @@ export function createStudentController({ rootEl, examRunner, uiHelpers, onUserU
     });
   }
 
-  function openSubmissionReview(subId) {
-    const sub = state.data.submissions.find((s) => s.id === subId);
+  async function openSubmissionReview(subId) {
+    let sub = state.data.submissions.find((s) => s.id === subId);
     if (!sub) return;
-    const exam = sub.examSnapshot || state.data.examsById?.[sub.examId];
+    let exam = sub.examSnapshot || state.data.examsById?.[sub.examId];
+    if (sub.isSummary || !exam || exam.isSummary) {
+      try {
+        const detail = await api.getSubmissionDetail(subId);
+        if (detail?.submission) sub = detail.submission;
+        if (detail?.exam) exam = detail.exam;
+      } catch (err) {
+        showToast(err.message || 'Không thể tải chi tiết bài làm.', 'error');
+        return;
+      }
+    }
     if (!exam) {
       showToast('Không tìm thấy dữ liệu đề thi gốc.', 'error');
       return;
@@ -849,7 +940,7 @@ export function createStudentController({ rootEl, examRunner, uiHelpers, onUserU
     const asg = state.data.assignments.find((a) => a.id === sub.assignmentId);
 
     state.inRunner = true;
-    examRunner.openReview({
+    await examRunner.openReview({
       exam,
       answers: sub.answers,
       result: sub.result,
@@ -890,6 +981,11 @@ export function createStudentController({ rootEl, examRunner, uiHelpers, onUserU
       state.feedSearch = '';
       await refresh();
       if (!goTuition && !goExam && ntf?.linkedPostId) {
+        const postIdx = (state.data.posts || []).findIndex((p) => p.id === ntf.linkedPostId);
+        if (postIdx >= state.feedLimit) {
+          state.feedLimit = postIdx + 5;
+          render();
+        }
         const postEl = rootEl.querySelector(`[data-post-id="${CSS.escape(ntf.linkedPostId)}"]`);
         if (postEl) {
           postEl.scrollIntoView({ behavior: 'smooth', block: 'center' });

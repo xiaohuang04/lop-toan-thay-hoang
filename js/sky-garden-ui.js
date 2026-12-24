@@ -1,9 +1,9 @@
 import { api } from './api.js?v=20261220o';
 import { escapeHtml, escapeAttr } from './exam-engine.js?v=20261127p';
-import { createSkyGarden3D } from './sky-garden-3d.js?v=20261220s';
+import { createSkyGarden3D } from './sky-garden-3d.js?v=20261224m';
 import { renderPlantAvatar } from './sky-garden-avatars.js?v=20261219a';
 import { renderCosmeticIcon } from './sky-garden-cosmetics-icons.js?v=20261220o';
-import { createHouseInteriorController } from './sky-garden-interior-ui.js?v=20261220t';
+import { createHouseInteriorController } from './sky-garden-interior-ui.js?v=20261224m';
 
 const STAGE_NAMES = ['Hạt mầm', 'Cây non', 'Đang ra nụ', 'Trưởng thành'];
 const CATEGORY_BADGE_MAP = {

@@ -1529,7 +1529,7 @@ export function createMathReviewController({ rootEl, uiHelpers, api, getUser, on
             ? `
               <div class="rv-score-banner ${qState.summary.percent >= 80 ? 'is-great' : 'is-review'}">
                 <div class="rv-score-main">
-                  <div class="rv-score-num">${qState.summary.score10} / 10đ</div>
+                  <div class="rv-score-num">${qState.summary.score10}/10đ</div>
                   <div>
                     <strong>Hoàn thành bài luyện nhanh ${escapeHtml(lesson.code)}!</strong>
                     <div class="rv-score-sub">Trả lời đúng <strong>${qState.summary.correctItems}/${qState.summary.totalItems}</strong> ý chấm điểm • Tiến độ đã lưu tự động trên thiết bị.</div>

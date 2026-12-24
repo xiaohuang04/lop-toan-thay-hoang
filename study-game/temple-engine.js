@@ -658,7 +658,7 @@
       <div class="tp-gv-bar">
         <div class="tp-gv-left">
           <span class="tp-gv-tag">XEM TRƯỚC GV</span>
-          <span class="tp-gv-pos">Câu <strong>${state.currentIndex + 1}</strong> / ${PACK.questions.length} · ${MATH.escapeHtml(st.name)}</span>
+          <span class="tp-gv-pos">Câu <strong>${state.currentIndex + 1}</strong>/${PACK.questions.length} · ${MATH.escapeHtml(st.name)}</span>
         </div>
         <div class="tp-gv-doors">
           ${PACK.stages
@@ -767,7 +767,7 @@
       <section class="tp-splash">
         <div class="tp-splash-card">
           <div class="tp-splash-icon">${ART.icon(ico, 28)}</div>
-          <div class="tp-kicker">CỬA 0${st.number} / 0${PACK.stages.length}</div>
+          <div class="tp-kicker">CỬA 0${st.number}/0${PACK.stages.length}</div>
           <h2 class="tp-splash-title">${MATH.escapeHtml(st.name)}</h2>
           <div class="tp-brief-box">
             <p class="tp-brief-line">${br.text}</p>
@@ -813,7 +813,7 @@
         <div class="tp-stage-card ${state.shakeCard ? "is-shaking" : ""}">
           <div class="tp-stage-head">
             <span class="tp-stage-loc">${MATH.escapeHtml(st.name)}</span>
-            <span class="tp-stage-count">${qInStage} / ${stQs.length}</span>
+            <span class="tp-stage-count">${qInStage}/${stQs.length}</span>
           </div>
 
           <div class="tp-problem-sheet ${figureHtml ? "has-figure" : ""}">
@@ -1006,7 +1006,7 @@
             <h2 class="tp-outcome-h">${outcomeTitle}</h2>
             <p class="tp-outcome-p">${outcomeDesc}</p>
           </div>
-          <div class="tp-v-score">${scores.totalEarned.toFixed(2)}<span> / ${scores.totalMax.toFixed(2)}đ</span></div>
+          <div class="tp-v-score">${scores.totalEarned.toFixed(2)}<span>/${scores.totalMax.toFixed(2)}đ</span></div>
           <div class="tp-v-meta">Thời gian ${formatTime(state.elapsedSec)} · Hoàn thành ${scores.totalSolved}/${scores.totalQuestions} câu</div>
         </div>
 

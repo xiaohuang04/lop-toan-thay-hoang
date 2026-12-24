@@ -87,6 +87,86 @@ function makeTvScreenTexture(isOn = true) {
   return tex;
 }
 
+const MATH_BOOK_SPINES = [
+  { title: 'GIẢI TÍCH 12', sym: '∫', bg: '#1e3a5f', accent: '#fbbf24', vol: '12' },
+  { title: 'HÌNH HỌC OXYZ', sym: '⊥', bg: '#7f1d1d', accent: '#fde68a', vol: '12' },
+  { title: 'ĐẠI SỐ 10', sym: '∑', bg: '#14532d', accent: '#bbf7d0', vol: '10' },
+  { title: 'TÍCH PHÂN', sym: 'dx', bg: '#312e81', accent: '#c7d2fe', vol: 'II' },
+  { title: 'XÁC SUẤT', sym: 'P', bg: '#7c2d12', accent: '#fed7aa', vol: '11' },
+  { title: 'LƯỢNG GIÁC', sym: 'sin', bg: '#134e4a', accent: '#99f6e4', vol: '11' },
+  { title: 'TỔ HỢP', sym: 'C', bg: '#581c87', accent: '#e9d5ff', vol: '10' },
+  { title: 'SỐ PHỨC', sym: 'i²', bg: '#1e293b', accent: '#38bdf8', vol: 'IV' },
+  { title: 'MŨ & LOGARIT', sym: 'ln', bg: '#713f12', accent: '#fef08a', vol: '11' },
+  { title: 'KHẢO SÁT HÀM', sym: "f'", bg: '#831843', accent: '#fbcfe8', vol: '12' },
+  { title: 'ĐẠO HÀM', sym: '∂', bg: '#0c4a6e', accent: '#bae6fd', vol: '11' },
+  { title: 'KHÔNG GIAN', sym: '△', bg: '#064e3b', accent: '#a7f3d0', vol: '11' },
+  { title: 'VECTƠ 10', sym: '→', bg: '#4c1d95', accent: '#ddd6fe', vol: '10' },
+  { title: 'GIỚI HẠN', sym: '∞', bg: '#9a3412', accent: '#ffedd5', vol: '11' },
+  { title: 'CẤP SỐ', sym: 'uₙ', bg: '#1e40af', accent: '#bfdbfe', vol: '11' },
+  { title: 'NGUYÊN HÀM', sym: 'F', bg: '#881337', accent: '#fecdd3', vol: '12' },
+  { title: 'THỐNG KÊ', sym: 'σ', bg: '#115e59', accent: '#ccfbf1', vol: '12' },
+  { title: 'BẤT ĐẲNG THỨC', sym: '≥', bg: '#3f3f46', accent: '#fde047', vol: '★' },
+  { title: 'PHƯƠNG TRÌNH', sym: 'x', bg: '#166534', accent: '#dcfce7', vol: 'I' },
+  { title: 'TOÁN OLYMPIC', sym: 'π', bg: '#701a75', accent: '#f5d0fe', vol: '★' },
+  { title: 'TOẠ ĐỘ OXY', sym: 'O', bg: '#0369a1', accent: '#e0f2fe', vol: '10' },
+  { title: 'MẶT CẦU', sym: 'R', bg: '#92400e', accent: '#fef3c7', vol: '12' },
+];
+
+function makeMathBookSpineTexture(spec) {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 384;
+  const ctx = c.getContext('2d');
+
+  // Editorial matte cloth hardcover base
+  ctx.fillStyle = spec.bg;
+  ctx.fillRect(0, 0, 128, 384);
+
+  // Subtle side edge crease shading for realistic book spine depth
+  ctx.fillStyle = 'rgba(0,0,0,0.22)';
+  ctx.fillRect(0, 0, 10, 384);
+  ctx.fillRect(118, 0, 10, 384);
+  ctx.fillStyle = 'rgba(255,255,255,0.08)';
+  ctx.fillRect(10, 0, 6, 384);
+
+  // Classic gold/cream decorative top & bottom spine bands
+  ctx.fillStyle = spec.accent;
+  ctx.fillRect(14, 24, 100, 5);
+  ctx.fillRect(14, 34, 100, 2);
+  ctx.fillRect(14, 348, 100, 2);
+  ctx.fillRect(14, 355, 100, 5);
+
+  // Math symbol emblem at top
+  ctx.fillStyle = spec.accent;
+  ctx.font = '800 34px Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(spec.sym, 64, 68);
+
+  // Crisp vertical Vietnamese math book title
+  ctx.save();
+  ctx.translate(64, 206);
+  ctx.rotate(-Math.PI / 2);
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = '800 22px system-ui, -apple-system, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(spec.title, 0, 0, 204);
+  ctx.restore();
+
+  // Volume tag near bottom
+  ctx.fillStyle = 'rgba(255,255,255,0.16)';
+  ctx.fillRect(36, 314, 56, 24);
+  ctx.fillStyle = spec.accent;
+  ctx.font = '700 16px system-ui, sans-serif';
+  ctx.fillText(spec.vol, 64, 326);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
 export function buildAllRoomInteriors({ scene, mats, registerHit }) {
   const { oakMat, darkWalnutMat, brassMat, whiteMat, mullionMat } = mats;
 
@@ -183,31 +263,37 @@ export function buildAllRoomInteriors({ scene, mats, registerHit }) {
   const kitchenGrp = new THREE.Group();
   scene.add(kitchenGrp);
 
-  // Ceramic tiled floor covering the Kitchen zone cleanly
+  // Ceramic tiled floor covering the Kitchen zone cleanly (with polygonOffset to prevent floor z-fighting!)
   const kFloor = new THREE.Mesh(
-    new THREE.PlaneGeometry(5.92, 6.42),
-    new THREE.MeshStandardMaterial({ map: makeKitchenTileTexture(), roughness: 0.42 })
+    new THREE.PlaneGeometry(5.84, 6.34),
+    new THREE.MeshStandardMaterial({
+      map: makeKitchenTileTexture(),
+      roughness: 0.42,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    })
   );
   kFloor.rotation.x = -Math.PI / 2;
-  kFloor.position.set(-6.0, 0.006, 2.75);
+  kFloor.position.set(-6.07, 0.012, 2.75);
   kFloor.receiveShadow = true;
   kitchenGrp.add(kFloor);
 
-  // --- 1A. TỦ LẠNH 2 CÁNH HIỆN ĐẠI (at West wall x = -8.42, z = 0.45) ---
+  // --- 1A. TỦ LẠNH 2 CÁNH HIỆN ĐẠI (at West wall x = -8.42, z = 0.45 — strictly non-overlapping shell panels!) ---
   const fridge = new THREE.Group();
   fridge.position.set(-8.42, 0, 0.45);
   kitchenGrp.add(fridge);
 
-  const fShellBack = new THREE.Mesh(new THREE.BoxGeometry(0.10, 2.15, 1.12), steelMat);
-  fShellBack.position.set(-0.36, 1.075, 0);
   const fTop = new THREE.Mesh(new THREE.BoxGeometry(0.80, 0.08, 1.12), steelMat);
   fTop.position.set(0, 2.11, 0);
   const fBot = new THREE.Mesh(new THREE.BoxGeometry(0.80, 0.10, 1.12), steelMat);
   fBot.position.set(0, 0.05, 0);
-  const fSideL = new THREE.Mesh(new THREE.BoxGeometry(0.80, 2.15, 0.07), steelMat);
-  fSideL.position.set(0, 1.075, -0.525);
+  const fSideL = new THREE.Mesh(new THREE.BoxGeometry(0.80, 1.97, 0.07), steelMat);
+  fSideL.position.set(0, 1.085, -0.525);
   const fSideR = fSideL.clone();
   fSideR.position.z = 0.525;
+  const fShellBack = new THREE.Mesh(new THREE.BoxGeometry(0.10, 1.97, 0.98), steelMat);
+  fShellBack.position.set(-0.35, 1.085, 0);
   fridge.add(fShellBack, fTop, fBot, fSideL, fSideR);
 
   // Illuminated white interior with glass shelves & real food items inside!
@@ -351,10 +437,10 @@ export function buildAllRoomInteriors({ scene, mats, registerHit }) {
   const ovenPanel = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.60, 0.76), darkSteelMat);
   ovenPanel.position.set(0, 0.30, 0);
   const ovenWin = new THREE.Mesh(
-    new THREE.BoxGeometry(0.058, 0.36, 0.54),
+    new THREE.BoxGeometry(0.016, 0.36, 0.54),
     new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.15, metalness: 0.4 })
   );
-  ovenWin.position.set(0.005, 0.32, 0);
+  ovenWin.position.set(0.032, 0.32, 0);
   const ovenHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.58, 8), steelMat);
   ovenHandle.rotation.x = Math.PI / 2;
   ovenHandle.position.set(0.06, 0.54, 0);
@@ -426,8 +512,8 @@ export function buildAllRoomInteriors({ scene, mats, registerHit }) {
 
   const dcBoxTop = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.05, 1.18), cabCreamMat);
   dcBoxTop.position.set(0, 0.78, 0);
-  const dcSideL = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.80, 0.05), cabCreamMat);
-  dcSideL.position.set(0, 0.40, -0.565);
+  const dcSideL = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.755, 0.05), cabCreamMat);
+  dcSideL.position.set(0, 0.3775, -0.565);
   const dcSideR = dcSideL.clone();
   dcSideR.position.z = 0.565;
   dishCabGrp.add(dcBoxTop, dcSideL, dcSideR);
@@ -470,20 +556,20 @@ export function buildAllRoomInteriors({ scene, mats, registerHit }) {
   dishCabL.position.set(0.24, 0.40, -0.57);
   const dcLeafL = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.78, 0.56), cabCreamMat);
   dcLeafL.position.set(0, 0, 0.28);
-  const dcGlassL = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.56, 0.38), glassMat);
-  dcGlassL.position.set(0.004, 0, 0.28);
+  const dcGlassL = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.56, 0.38), glassMat);
+  dcGlassL.position.set(0.025, 0, 0.28);
   const dcKnobL = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 8), brassMat);
-  dcKnobL.position.set(0.04, -0.22, 0.50);
+  dcKnobL.position.set(0.045, -0.22, 0.50);
   dishCabL.add(dcLeafL, dcGlassL, dcKnobL);
 
   const dishCabR = new THREE.Group();
   dishCabR.position.set(0.24, 0.40, 0.57);
   const dcLeafR = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.78, 0.56), cabCreamMat);
   dcLeafR.position.set(0, 0, -0.28);
-  const dcGlassR = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.56, 0.38), glassMat);
-  dcGlassR.position.set(0.004, 0, -0.28);
+  const dcGlassR = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.56, 0.38), glassMat);
+  dcGlassR.position.set(0.025, 0, -0.28);
   const dcKnobR = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 8), brassMat);
-  dcKnobR.position.set(0.04, -0.22, -0.50);
+  dcKnobR.position.set(0.045, -0.22, -0.50);
   dishCabR.add(dcLeafR, dcGlassR, dcKnobR);
 
   dishCabGrp.add(dishCabL, dishCabR);
@@ -522,10 +608,10 @@ export function buildAllRoomInteriors({ scene, mats, registerHit }) {
   dwDoorPivot.position.set(-8.01, 0.09, 4.65);
   const dwPanel = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.74, 0.76), steelMat);
   dwPanel.position.set(0, 0.37, 0);
-  const dwCtrlStrip = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.11, 0.72), darkSteelMat);
-  dwCtrlStrip.position.set(0.005, 0.66, 0);
-  const dwLed = new THREE.Mesh(new THREE.BoxGeometry(0.062, 0.035, 0.14), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
-  dwLed.position.set(0.008, 0.66, 0);
+  const dwCtrlStrip = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.11, 0.72), darkSteelMat);
+  dwCtrlStrip.position.set(0.032, 0.66, 0);
+  const dwLed = new THREE.Mesh(new THREE.BoxGeometry(0.010, 0.035, 0.14), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+  dwLed.position.set(0.043, 0.66, 0);
   const dwHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.44, 8), darkSteelMat);
   dwHandle.rotation.x = Math.PI / 2;
   dwHandle.position.set(0.055, 0.56, 0);
@@ -717,16 +803,16 @@ export function buildAllRoomInteriors({ scene, mats, registerHit }) {
   wardGrp.position.set(-5.75, 0, -1.08);
   bedRoom.add(wardGrp);
 
-  const wBack = new THREE.Mesh(new THREE.BoxGeometry(1.76, 2.32, 0.08), darkWalnutMat);
-  wBack.position.set(0, 1.16, 0.34);
   const wTop = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.08, 0.74), darkWalnutMat);
   wTop.position.set(0, 2.28, 0);
   const wBot = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.08, 0.74), darkWalnutMat);
   wBot.position.set(0, 0.04, 0);
-  const wSideL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.32, 0.74), darkWalnutMat);
+  const wSideL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.16, 0.74), darkWalnutMat);
   wSideL.position.set(-0.84, 1.16, 0);
   const wSideR = wSideL.clone();
   wSideR.position.x = 0.84;
+  const wBack = new THREE.Mesh(new THREE.BoxGeometry(1.60, 2.16, 0.08), darkWalnutMat);
+  wBack.position.set(0, 1.16, 0.33);
   // Hanging clothes rod + colorful shirts & jackets inside wardrobe!
   const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1.62, 8), steelMat);
   rod.rotation.z = Math.PI / 2;
@@ -922,16 +1008,16 @@ export function buildAllRoomInteriors({ scene, mats, registerHit }) {
   showcaseGrp.rotation.y = Math.PI; // Faces West into Library!
   libGrp.add(showcaseGrp);
 
-  const cabBack = new THREE.Mesh(new THREE.BoxGeometry(0.10, 2.52, 2.68), darkWalnutMat);
-  cabBack.position.set(-0.28, 1.26, 0);
-  const cabTop = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.09, 2.74), darkWalnutMat);
+  const cabTop = new THREE.Mesh(new THREE.BoxGeometry(0.70, 0.09, 2.74), darkWalnutMat);
   cabTop.position.set(0.02, 2.52, 0);
   const cabBase = new THREE.Mesh(new THREE.BoxGeometry(0.70, 0.44, 2.74), darkWalnutMat);
   cabBase.position.set(0.02, 0.22, 0);
-  const cabSideL = new THREE.Mesh(new THREE.BoxGeometry(0.68, 2.52, 0.08), darkWalnutMat);
-  cabSideL.position.set(0.02, 1.26, -1.33);
+  const cabSideL = new THREE.Mesh(new THREE.BoxGeometry(0.68, 2.035, 0.08), darkWalnutMat);
+  cabSideL.position.set(0.02, 1.4575, -1.33);
   const cabSideR = cabSideL.clone();
   cabSideR.position.z = 1.33;
+  const cabBack = new THREE.Mesh(new THREE.BoxGeometry(0.10, 2.035, 2.58), darkWalnutMat);
+  cabBack.position.set(-0.27, 1.4575, 0);
   showcaseGrp.add(cabBack, cabTop, cabBase, cabSideL, cabSideR);
 
   [0.48, 1.16, 1.84].forEach((sy) => {
@@ -961,27 +1047,31 @@ export function buildAllRoomInteriors({ scene, mats, registerHit }) {
   const bsGrp = new THREE.Group();
   bsGrp.position.set(5.95, 0, -0.95);
   libGrp.add(bsGrp);
-  const bsBack = new THREE.Mesh(new THREE.BoxGeometry(2.45, 2.68, 0.08), darkWalnutMat);
-  bsBack.position.set(0, 1.34, 0.22);
   const bsSideL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.68, 0.46), darkWalnutMat);
   bsSideL.position.set(-1.19, 1.34, 0);
   const bsSideR = bsSideL.clone();
   bsSideR.position.x = 1.19;
+  const bsBack = new THREE.Mesh(new THREE.BoxGeometry(2.30, 2.62, 0.08), darkWalnutMat);
+  bsBack.position.set(0, 1.34, 0.20);
   bsGrp.add(bsBack, bsSideL, bsSideR);
 
-  const bookCols = [0xef4444, 0x3b82f6, 0x10b981, 0xf59e0b, 0x8b5cf6, 0xec4899, 0x0ea5e9, 0xd97706];
+  const bookPagesMat = new THREE.MeshStandardMaterial({ color: 0xf5f0e1, roughness: 0.85 });
+  const mathBookMatSets = MATH_BOOK_SPINES.map((spec) => {
+    const coverMat = new THREE.MeshStandardMaterial({ color: spec.bg, roughness: 0.68 });
+    const spineMat = new THREE.MeshStandardMaterial({ map: makeMathBookSpineTexture(spec), roughness: 0.52 });
+    // BoxGeometry faces: 0:+X, 1:-X, 2:+Y (top pages), 3:-Y, 4:+Z (back), 5:-Z (front spine facing Library!)
+    return [coverMat, coverMat, bookPagesMat, coverMat, coverMat, spineMat];
+  });
   [0.12, 0.62, 1.12, 1.62, 2.12, 2.64].forEach((sy, sIdx) => {
     const sh = new THREE.Mesh(new THREE.BoxGeometry(2.34, 0.05, 0.44), oakMat);
     sh.position.set(0, sy, 0);
     bsGrp.add(sh);
     if (sIdx < 5) {
       for (let b = 0; b < 11; b++) {
-        const bh = 0.28 + ((b * 7 + sIdx * 3) % 4) * 0.04;
-        const bw = 0.14 + (b % 2) * 0.04;
-        const bk = new THREE.Mesh(
-          new THREE.BoxGeometry(bw, bh, 0.28),
-          new THREE.MeshStandardMaterial({ color: bookCols[(b + sIdx * 2) % bookCols.length], roughness: 0.65 })
-        );
+        const bh = 0.30 + ((b * 7 + sIdx * 3) % 4) * 0.038;
+        const bw = 0.145 + (b % 2) * 0.032;
+        const matSet = mathBookMatSets[(b + sIdx * 5) % mathBookMatSets.length];
+        const bk = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, 0.28), matSet);
         bk.position.set(-0.98 + b * 0.195, sy + 0.025 + bh / 2, 0.02);
         bsGrp.add(bk);
       }
@@ -1114,12 +1204,12 @@ export function buildAllRoomInteriors({ scene, mats, registerHit }) {
   const alCab = new THREE.Group();
   alCab.position.set(8.48, 0, 2.75);
   craftRoom.add(alCab);
-  const acBack = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.15, 1.65), darkWalnutMat);
-  acBack.position.set(0.32, 1.075, 0);
   const acTop = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.07, 1.65), darkWalnutMat);
   acTop.position.set(0, 2.12, 0);
   const acBot = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.07, 1.65), darkWalnutMat);
   acBot.position.set(0, 0.035, 0);
+  const acBack = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.015, 1.61), darkWalnutMat);
+  acBack.position.set(0.30, 1.0775, 0);
   alCab.add(acBack, acTop, acBot);
 
   [0.65, 1.20, 1.72].forEach((sy, rowIdx) => {
@@ -1140,16 +1230,16 @@ export function buildAllRoomInteriors({ scene, mats, registerHit }) {
   acDoorL.position.set(-0.32, 1.075, -0.80);
   const acLeafL = new THREE.Mesh(new THREE.BoxGeometry(0.04, 2.04, 0.78), oakMat);
   acLeafL.position.set(0, 0, 0.39);
-  const acGlassL = new THREE.Mesh(new THREE.BoxGeometry(0.048, 1.55, 0.56), glassMat);
-  acGlassL.position.set(-0.005, 0.06, 0.39);
+  const acGlassL = new THREE.Mesh(new THREE.BoxGeometry(0.012, 1.55, 0.56), glassMat);
+  acGlassL.position.set(-0.026, 0.06, 0.39);
   acDoorL.add(acLeafL, acGlassL);
 
   const acDoorR = new THREE.Group();
   acDoorR.position.set(-0.32, 1.075, 0.80);
   const acLeafR = new THREE.Mesh(new THREE.BoxGeometry(0.04, 2.04, 0.78), oakMat);
   acLeafR.position.set(0, 0, -0.39);
-  const acGlassR = new THREE.Mesh(new THREE.BoxGeometry(0.048, 1.55, 0.56), glassMat);
-  acGlassR.position.set(-0.005, 0.06, -0.39);
+  const acGlassR = new THREE.Mesh(new THREE.BoxGeometry(0.012, 1.55, 0.56), glassMat);
+  acGlassR.position.set(-0.026, 0.06, -0.39);
   acDoorR.add(acLeafR, acGlassR);
   alCab.add(acDoorL, acDoorR);
   animRefs.alchemyCabL = acDoorL;
@@ -1214,10 +1304,10 @@ export function buildAllRoomInteriors({ scene, mats, registerHit }) {
   sofaGrp.position.set(0, 0, 4.35);
   const sofaMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.85 });
   const cushionMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.85 });
-  const sBase = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.32, 0.88), sofaMat);
+  const sBase = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.32, 0.86), sofaMat);
   sBase.position.y = 0.24;
-  const sBack = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.58, 0.22), sofaMat);
-  sBack.position.set(0, 0.62, 0.34);
+  const sBack = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.58, 0.22), sofaMat);
+  sBack.position.set(0, 0.62, 0.33);
   const sArmL = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.48, 0.88), sofaMat);
   sArmL.position.set(-1.08, 0.42, 0);
   const sArmR = sArmL.clone();
@@ -1238,11 +1328,11 @@ export function buildAllRoomInteriors({ scene, mats, registerHit }) {
   const tvTexOff = makeTvScreenTexture(false);
   const tvScreenMat = new THREE.MeshBasicMaterial({ map: tvTexOn });
   const tvGrp = new THREE.Group();
-  tvGrp.position.set(2.86, 1.56, 3.85);
+  tvGrp.position.set(2.825, 1.56, 3.85);
   tvGrp.rotation.y = -Math.PI / 2;
   const tvBezel = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.98, 0.06), mullionMat);
   const tvScreen = new THREE.Mesh(new THREE.PlaneGeometry(1.62, 0.90), tvScreenMat);
-  tvScreen.position.z = 0.035;
+  tvScreen.position.z = 0.036;
   tvGrp.add(tvBezel, tvScreen);
   livingGrp.add(tvGrp);
   animRefs.tvScreenMat = tvScreenMat;

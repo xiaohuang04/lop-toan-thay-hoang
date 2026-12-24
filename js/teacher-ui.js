@@ -1,6 +1,7 @@
-import { api } from './api.js?v=20261218a';
+import { api } from './api.js?v=20261224c';
 import { MATH_CURRICULUM } from './curriculum-data.js?v=20261128a';
 import { renderExamThemePickerHtml, bindExamThemePicker } from './exam-themes.js?v=20261221e';
+import { buildExLatexQuestion, openExportExamTexModal } from './exam-tex-export.js?v=20261224l';
 import {
   extractTextFromPdfFile,
   renderPdfBase64ToPngDataUrl,
@@ -69,7 +70,7 @@ import {
   bindFeedEvents,
   openPostComposerModal,
   getTargetStudentsForAssignment,
-} from './classroom-feed.js?v=20261221e';
+} from './classroom-feed.js?v=20261224b';
 import {
   formatDateVNAdmin,
   getCurrentMonthKey,
@@ -97,7 +98,7 @@ import {
   bindK12ProgressAdminEvents,
 } from './k12-progress-admin.js?v=20261219e';
 import { mountAnimatedDropzone } from './ux-dropzone.js?v=20261124z2';
-import { attachJellyTabs, createSaveProgressBar } from './ux-effects.js?v=20261201a';
+import { attachJellyTabs, createSaveProgressBar } from './ux-effects.js?v=20261224a';
 import {
   normalizeImgKey,
   readImageFileAsDataUrl,
@@ -169,9 +170,14 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
       modelsSummary: [],
     },
     editingExam: null, // null | cloned exam draft
+    editingBaseline: null, // baseline hashes for surgical delta patching
     editorPartTab: 'part1', // 'part1' | 'part2' | 'part3'
     feedClassFilter: 'all',
     feedSearch: '',
+    feedLimit: 10,
+    examSearch: '',
+    examLimit: 15,
+    asgLimit: 15,
     subFilterAsg: 'all',
     subSearch: '',
     tuitionMonth: getCurrentMonthKey(),
@@ -188,9 +194,57 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
     inRunner: false,
   };
 
+  const fullExamCache = new Map();
+
+  async function ensureFullExam(examId) {
+    const existing = state.data.exams.find((e) => e.id === examId);
+    if (existing && !existing.isSummary) return existing;
+    if (fullExamCache.has(examId)) return fullExamCache.get(examId);
+    const res = await api.getAdminExam(examId);
+    const full = res?.exam;
+    if (full) fullExamCache.set(examId, full);
+    return full || existing || null;
+  }
+
+  async function openAdminSubmissionReview(subId, { asg = null, onExit } = {}) {
+    let sub = state.data.submissions.find((s) => s.id === subId);
+    let exam = state.data.exams.find((e) => e.id === sub?.examId);
+    if (!sub || sub.isSummary || !exam || exam.isSummary) {
+      try {
+        const detail = await api.getSubmissionDetail(subId);
+        if (detail?.submission) sub = detail.submission;
+        if (detail?.exam) exam = detail.exam;
+      } catch (err) {
+        showToast(err.message || 'Không thể tải chi tiết bài nộp.', 'error');
+        return;
+      }
+    }
+    if (!sub || !exam) {
+      showToast('Không tìm thấy đề gốc của bài nộp này.', 'error');
+      return;
+    }
+    state.inRunner = true;
+    await examRunner.openReview({
+      exam: sub.examSnapshot || exam,
+      answers: sub.answers,
+      result: sub.result,
+      submissionId: sub.id,
+      canRegradeEssay: true,
+      studentName: sub.studentName,
+      studentClass: sub.studentClass,
+      elapsedSeconds: sub.elapsedSeconds,
+      assignment: { title: sub.assignmentTitle, decorTheme: asg?.decorTheme || sub.decorTheme || '' },
+      onExit: onExit || (() => {
+        state.inRunner = false;
+        render();
+      }),
+    });
+  }
+
   async function refresh() {
     try {
       const res = await api.adminOverview();
+      fullExamCache.clear();
       state.data = {
         ...res,
         exams: res.exams || [],
@@ -527,6 +581,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
           exams: state.data.exams || [],
           students: state.data.students || [],
           submissions: state.data.submissions || [],
+          limit: state.feedSearch.trim() ? 0 : state.feedLimit,
           emptyTitle: posts.length ? 'Không tìm thấy bài viết phù hợp' : 'Chưa có bài đăng nào trong lớp học',
           emptyText: posts.length
             ? 'Thử chọn lớp khác hoặc đổi từ khóa tìm kiếm.'
@@ -539,8 +594,141 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
   // =========================================================
   // SUB-TAB 1: EXAMS MANAGEMENT
   // =========================================================
+  function filterAdminExams(exams) {
+    const q = state.examSearch.trim().toLowerCase();
+    if (!q) return exams;
+    return exams.filter((ex) => {
+      const hay = `${ex.title || ''} ${ex.code || ''} ${ex.subject || ''} ${ex.description || ''}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }
+
+  function renderExamsListHtml(filtered) {
+    const visible = state.examSearch.trim() ? filtered : filtered.slice(0, state.examLimit);
+    const remaining = Math.max(0, filtered.length - visible.length);
+    if (filtered.length === 0) {
+      return `<div class="card panel-card" style="text-align:center; padding:40px; color:var(--text-muted);">
+        ${
+          state.examSearch.trim()
+            ? 'Không tìm thấy đề thi nào khớp từ khóa tìm kiếm.'
+            : 'Chưa có đề thi nào. Nhấn <strong>"Nạp đề LaTeX"</strong> hoặc <strong>"+ Tạo đề thủ công"</strong> để bắt đầu.'
+        }
+      </div>`;
+    }
+    return `
+      ${visible
+        .map((ex) => {
+          const p1n = ex.partCounts?.part1 ?? (ex.part1?.length || 0);
+          const p2n = ex.partCounts?.part2 ?? (ex.part2?.length || 0);
+          const p3n = ex.partCounts?.part3 ?? (ex.part3?.length || 0);
+          const p4n = ex.partCounts?.part4 ?? (ex.part4?.length || 0);
+          const totalQ = Number(ex.totalQuestions) || p1n + p2n + p3n + p4n;
+          const missingNames = Array.isArray(ex.missingImageNames)
+            ? ex.missingImageNames
+            : ex.isSummary
+              ? []
+              : scanMissingImages(ex).uniqueNames;
+          const isPresOnly = Boolean(ex.presentationOnly);
+          const startNum = Math.max(1, Math.floor(Number(ex.startQuestionNumber) || 1));
+          return `
+            <article class="exam-card" style="cursor:default;">
+              <div class="exam-card-top">
+                <div>
+                  <h3 class="exam-card-title">${escapeHtml(ex.title)}</h3>
+                  ${ex.description ? `<p class="exam-card-desc">${escapeHtml(ex.description)}</p>` : ''}
+                </div>
+                <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; justify-content:flex-end;">
+                  ${
+                    isPresOnly
+                      ? `<span class="badge badge-p2">Chỉ trình chiếu${startNum > 1 ? ` • Từ Câu ${startNum}` : ''}</span>`
+                      : startNum > 1
+                        ? `<span class="badge badge-neutral">Từ Câu ${startNum}</span>`
+                        : ''
+                  }
+                  ${
+                    missingNames.length > 0
+                      ? `<span class="badge badge-warning" title="Thiếu ảnh: ${escapeAttr(missingNames.join(', '))}">⚠ Thiếu ${missingNames.length} ảnh</span>`
+                      : ''
+                  }
+                  <span class="badge badge-p1">${escapeHtml(ex.code || 'MĐ')}</span>
+                </div>
+              </div>
+
+              <div class="exam-card-badges">
+                <span class="badge badge-p1">Phần I: ${p1n} câu</span>
+                <span class="badge badge-p2">Phần II: ${p2n} câu</span>
+                <span class="badge badge-p3">Phần III: ${p3n} câu</span>
+                ${p4n > 0 ? `<span class="badge badge-neutral">Phần IV: ${p4n} câu</span>` : ''}
+                <span class="badge badge-neutral">${escapeHtml(ex.subject || 'Chưa phân môn')} • ${ex.durationMinutes} phút • ${totalQ} câu</span>
+              </div>
+
+              <div class="exam-card-footer" style="justify-content:flex-end;">
+                <div class="exam-card-icon-actions">
+                  ${
+                    isPresOnly
+                      ? `
+                        <button type="button" class="exam-act-icon-btn is-primary" data-present-exam-card="${ex.id}" data-tooltip="Trình chiếu" aria-label="Trình chiếu">
+                          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/>
+                          </svg>
+                        </button>
+                      `
+                      : `
+                        <button type="button" class="exam-act-icon-btn is-primary" data-assign-exam="${ex.id}" data-tooltip="Giao bài tập" aria-label="Giao bài tập">
+                          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>
+                          </svg>
+                        </button>
+                        <button type="button" class="exam-act-icon-btn is-secondary" data-present-exam-card="${ex.id}" data-tooltip="Trình chiếu" aria-label="Trình chiếu">
+                          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/>
+                          </svg>
+                        </button>
+                      `
+                  }
+                  <button type="button" class="exam-act-icon-btn is-secondary" data-export-exam-tex="${ex.id}" data-tooltip="Xuất file .tex" aria-label="Xuất file .tex">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M12 18v-6"/><polyline points="9 15 12 18 15 15"/>
+                    </svg>
+                  </button>
+                  <button type="button" class="exam-act-icon-btn is-secondary" data-edit-exam="${ex.id}" data-tooltip="Tinh chỉnh đề" aria-label="Tinh chỉnh đề">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>
+                    </svg>
+                  </button>
+                  <button type="button" class="exam-act-icon-btn is-secondary" data-preview-exam="${ex.id}" data-tooltip="Xem trước" aria-label="Xem trước">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>
+                    </svg>
+                  </button>
+                  <button type="button" class="exam-act-icon-btn is-danger" data-delete-exam="${ex.id}" data-tooltip="Xóa đề" aria-label="Xóa đề">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>
+                    </svg>
+                  </button>
+                </div>
+              </div>
+            </article>
+          `;
+        })
+        .join('')}
+      ${
+        remaining > 0
+          ? `
+            <div class="list-load-more-wrap">
+              <button type="button" class="btn btn-secondary list-load-more-btn" id="btnLoadMoreExams">
+                Xem thêm đề thi (còn ${remaining} đề)
+              </button>
+            </div>
+          `
+          : ''
+      }
+    `;
+  }
+
   function renderExamsSection() {
     const { exams } = state.data;
+    const filtered = filterAdminExams(exams);
     return `
       <div class="section-toolbar">
         <div style="display:flex; gap:10px; flex-wrap:wrap;">
@@ -555,97 +743,25 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
         </div>
       </div>
 
-      <div class="exam-list">
-        ${
-          exams.length === 0
-            ? `<div class="card panel-card" style="text-align:center; padding:40px; color:var(--text-muted);">
-                Chưa có đề thi nào. Nhấn <strong>"Nạp đề LaTeX"</strong> hoặc <strong>"+ Tạo đề thủ công"</strong> để bắt đầu.
-              </div>`
-            : exams
-                .map((ex) => {
-                  const p4n = ex.part4?.length || 0;
-                  const totalQ = (ex.part1?.length || 0) + (ex.part2?.length || 0) + (ex.part3?.length || 0) + p4n;
-                  const missingInfo = scanMissingImages(ex);
-                  const isPresOnly = Boolean(ex.presentationOnly);
-                  const startNum = Math.max(1, Math.floor(Number(ex.startQuestionNumber) || 1));
-                  return `
-                    <article class="exam-card" style="cursor:default;">
-                      <div class="exam-card-top">
-                        <div>
-                          <h3 class="exam-card-title">${escapeHtml(ex.title)}</h3>
-                          ${ex.description ? `<p class="exam-card-desc">${escapeHtml(ex.description)}</p>` : ''}
-                        </div>
-                        <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; justify-content:flex-end;">
-                          ${
-                            isPresOnly
-                              ? `<span class="badge badge-p2">Chỉ trình chiếu${startNum > 1 ? ` • Từ Câu ${startNum}` : ''}</span>`
-                              : startNum > 1
-                                ? `<span class="badge badge-neutral">Từ Câu ${startNum}</span>`
-                                : ''
-                          }
-                          ${
-                            missingInfo.uniqueNames.length > 0
-                              ? `<span class="badge badge-warning" title="Thiếu ảnh: ${escapeAttr(missingInfo.uniqueNames.join(', '))}">⚠ Thiếu ${missingInfo.uniqueNames.length} ảnh</span>`
-                              : ''
-                          }
-                          <span class="badge badge-p1">${escapeHtml(ex.code || 'MĐ')}</span>
-                        </div>
-                      </div>
+      ${
+        exams.length > 0
+          ? `
+            <div class="exam-bank-filter-bar">
+              <input
+                id="inpAdminExamSearch"
+                type="search"
+                class="input-control exam-bank-search"
+                placeholder="Tìm nhanh theo tên đề, mã đề, môn học..."
+                value="${escapeAttr(state.examSearch)}"
+              />
+              <span class="exam-bank-count-pill">${filtered.length}/${exams.length} đề thi</span>
+            </div>
+          `
+          : ''
+      }
 
-                      <div class="exam-card-badges">
-                        <span class="badge badge-p1">Phần I: ${ex.part1?.length || 0} câu</span>
-                        <span class="badge badge-p2">Phần II: ${ex.part2?.length || 0} câu</span>
-                        <span class="badge badge-p3">Phần III: ${ex.part3?.length || 0} câu</span>
-                        ${p4n > 0 ? `<span class="badge badge-neutral">Phần IV: ${p4n} câu</span>` : ''}
-                        <span class="badge badge-neutral">${escapeHtml(ex.subject || 'Chưa phân môn')} • ${ex.durationMinutes} phút • ${totalQ} câu</span>
-                      </div>
-
-                      <div class="exam-card-footer" style="justify-content:flex-end;">
-                        <div class="exam-card-icon-actions">
-                          ${
-                            isPresOnly
-                              ? `
-                                <button type="button" class="exam-act-icon-btn is-primary" data-present-exam-card="${ex.id}" data-tooltip="Trình chiếu" aria-label="Trình chiếu">
-                                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                    <rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/>
-                                  </svg>
-                                </button>
-                              `
-                              : `
-                                <button type="button" class="exam-act-icon-btn is-primary" data-assign-exam="${ex.id}" data-tooltip="Giao bài tập" aria-label="Giao bài tập">
-                                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                    <line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>
-                                  </svg>
-                                </button>
-                                <button type="button" class="exam-act-icon-btn is-secondary" data-present-exam-card="${ex.id}" data-tooltip="Trình chiếu" aria-label="Trình chiếu">
-                                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                    <rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/>
-                                  </svg>
-                                </button>
-                              `
-                          }
-                          <button type="button" class="exam-act-icon-btn is-secondary" data-edit-exam="${ex.id}" data-tooltip="Tinh chỉnh đề" aria-label="Tinh chỉnh đề">
-                            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                              <path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>
-                            </svg>
-                          </button>
-                          <button type="button" class="exam-act-icon-btn is-secondary" data-preview-exam="${ex.id}" data-tooltip="Xem trước" aria-label="Xem trước">
-                            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>
-                            </svg>
-                          </button>
-                          <button type="button" class="exam-act-icon-btn is-danger" data-delete-exam="${ex.id}" data-tooltip="Xóa đề" aria-label="Xóa đề">
-                            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                              <polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>
-                            </svg>
-                          </button>
-                        </div>
-                      </div>
-                    </article>
-                  `;
-                })
-                .join('')
-        }
+      <div class="exam-list" id="adminExamList">
+        ${renderExamsListHtml(filtered)}
       </div>
     `;
   }
@@ -690,8 +806,115 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
-  function openEditExamEditor(examId) {
-    const found = state.data.exams.find((e) => e.id === examId);
+  function extractEditorMetaSnapshot(ex) {
+    return {
+      title: String(ex?.title || '').trim(),
+      subject: String(ex?.subject || '').trim(),
+      code: String(ex?.code || '').trim(),
+      durationMinutes: Math.max(1, Number(ex?.durationMinutes) || 45),
+      description: String(ex?.description || '').trim(),
+      presentationOnly: Boolean(ex?.presentationOnly),
+      startQuestionNumber: Math.max(1, Math.floor(Number(ex?.startQuestionNumber) || 1)),
+      scoring: ex?.scoring || {
+        part1PerQuestion: 0.25,
+        part2Progressive: [0, 0.1, 0.25, 0.5, 1.0],
+        part3PerQuestion: 0.5,
+      },
+    };
+  }
+
+  function stripTransientQuestionKeys(q) {
+    if (!q || typeof q !== 'object') return q;
+    const out = {};
+    for (const [k, v] of Object.entries(q)) {
+      if (k.startsWith('_')) continue;
+      out[k] = v;
+    }
+    return out;
+  }
+
+  function canonicalQuestionJson(q) {
+    return JSON.stringify(stripTransientQuestionKeys(q));
+  }
+
+  function buildEditorExamBaseline(ex) {
+    const parts = {};
+    for (const pk of ['part1', 'part2', 'part3', 'part4']) {
+      const list = Array.isArray(ex?.[pk]) ? ex[pk] : [];
+      const order = [];
+      const hashes = new Map();
+      list.forEach((q, idx) => {
+        if (!q.id) q.id = `${pk}-${Date.now().toString(36)}-${idx}`;
+        order.push(q.id);
+        hashes.set(q.id, canonicalQuestionJson(q));
+      });
+      parts[pk] = { order, hashes };
+    }
+    return {
+      meta: extractEditorMetaSnapshot(ex),
+      parts,
+    };
+  }
+
+  function computeEditorExamDelta(ex, baseline) {
+    if (!ex || !baseline) return null;
+    const curMeta = extractEditorMetaSnapshot(ex);
+    const metaPatch = {};
+    let metaChanged = false;
+    for (const key of Object.keys(curMeta)) {
+      if (JSON.stringify(curMeta[key]) !== JSON.stringify(baseline.meta[key])) {
+        metaPatch[key] = curMeta[key];
+        metaChanged = true;
+      }
+    }
+
+    const partPatches = {};
+    let changedQuestionsCount = 0;
+    let partsChanged = false;
+    for (const pk of ['part1', 'part2', 'part3', 'part4']) {
+      const list = Array.isArray(ex[pk]) ? ex[pk] : [];
+      const basePart = baseline.parts[pk] || { order: [], hashes: new Map() };
+      const order = [];
+      const changed = {};
+      let partDirty = false;
+      list.forEach((q, idx) => {
+        if (!q.id) q.id = `${pk}-${Date.now().toString(36)}-${idx}`;
+        order.push(q.id);
+        const h = canonicalQuestionJson(q);
+        if (basePart.hashes.get(q.id) !== h) {
+          changed[q.id] = stripTransientQuestionKeys(q);
+          partDirty = true;
+          changedQuestionsCount += 1;
+        }
+      });
+      const orderChanged =
+        order.length !== basePart.order.length || order.some((id, i) => id !== basePart.order[i]);
+      if (partDirty || orderChanged) {
+        partPatches[pk] = { order, changed };
+        partsChanged = true;
+      }
+    }
+
+    return {
+      hasChanges: metaChanged || partsChanged,
+      metaChanged,
+      partsChanged,
+      changedQuestionsCount,
+      payload: {
+        ...(metaChanged ? { metadata: metaPatch } : {}),
+        ...(partsChanged ? { partPatches } : {}),
+      },
+    };
+  }
+
+  async function openEditExamEditor(examId) {
+    let found = null;
+    try {
+      found = await ensureFullExam(examId);
+    } catch (err) {
+      showToast(err.message || 'Không thể tải nội dung đề thi để tinh chỉnh.', 'error');
+      return;
+    }
     if (!found) return;
     state.editingExam = structuredClone(found);
     state.editingExam.part1 = state.editingExam.part1 || [];
@@ -703,6 +926,13 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
       part2Progressive: [0, 0.1, 0.25, 0.5, 1.0],
       part3PerQuestion: 0.5,
     };
+    for (const pk of ['part1', 'part2', 'part3', 'part4']) {
+      state.editingExam[pk].forEach((q, idx) => {
+        if (!q.id) q.id = `${pk}-${Date.now().toString(36)}-${idx}`;
+        normalizeQuestionForLatexEditor(q);
+      });
+    }
+    state.editingBaseline = buildEditorExamBaseline(state.editingExam);
     state.editorPartTab =
       state.editingExam.part1.length > 0
         ? 'part1'
@@ -807,7 +1037,12 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
             </div>
           </div>
         </div>
-        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+        <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+          <button type="button" class="exam-act-icon-btn is-secondary" id="btnExportEditingExamTex" data-tooltip="Xuất đề ra .tex" aria-label="Xuất đề ra .tex">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M12 18v-6"/><polyline points="9 15 12 18 15 15"/>
+            </svg>
+          </button>
           <button class="btn btn-primary btn-sm" id="btnSaveExamEditor">Lưu đề thi</button>
         </div>
       </div>
@@ -1181,14 +1416,22 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
     `;
   }
 
+  function renderEditorQuestionPreviewBodyContent(part, q) {
+    if (q?._showLatex) {
+      return `<pre class="qb-raw-pre allow-select"><code>${escapeHtml(buildExLatexQuestion(part, q))}</code></pre>`;
+    }
+    return renderEditorQuestionPreviewInnerHtml(part, q);
+  }
+
   function renderEditorQuestionPreviewBox(part, q, idx, displayNum) {
     const collapsed = Boolean(q._previewCollapsed);
+    const showRaw = Boolean(q._showLatex);
     const hasExamId = Boolean(state.editingExam?.id);
     return `
       <div class="ed-q-preview-box ${collapsed ? 'is-collapsed' : ''}" data-ed-preview-box="${idx}">
         <div class="ed-q-preview-head">
           <div class="ed-q-preview-head-left">
-            <span class="ed-q-preview-title">Xem trước · Câu ${displayNum}</span>
+            <span class="ed-q-preview-title" data-ed-preview-title="${idx}">${showRaw ? `Mã LaTeX · Câu ${displayNum}` : `Xem trước · Câu ${displayNum}`}</span>
             <span class="ed-q-preview-status" data-ed-preview-status="${idx}">Tự động hiển thị</span>
           </div>
           <div class="ed-q-preview-head-right">
@@ -1211,16 +1454,17 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
           </div>
         </div>
         <div class="ed-q-preview-body ${collapsed ? 'hidden' : ''}" data-ed-preview-body="${idx}">
-          ${renderEditorQuestionPreviewInnerHtml(part, q)}
+          ${renderEditorQuestionPreviewBodyContent(part, q)}
         </div>
       </div>
     `;
   }
 
-  function renderEditorQuestionOrderControls(idx, total, startNum = 1) {
+  function renderEditorQuestionOrderControls(idx, total, startNum = 1, q = null) {
     const posOpts = Array.from({ length: total }, (_, i) =>
       `<option value="${i}" ${i === idx ? 'selected' : ''}>Vị trí ${startNum + i}</option>`
     ).join('');
+    const showRaw = Boolean(q?._showLatex);
     return `
       <div class="ed-q-head-actions">
         ${
@@ -1234,6 +1478,12 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
             `
             : ''
         }
+        <button type="button" class="qb-icon-btn ${showRaw ? 'is-active' : ''}" data-ed-toggle-tex="${idx}" title="Xem / ẩn mã LaTeX gốc" aria-label="Mã LaTeX">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+        </button>
+        <button type="button" class="qb-icon-btn" data-ed-copy-tex="${idx}" title="Copy mã LaTeX câu này" aria-label="Copy mã LaTeX">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+        </button>
         <button type="button" class="btn btn-secondary btn-sm ed-q-save-bank-btn" data-save-q-bank="${idx}" title="Lưu câu hỏi này vào Ngân hàng câu hỏi">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <ellipse cx="12" cy="5" rx="9" ry="3"/>
@@ -1259,7 +1509,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
       <div class="card editor-q-card" data-q-idx="${idx}">
         <div class="editor-q-head">
           <span class="badge badge-p1">Phần I • Câu ${startNum + idx}</span>
-          ${renderEditorQuestionOrderControls(idx, list.length, startNum)}
+          ${renderEditorQuestionOrderControls(idx, list.length, startNum, q)}
         </div>
         <div class="ed-q-split ${q._previewCollapsed ? 'is-prev-collapsed' : ''}" data-ed-split="${idx}">
           <div class="ed-q-edit-col">
@@ -1313,7 +1563,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
       <div class="card editor-q-card" data-q-idx="${idx}">
         <div class="editor-q-head">
           <span class="badge badge-p2">Phần II • Câu ${startNum + idx}</span>
-          ${renderEditorQuestionOrderControls(idx, list.length, startNum)}
+          ${renderEditorQuestionOrderControls(idx, list.length, startNum, q)}
         </div>
         <div class="ed-q-split ${q._previewCollapsed ? 'is-prev-collapsed' : ''}" data-ed-split="${idx}">
           <div class="ed-q-edit-col">
@@ -1365,7 +1615,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
       <div class="card editor-q-card" data-q-idx="${idx}">
         <div class="editor-q-head">
           <span class="badge badge-p3">Phần III • Câu ${startNum + idx}</span>
-          ${renderEditorQuestionOrderControls(idx, list.length, startNum)}
+          ${renderEditorQuestionOrderControls(idx, list.length, startNum, q)}
         </div>
         <div class="ed-q-split ${q._previewCollapsed ? 'is-prev-collapsed' : ''}" data-ed-split="${idx}">
           <div class="ed-q-edit-col">
@@ -1405,7 +1655,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
       <div class="card editor-q-card" data-q-idx="${idx}">
         <div class="editor-q-head">
           <span class="badge badge-neutral">Phần IV (Tự luận) • Câu ${startNum + idx}</span>
-          ${renderEditorQuestionOrderControls(idx, list.length, startNum)}
+          ${renderEditorQuestionOrderControls(idx, list.length, startNum, q)}
         </div>
         <div class="ed-q-split ${q._previewCollapsed ? 'is-prev-collapsed' : ''}" data-ed-split="${idx}">
           <div class="ed-q-edit-col">
@@ -1477,13 +1727,13 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
       const stemTexEl = card.querySelector('[data-field="stemTex"]');
       const figTexEl = card.querySelector('[data-field="figureTex"]');
       const expTexEl = card.querySelector('[data-field="explanationTex"]');
-      if (topicEl) q.topic = topicEl.value;
-      if (stemTexEl) {
+      if (topicEl && topicEl.value !== (q.topic ?? '')) q.topic = topicEl.value;
+      if (stemTexEl && stemTexEl.value !== (q.stemTex ?? '')) {
         q.stemTex = stemTexEl.value;
         q.stem = stemTexEl.value;
       }
-      if (figTexEl) q.figureTex = figTexEl.value;
-      if (expTexEl) {
+      if (figTexEl && figTexEl.value !== (q.figureTex ?? '')) q.figureTex = figTexEl.value;
+      if (expTexEl && expTexEl.value !== (q.explanationTex ?? '')) {
         q.explanationTex = expTexEl.value;
         q.explanation = expTexEl.value;
       }
@@ -1516,40 +1766,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
   }
 
   function buildExLatexFromEditorQuestion(partKey, q) {
-    const stem = String(q?.stemTex ?? q?.stem ?? '').trim();
-    const expl = String(q?.explanationTex ?? q?.explanation ?? '').trim();
-    const lines = ['\\begin{ex}'];
-    if (stem) lines.push('  ' + stem.replace(/\r?\n/g, '\n  '));
-
-    if (partKey === 'part1') {
-      lines.push('  \\choice');
-      const opts = Array.isArray(q?.options) ? q.options : [];
-      opts.forEach((opt) => {
-        const isTrue = String(q?.answer || '').toUpperCase() === String(opt?.key || '').toUpperCase();
-        const txt = String(opt?.text || '').trim();
-        lines.push(`  {${isTrue ? '\\True ' : ''}${txt}}`);
-      });
-    } else if (partKey === 'part2') {
-      lines.push('  \\choiceTF');
-      const sts = Array.isArray(q?.statements) ? q.statements : [];
-      sts.forEach((st) => {
-        const txt = String(st?.text || '').trim();
-        lines.push(`  {${st?.answer ? '\\True ' : ''}${txt}}`);
-      });
-    } else if (partKey === 'part3') {
-      lines.push(`  \\shortans{${String(q?.answer ?? '').trim()}}`);
-    } else if (partKey === 'part4') {
-      const ans = String(q?.answer ?? '').trim();
-      if (ans) lines.push(`  \\dapso{${ans}}`);
-    }
-
-    if (expl) {
-      lines.push('  \\loigiai{');
-      lines.push('    ' + expl.replace(/\r?\n/g, '\n    '));
-      lines.push('  }');
-    }
-    lines.push('\\end{ex}');
-    return lines.join('\n');
+    return buildExLatexQuestion(partKey, q);
   }
 
   function getBankCurriculumChapters(gradeStr, customNodes) {
@@ -2118,12 +2335,12 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
       const stemTexEl = card.querySelector('[data-field="stemTex"]');
       const figTexEl = card.querySelector('[data-field="figureTex"]');
       const expTexEl = card.querySelector('[data-field="explanationTex"]');
-      if (stemTexEl) {
+      if (stemTexEl && stemTexEl.value !== (q.stemTex ?? '')) {
         q.stemTex = stemTexEl.value;
         q.stem = stemTexEl.value;
       }
-      if (figTexEl) q.figureTex = figTexEl.value;
-      if (expTexEl) {
+      if (figTexEl && figTexEl.value !== (q.figureTex ?? '')) q.figureTex = figTexEl.value;
+      if (expTexEl && expTexEl.value !== (q.explanationTex ?? '')) {
         q.explanationTex = expTexEl.value;
         q.explanation = expTexEl.value;
       }
@@ -2160,8 +2377,8 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
       syncSingleQuestionFromCard(card, q, part);
       const bodyEl = card.querySelector(`[data-ed-preview-body="${idx}"]`);
       if (bodyEl && !bodyEl.classList.contains('hidden')) {
-        bodyEl.innerHTML = renderEditorQuestionPreviewInnerHtml(part, q);
-        renderMath?.(bodyEl);
+        bodyEl.innerHTML = renderEditorQuestionPreviewBodyContent(part, q);
+        if (!q._showLatex) renderMath?.(bodyEl);
       }
       const stEl = card.querySelector(`[data-ed-preview-status="${idx}"]`);
       if (stEl && statusTxt) {
@@ -2197,6 +2414,66 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
           }
           repaintCardPreview(card, idx, state.editingExam?.id ? 'Chưa lưu lên đề' : 'Đã cập nhật nhanh');
         });
+      });
+    });
+
+    rootEl.querySelector('#btnExportEditingExamTex')?.addEventListener('click', () => {
+      syncEditorMetadataFromDom();
+      syncCurrentPartQuestionsFromDom();
+      openExportExamTexModal({ exam: state.editingExam, uiHelpers });
+    });
+
+    // Per-question LaTeX view toggle (`</>`) & Copy button (same UX as Question Bank)
+    rootEl.querySelectorAll('[data-ed-toggle-tex]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.edToggleTex);
+        const card = btn.closest('.editor-q-card');
+        const part = state.editorPartTab;
+        const q = state.editingExam?.[part]?.[idx];
+        if (!q || !card) return;
+        syncSingleQuestionFromCard(card, q, part);
+        q._showLatex = !q._showLatex;
+        btn.classList.toggle('is-active', q._showLatex);
+        const splitEl = card.querySelector(`[data-ed-split="${idx}"]`);
+        const box = card.querySelector(`[data-ed-preview-box="${idx}"]`);
+        const bodyEl = card.querySelector(`[data-ed-preview-body="${idx}"]`);
+        const togBtn = card.querySelector(`[data-ed-toggle-preview="${idx}"]`);
+        const titleEl = card.querySelector(`[data-ed-preview-title="${idx}"]`);
+        const startNum = Math.max(1, Math.floor(Number(state.editingExam?.startQuestionNumber) || 1));
+        if (q._showLatex && q._previewCollapsed) {
+          q._previewCollapsed = false;
+          splitEl?.classList.remove('is-prev-collapsed');
+          box?.classList.remove('is-collapsed');
+          bodyEl?.classList.remove('hidden');
+          if (togBtn) togBtn.textContent = 'Thu gọn';
+        }
+        if (titleEl) {
+          titleEl.textContent = q._showLatex
+            ? `Mã LaTeX · Câu ${startNum + idx}`
+            : `Xem trước · Câu ${startNum + idx}`;
+        }
+        if (bodyEl && !bodyEl.classList.contains('hidden')) {
+          bodyEl.innerHTML = renderEditorQuestionPreviewBodyContent(part, q);
+          if (!q._showLatex) renderMath?.(bodyEl);
+        }
+      });
+    });
+
+    rootEl.querySelectorAll('[data-ed-copy-tex]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const idx = Number(btn.dataset.edCopyTex);
+        const card = btn.closest('.editor-q-card');
+        const part = state.editorPartTab;
+        const q = state.editingExam?.[part]?.[idx];
+        if (!q || !card) return;
+        syncSingleQuestionFromCard(card, q, part);
+        const tex = buildExLatexQuestion(part, q);
+        try {
+          await navigator.clipboard.writeText(tex);
+          showToast('Đã copy mã LaTeX câu hỏi!', 'success');
+        } catch {
+          showToast('Không thể copy tự động.', 'error');
+        }
       });
     });
 
@@ -2243,27 +2520,42 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
 
         try {
           if (ex.id) {
-            syncCurrentPartQuestionsFromDom();
-            const saveRes = await api.updateExam(ex.id, ex);
-            const savedExam = saveRes?.exam || null;
-            if (savedExam && (saveRes?.pendingTikzBatchPdf || saveRes?.pendingTikzPdfs)) {
+            // Surgical single-question patch: sends & compiles ONLY this 1 question!
+            const patchRes = await api.patchExam(ex.id, {
+              singleQuestion: {
+                part,
+                index: idx,
+                question: stripTransientQuestionKeys(q),
+              },
+            });
+            let freshQ = patchRes?.question || null;
+            if (freshQ && (patchRes?.pendingTikzBatchPdf || patchRes?.pendingTikzPdfs)) {
+              const tmpWrap = { part1: [], part2: [], part3: [], part4: [] };
+              tmpWrap[part] = [freshQ];
               const resolved = await resolveExamPendingTikzPdfs(
-                savedExam,
-                saveRes.pendingTikzBatchPdf,
-                saveRes.pendingTikzPdfs
+                tmpWrap,
+                patchRes.pendingTikzBatchPdf,
+                patchRes.pendingTikzPdfs
               );
               if (resolved) {
-                await api.updateExam(savedExam.id, { ...savedExam, _skipLatexCompile: true });
+                freshQ = tmpWrap[part][0];
+                await api.patchExam(ex.id, {
+                  singleQuestion: { part, index: idx, question: stripTransientQuestionKeys(freshQ) },
+                  _skipLatexCompile: true,
+                });
               }
             }
-            if (savedExam) {
-              const freshQ = savedExam[part]?.[idx];
-              if (freshQ) {
-                Object.assign(q, freshQ);
-                normalizeQuestionForLatexEditor(q);
+            if (freshQ) {
+              Object.assign(q, freshQ);
+              normalizeQuestionForLatexEditor(q);
+              if (state.editingBaseline?.parts?.[part]) {
+                state.editingBaseline.parts[part].hashes.set(q.id, canonicalQuestionJson(q));
               }
-              const listIdx = state.data.exams.findIndex((e) => e.id === savedExam.id);
-              if (listIdx >= 0) state.data.exams[listIdx] = savedExam;
+            }
+            if (patchRes?.summary) {
+              const listIdx = state.data.exams.findIndex((e) => e.id === ex.id);
+              if (listIdx >= 0) state.data.exams[listIdx] = patchRes.summary;
+              fullExamCache.set(ex.id, structuredClone(ex));
               onExamsLoaded?.(state.data.exams);
             }
           } else {
@@ -2289,8 +2581,8 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
           bodyEl?.classList.remove('hidden');
           if (togBtn) togBtn.textContent = 'Thu gọn';
           if (bodyEl) {
-            bodyEl.innerHTML = renderEditorQuestionPreviewInnerHtml(part, q);
-            renderMath?.(bodyEl);
+            bodyEl.innerHTML = renderEditorQuestionPreviewBodyContent(part, q);
+            if (!q._showLatex) renderMath?.(bodyEl);
           }
           if (stEl) {
             stEl.textContent = ex.id ? '✓ Đã cập nhật & lưu tức thì' : '✓ Đã cập nhật xem trước';
@@ -2332,6 +2624,99 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
       const saveBtn = rootEl.querySelector('#btnSaveExamEditor');
       const cancelBtn = rootEl.querySelector('#btnCancelEditor');
       const progWrap = rootEl.querySelector('#edSaveProgressWrap');
+      // Fast Surgical Delta Save for existing exams (renaming or editing 1-2 questions completes in ~100ms!)
+      if (ex.id && state.editingBaseline) {
+        const delta = computeEditorExamDelta(ex, state.editingBaseline);
+        if (delta && !delta.hasChanges) {
+          state.editingExam = null;
+          state.editingBaseline = null;
+          showToast('Không có thay đổi mới cần lưu.', 'info');
+          render();
+          return;
+        }
+        if (delta) {
+          const isQuickMetaOnly = delta.metaChanged && !delta.partsChanged;
+          if (saveBtn) {
+            saveBtn.disabled = true;
+            saveBtn.textContent = 'Đang lưu...';
+          }
+          if (cancelBtn) cancelBtn.disabled = true;
+          const prog = !isQuickMetaOnly ? createSaveProgressBar(progWrap) : null;
+          if (prog) {
+            prog.start([
+              { at: 0, text: `Đang cập nhật ${delta.changedQuestionsCount || 1} mục thay đổi...` },
+              { at: 50, text: 'Đang đồng bộ nhanh lên ngân hàng đề...' },
+            ]);
+          }
+          try {
+            const patchRes = await api.patchExam(ex.id, delta.payload);
+            const updMap = patchRes?.updatedQuestions || {};
+            for (const [pk, byId] of Object.entries(updMap)) {
+              if (!Array.isArray(ex[pk]) || !byId) continue;
+              ex[pk].forEach((qItem) => {
+                if (qItem?.id && byId[qItem.id]) Object.assign(qItem, byId[qItem.id]);
+              });
+            }
+            if (patchRes?.pendingTikzBatchPdf || patchRes?.pendingTikzPdfs) {
+              prog?.setStage(80, 'Đang dựng ảnh độ nét cao cho hình vẽ TikZ mới...');
+              const resolved = await resolveExamPendingTikzPdfs(
+                ex,
+                patchRes.pendingTikzBatchPdf,
+                patchRes.pendingTikzPdfs
+              );
+              if (resolved) {
+                const tikzFollowUp = {};
+                for (const [pk, byId] of Object.entries(updMap)) {
+                  const ids = Object.keys(byId || {});
+                  if (!ids.length) continue;
+                  const changedObj = {};
+                  (ex[pk] || []).forEach((qItem) => {
+                    if (ids.includes(qItem?.id)) changedObj[qItem.id] = stripTransientQuestionKeys(qItem);
+                  });
+                  tikzFollowUp[pk] = { order: (ex[pk] || []).map((x) => x.id), changed: changedObj };
+                }
+                if (Object.keys(tikzFollowUp).length) {
+                  await api.patchExam(ex.id, { partPatches: tikzFollowUp, _skipLatexCompile: true });
+                }
+              }
+            }
+            if (patchRes?.summary) {
+              const listIdx = state.data.exams.findIndex((e) => e.id === ex.id);
+              if (listIdx >= 0) state.data.exams[listIdx] = patchRes.summary;
+            }
+            fullExamCache.set(ex.id, structuredClone(ex));
+            onExamsLoaded?.(state.data.exams);
+            if (prog) await prog.finish('✓ Đã lưu chỉnh sửa nhanh!');
+            if (Array.isArray(patchRes?.warnings) && patchRes.warnings.length > 0) {
+              showToast(`Đã lưu đề, nhưng có cảnh báo: ${patchRes.warnings[0]}`, 'error');
+            } else {
+              showToast(
+                isQuickMetaOnly
+                  ? 'Đã cập nhật thông tin đề thi tức thì!'
+                  : `Đã lưu nhanh ${delta.changedQuestionsCount > 0 ? `${delta.changedQuestionsCount} câu thay đổi` : 'chỉnh sửa đề thi'}!`,
+                'success'
+              );
+            }
+            state.editingExam = null;
+            state.editingBaseline = null;
+            render();
+            if (patchRes?.syncedSubmissions > 0) {
+              refresh();
+            }
+            return;
+          } catch (err) {
+            prog?.fail(err?.message || 'Không thể lưu đề thi.');
+            showToast(err.message, 'error');
+            if (saveBtn) {
+              saveBtn.disabled = false;
+              saveBtn.textContent = 'Lưu đề thi';
+            }
+            if (cancelBtn) cancelBtn.disabled = false;
+            return;
+          }
+        }
+      }
+
       const prog = createSaveProgressBar(progWrap);
       if (saveBtn) {
         saveBtn.disabled = true;
@@ -2425,6 +2810,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
                 Chưa có đợt giao bài nào. Nhấn <strong>"+ Giao bài tập mới"</strong> hoặc tích chọn bài tập khi đăng bài ở Bảng tin.
               </div>`
             : assignments
+                .slice(0, state.asgLimit)
                 .map((asg) => {
                   const isExternal = asg.submissionMode === 'external_link';
                   const exam = !isExternal ? examsById.get(asg.examId) : null;
@@ -2552,6 +2938,17 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
                 .join('')
         }
       </div>
+      ${
+        assignments.length > state.asgLimit
+          ? `
+            <div class="list-load-more-wrap">
+              <button type="button" class="btn btn-secondary list-load-more-btn" id="btnLoadMoreAsgs">
+                Xem thêm đợt giao bài (còn ${assignments.length - state.asgLimit} đợt)
+              </button>
+            </div>
+          `
+          : ''
+      }
     `;
   }
 
@@ -2602,7 +2999,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
         <div class="subm-pop-stats">
           <div class="subm-pop-stat">
             <span>Đã nộp</span>
-            <strong>${asgSubs.length} / ${targetStudents.length} HS</strong>
+            <strong>${asgSubs.length}/${targetStudents.length} HS</strong>
           </div>
           <div class="subm-pop-stat">
             <span>Điểm trung bình</span>
@@ -2687,7 +3084,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
                     </div>
                   </div>
                   <div class="subm-pop-row-right">
-                    <span class="subm-pop-score ${scoreCls}">${formatScoreVN(score)} / ${formatScoreVN(maxS)}đ</span>
+                    <span class="subm-pop-score ${scoreCls}">${formatScoreVN(score)}/${formatScoreVN(maxS)}đ</span>
                     <span class="subm-pop-open-lbl">Xem chi tiết →</span>
                   </div>
                 </button>
@@ -2696,25 +3093,11 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
             .join('');
 
           listEl.querySelectorAll('[data-pop-open-sub]').forEach((btn) => {
-            btn.addEventListener('click', () => {
-              const sub = state.data.submissions.find((x) => x.id === btn.dataset.popOpenSub);
-              const exam = state.data.exams.find((e) => e.id === sub?.examId);
-              if (!sub || !exam) {
-                showToast('Không tìm thấy đề gốc của bài nộp này.', 'error');
-                return;
-              }
+            btn.addEventListener('click', async () => {
+              const subId = btn.dataset.popOpenSub;
               closeModal();
-              state.inRunner = true;
-              examRunner.openReview({
-                exam: sub.examSnapshot || exam,
-                answers: sub.answers,
-                result: sub.result,
-                submissionId: sub.id,
-                canRegradeEssay: true,
-                studentName: sub.studentName,
-                studentClass: sub.studentClass,
-                elapsedSeconds: sub.elapsedSeconds,
-                assignment: { title: sub.assignmentTitle, decorTheme: asg?.decorTheme || sub.decorTheme || '' },
+              await openAdminSubmissionReview(subId, {
+                asg,
                 onExit: () => {
                   state.inRunner = false;
                   render();
@@ -2776,7 +3159,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
       bodyHtml: `
         <div class="mc-top-bar">
           <div class="mc-summary-left">
-            <span class="badge badge-p1" id="mcProgressBadge">Đã nộp: 0 / ${targets.length} HS</span>
+            <span class="badge badge-p1" id="mcProgressBadge">Đã nộp: 0/${targets.length} HS</span>
             ${asg.dueAt ? `<span class="badge badge-neutral">Hạn: ${escapeHtml(formatDateTimeVN(asg.dueAt))}</span>` : ''}
           </div>
           ${
@@ -2821,7 +3204,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
 
         function updateSummary() {
           const doneCount = targets.filter((s) => Boolean(checks[s.id]?.checked)).length;
-          badgeEl.textContent = `Đã nộp: ${doneCount} / ${targets.length} HS`;
+          badgeEl.textContent = `Đã nộp: ${doneCount}/${targets.length} HS`;
           badgeEl.className = `badge ${targets.length > 0 && doneCount === targets.length ? 'badge-success' : 'badge-p1'}`;
         }
 
@@ -3930,7 +4313,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
                           <td>${escapeHtml(s.assignmentTitle)}</td>
                           <td>
                             <span class="badge badge-p1" style="font-size:0.86rem;">
-                              ${formatScoreVN(r.totalScore ?? 0)} / ${formatScoreVN(r.maxScore ?? 10)}đ
+                              ${formatScoreVN(r.totalScore ?? 0)}/${formatScoreVN(r.maxScore ?? 10)}đ
                             </span>
                           </td>
                           <td style="font-size:0.82rem; color:var(--text-secondary);">
@@ -4044,6 +4427,25 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
         onViewSubs: (asgId) => {
           openAssignmentSubmissionsModal(asgId);
         },
+        onLoadMore: () => {
+          state.feedLimit += 10;
+          const listEl = rootEl.querySelector('#teacherFeedList');
+          if (!listEl) return;
+          const filtered = filterAdminPosts(state.data.posts || []);
+          listEl.innerHTML = renderFeedList({
+            posts: filtered,
+            isAdmin: true,
+            assignments: state.data.assignments || [],
+            exams: state.data.exams || [],
+            students: state.data.students || [],
+            submissions: state.data.submissions || [],
+            limit: state.feedSearch.trim() ? 0 : state.feedLimit,
+            emptyTitle: 'Không tìm thấy bài viết phù hợp',
+            emptyText: 'Thử chọn lớp khác hoặc đổi từ khóa tìm kiếm.',
+          });
+          wireAdminFeedList(listEl);
+          renderMath(listEl);
+        },
       });
     };
 
@@ -4090,76 +4492,130 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
     rootEl.querySelector('#btnImportWordPdf')?.addEventListener('click', () => openSmartImportModal('word'));
     rootEl.querySelector('#btnNewExam')?.addEventListener('click', openNewExamEditor);
 
-    rootEl.querySelectorAll('[data-edit-exam]').forEach((btn) => {
-      btn.addEventListener('click', () => openEditExamEditor(btn.dataset.editExam));
-    });
-
-    rootEl.querySelectorAll('[data-assign-exam]').forEach((btn) => {
-      btn.addEventListener('click', () => openAssignmentModal({ preselectExamId: btn.dataset.assignExam }));
-    });
-
-    rootEl.querySelectorAll('[data-present-exam-card]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const exam = state.data.exams.find((e) => e.id === btn.dataset.presentExamCard);
-        if (!exam) return;
-        onPresentExam?.(exam);
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      });
-    });
-
-    rootEl.querySelectorAll('[data-preview-exam]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const exam = state.data.exams.find((e) => e.id === btn.dataset.previewExam);
-        if (!exam) return;
-        state.inRunner = true;
-        examRunner.startTaking({
-          exam,
-          studentName: state.data.user?.fullName || 'Giáo viên',
-          studentClass: 'Xem trước',
-          isPreview: true,
-          shuffle: false,
-          timedMode: true,
-          onExit: () => render(),
+    const bindExamCardActions = (scopeEl) => {
+      if (!scopeEl) return;
+      scopeEl.querySelectorAll('[data-export-exam-tex]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          try {
+            const exam = await ensureFullExam(btn.dataset.exportExamTex);
+            if (!exam) return;
+            openExportExamTexModal({ exam, uiHelpers });
+          } catch (err) {
+            showToast(err.message || 'Không thể tải đề thi để xuất .tex.', 'error');
+          }
         });
       });
-    });
 
-    rootEl.querySelectorAll('[data-delete-exam]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const exam = state.data.exams.find((e) => e.id === btn.dataset.deleteExam);
-        if (!exam) return;
-        openModal({
-          title: 'Xác nhận xóa đề thi',
-          bodyHtml: `<p style="margin:0;">Bạn có chắc chắn muốn xóa đề <strong>${escapeHtml(exam.title)}</strong>? Các đợt giao bài gắn với đề này cũng sẽ bị xóa.</p>`,
-          footerHtml: `
-            <button class="btn btn-secondary" id="mCancelDel">Hủy</button>
-            <button class="btn btn-danger-outline" id="mOkDel">Xóa đề thi</button>
-          `,
-          onMount: (m) => {
-            m.querySelector('#mCancelDel').addEventListener('click', closeModal);
-            m.querySelector('#mOkDel').addEventListener('click', async () => {
-              closeModal();
-              try {
-                await api.deleteExam(exam.id);
-                showToast('Đã xóa đề thi.', 'success');
-                await refresh();
-              } catch (err) {
-                showToast(err.message, 'error');
-              }
+      scopeEl.querySelectorAll('[data-edit-exam]').forEach((btn) => {
+        btn.addEventListener('click', () => openEditExamEditor(btn.dataset.editExam));
+      });
+
+      scopeEl.querySelectorAll('[data-assign-exam]').forEach((btn) => {
+        btn.addEventListener('click', () => openAssignmentModal({ preselectExamId: btn.dataset.assignExam }));
+      });
+
+      scopeEl.querySelectorAll('[data-present-exam-card]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          try {
+            const exam = await ensureFullExam(btn.dataset.presentExamCard);
+            if (!exam) return;
+            onPresentExam?.(exam);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          } catch (err) {
+            showToast(err.message || 'Không thể tải đề trình chiếu.', 'error');
+          }
+        });
+      });
+
+      scopeEl.querySelectorAll('[data-preview-exam]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          try {
+            const exam = await ensureFullExam(btn.dataset.previewExam);
+            if (!exam) return;
+            state.inRunner = true;
+            await examRunner.startTaking({
+              exam,
+              studentName: state.data.user?.fullName || 'Giáo viên',
+              studentClass: 'Xem trước',
+              isPreview: true,
+              shuffle: false,
+              timedMode: true,
+              onExit: () => {
+                state.inRunner = false;
+                render();
+              },
             });
-          },
+          } catch (err) {
+            showToast(err.message || 'Không thể tải đề xem trước.', 'error');
+          }
         });
       });
+
+      scopeEl.querySelectorAll('[data-delete-exam]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const exam = state.data.exams.find((e) => e.id === btn.dataset.deleteExam);
+          if (!exam) return;
+          openModal({
+            title: 'Xác nhận xóa đề thi',
+            bodyHtml: `<p style="margin:0;">Bạn có chắc chắn muốn xóa đề <strong>${escapeHtml(exam.title)}</strong>? Các đợt giao bài gắn với đề này cũng sẽ bị xóa.</p>`,
+            footerHtml: `
+              <button class="btn btn-secondary" id="mCancelDel">Hủy</button>
+              <button class="btn btn-danger-outline" id="mOkDel">Xóa đề thi</button>
+            `,
+            onMount: (m) => {
+              m.querySelector('#mCancelDel').addEventListener('click', closeModal);
+              m.querySelector('#mOkDel').addEventListener('click', async () => {
+                closeModal();
+                try {
+                  await api.deleteExam(exam.id);
+                  fullExamCache.delete(exam.id);
+                  showToast('Đã xóa đề thi.', 'success');
+                  await refresh();
+                } catch (err) {
+                  showToast(err.message, 'error');
+                }
+              });
+            },
+          });
+        });
+      });
+
+      scopeEl.querySelector('#btnLoadMoreExams')?.addEventListener('click', () => {
+        state.examLimit += 15;
+        const listEl = rootEl.querySelector('#adminExamList');
+        if (!listEl) return;
+        listEl.innerHTML = renderExamsListHtml(filterAdminExams(state.data.exams || []));
+        bindExamCardActions(listEl);
+      });
+    };
+
+    bindExamCardActions(rootEl.querySelector('#adminExamList'));
+
+    rootEl.querySelector('#inpAdminExamSearch')?.addEventListener('input', (e) => {
+      state.examSearch = e.target.value;
+      const listEl = rootEl.querySelector('#adminExamList');
+      if (!listEl) return;
+      const filtered = filterAdminExams(state.data.exams || []);
+      const countEl = rootEl.querySelector('.exam-bank-count-pill');
+      if (countEl) countEl.textContent = `${filtered.length}/${(state.data.exams || []).length} đề thi`;
+      listEl.innerHTML = renderExamsListHtml(filtered);
+      bindExamCardActions(listEl);
     });
 
     // Assignments tab events
     rootEl.querySelector('#btnNewAssignment')?.addEventListener('click', () => openAssignmentModal());
+    rootEl.querySelector('#btnLoadMoreAsgs')?.addEventListener('click', () => {
+      state.asgLimit += 15;
+      render();
+    });
     rootEl.querySelectorAll('[data-manual-check-asg]').forEach((btn) => {
       btn.addEventListener('click', () => openManualCheckModal(btn.dataset.manualCheckAsg));
     });
     rootEl.querySelectorAll('[data-goto-post]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const postId = btn.dataset.gotoPost;
+        const postIdx = (state.data.posts || []).findIndex((p) => p.id === postId);
+        if (postIdx >= state.feedLimit) state.feedLimit = postIdx + 5;
         state.subTab = 'feed';
         state.feedClassFilter = 'all';
         state.feedSearch = '';
@@ -4367,27 +4823,10 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
       render();
     });
     rootEl.querySelectorAll('[data-view-sub]').forEach((btn) => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const sub = state.data.submissions.find((s) => s.id === btn.dataset.viewSub);
-        const exam = state.data.exams.find((e) => e.id === sub?.examId);
         const asg = state.data.assignments.find((a) => a.id === sub?.assignmentId);
-        if (!sub || !exam) {
-          showToast('Không tìm thấy đề gốc của bài nộp này.', 'error');
-          return;
-        }
-        state.inRunner = true;
-        examRunner.openReview({
-          exam: sub.examSnapshot || exam,
-          answers: sub.answers,
-          result: sub.result,
-          submissionId: sub.id,
-          canRegradeEssay: true,
-          studentName: sub.studentName,
-          studentClass: sub.studentClass,
-          elapsedSeconds: sub.elapsedSeconds,
-          assignment: { title: sub.assignmentTitle, decorTheme: asg?.decorTheme || sub.decorTheme || '' },
-          onExit: () => render(),
-        });
+        await openAdminSubmissionReview(btn.dataset.viewSub, { asg });
       });
     });
   }
@@ -4424,17 +4863,18 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
       </div>
 
       <div id="impPanelLatex" class="${mode === 'latex' ? '' : 'hidden'}">
-        <div class="import-tip">
-          Hỗ trợ trọn bộ <code>ex_test</code>: <code>\\begin{ex}...\\end{ex}</code>, <code>\\choice</code>, <code>\\choiceTF</code>,
-          <code>\\shortans</code>, <code>\\True</code>, <code>\\loigiai</code>, <code>\\heva</code>, <code>\\hoac</code>,
-          tự làm sạch <code>\\par</code> / <code>\\immini</code> / <code>\\setlength</code> và <strong>tự động biên dịch hình vẽ TikZ sang ảnh SVG sắc nét</strong>.
-        </div>
         <div id="texDropzone" style="margin-bottom:10px;"></div>
-        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
-          <button type="button" class="btn btn-secondary btn-sm" id="btnInsertSampleTex">Chèn mã mẫu ex_test</button>
-          <button type="button" class="btn btn-ghost btn-sm" id="btnDownloadSampleTex">Tải file mẫu .tex</button>
-          <button type="button" class="btn btn-primary btn-sm" id="btnRunParseTex" style="margin-left:auto;">
-            Phân tích mã LaTeX →
+        <div class="imp-tex-toolbar">
+          <button
+            type="button"
+            class="imp-parse-icon-btn"
+            id="btnRunParseTex"
+            title="Phân tích mã LaTeX"
+            aria-label="Phân tích mã LaTeX"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="6 4 20 12 6 20 6 4"/>
+            </svg>
           </button>
         </div>
         <textarea id="texSourceArea" class="code-textarea" placeholder="Dán mã LaTeX có chứa \\begin{ex} ... \\end{ex} vào đây hoặc chọn file .tex..."></textarea>
@@ -4656,6 +5096,9 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
             inp.click();
           });
           renderMath(previewEl);
+          requestAnimationFrame(() => {
+            previewEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          });
         }
 
         // Switch import mode tabs
@@ -4725,23 +5168,7 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
           onError: (err) => setStatus(escapeHtml(err?.message || 'Không thể đọc file .tex.'), 'error'),
         });
 
-        m.querySelector('#btnInsertSampleTex').addEventListener('click', async () => {
-          lastTexFilename = 'de-mau-extest-2025.tex';
-          texArea.value = SAMPLE_EXTEST_TEX;
-          await parseTexNow();
-        });
-
-        m.querySelector('#btnDownloadSampleTex').addEventListener('click', () => {
-          const blob = new Blob([SAMPLE_EXTEST_TEX], { type: 'text/plain;charset=utf-8' });
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = 'de-mau-extest-2025.tex';
-          a.click();
-          URL.revokeObjectURL(url);
-        });
-
-        m.querySelector('#btnRunParseTex').addEventListener('click', parseTexNow);
+        m.querySelector('#btnRunParseTex')?.addEventListener('click', parseTexNow);
 
         // === MODE 2: WORD (.docx) ===
         mountAnimatedDropzone(m.querySelector('#docxDropzone'), {

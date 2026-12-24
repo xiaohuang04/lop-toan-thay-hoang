@@ -51,9 +51,30 @@ export const api = {
   parsePresentation: (payload) => request('/api/admin/parse-presentation', { method: 'POST', body: payload }),
   getPresentationSample: () => request('/api/admin/presentation-sample'),
   createExams: (examsOrExam) => request('/api/admin/exams', { method: 'POST', body: examsOrExam }),
+  getAdminExam: (id) => request(`/api/admin/exams/${encodeURIComponent(id)}`),
   updateExam: (id, exam) => request(`/api/admin/exams/${encodeURIComponent(id)}`, { method: 'PUT', body: exam }),
+  patchExam: (id, patchPayload) => request(`/api/admin/exams/${encodeURIComponent(id)}/patch`, { method: 'PUT', body: patchPayload }),
   previewExamQuestion: (payload) => request('/api/admin/exams/preview-question', { method: 'POST', body: payload }),
+  compileExamPdf: async (payload) => {
+    const headers = { 'Content-Type': 'application/json' };
+    const token = getToken();
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const res = await fetch('/api/admin/exams/compile-pdf', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload || {}),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      const err = new Error(data.error || `Lỗi biên dịch PDF (${res.status})`);
+      err.status = res.status;
+      throw err;
+    }
+    return res.blob();
+  },
   deleteExam: (id) => request(`/api/admin/exams/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  getStudentAssignmentExam: (asgId) => request(`/api/student/assignments/${encodeURIComponent(asgId)}/exam`),
+  getSubmissionDetail: (subId) => request(`/api/submissions/${encodeURIComponent(subId)}`),
 
   createStudent: (student) => request('/api/admin/students', { method: 'POST', body: student }),
   updateStudent: (id, student) => request(`/api/admin/students/${encodeURIComponent(id)}`, { method: 'PUT', body: student }),

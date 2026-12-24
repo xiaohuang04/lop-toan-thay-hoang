@@ -10,8 +10,8 @@
  *    + Vào chơi toàn màn hình ngay trong ứng dụng (tự lưu kết quả từng câu)
  */
 import { escapeHtml, escapeAttr, formatDateTimeVN, getDeadlineStatus } from './exam-engine.js?v=20261127p';
-import { attachJellyTabs } from './ux-effects.js?v=20261125l';
-import { createSkyGardenController } from './sky-garden-ui.js?v=20261220t';
+import { attachJellyTabs } from './ux-effects.js?v=20261224a';
+import { createSkyGardenController } from './sky-garden-ui.js?v=20261224m';
 
 const GAME_SHELLS = [
   {
@@ -1408,9 +1408,9 @@ export function createGameHubController({ rootEl, uiHelpers, api, getUser, getTe
     const examOptions = [
       `<option value="" selected></option>`,
       ...exams.map((ex) => {
-        const p1 = ex.part1?.length || 0;
-        const p2 = ex.part2?.length || 0;
-        const p3 = ex.part3?.length || 0;
+        const p1 = ex.partCounts?.part1 ?? (ex.part1?.length || 0);
+        const p2 = ex.partCounts?.part2 ?? (ex.part2?.length || 0);
+        const p3 = ex.partCounts?.part3 ?? (ex.part3?.length || 0);
         return `<option value="${escapeAttr(ex.id)}">${escapeHtml(ex.title)} (${p1} ABCD · ${p2} Đ/S · ${p3} TLN)</option>`;
       }),
     ].join('');
@@ -1562,11 +1562,20 @@ export function createGameHubController({ rootEl, uiHelpers, api, getUser, getTe
     selExamEl?.addEventListener('change', () => {
       if (btnOverwriteEl) btnOverwriteEl.disabled = !selExamEl.value;
     });
-    btnOverwriteEl?.addEventListener('click', () => {
+    btnOverwriteEl?.addEventListener('click', async () => {
       const selId = selExamEl?.value;
       if (!selId) return;
-      const ex = (g.exams || []).find((x) => x.id === selId);
+      let ex = (g.exams || []).find((x) => x.id === selId);
       if (!ex) return;
+      if (ex.isSummary && typeof api?.getAdminExam === 'function') {
+        try {
+          const res = await api.getAdminExam(ex.id);
+          if (res?.exam) ex = res.exam;
+        } catch (err) {
+          uiHelpers.showToast(err.message || 'Không thể tải đề thi từ ngân hàng.', 'error');
+          return;
+        }
+      }
       const converted = convertAnyToGameQuestions(ex);
       if (!converted.length) {
         uiHelpers.showToast('Đề này chưa có câu hỏi nào thuộc Phần I, II hoặc III.', 'error');

@@ -1,5 +1,5 @@
 import * as THREE from 'https://unpkg.com/three@0.160.0/build/three.module.js';
-import { buildAllRoomInteriors } from './sky-garden-interior-rooms.js?v=20261220t';
+import { buildAllRoomInteriors } from './sky-garden-interior-rooms.js?v=20261224i';
 
 // =========================================================================
 // SKY GARDEN 6-ROOM 3D FIRST-PERSON POV SMART HOME
@@ -267,19 +267,20 @@ function detectRoomAt(x, z) {
 }
 
 export function createSkyGardenInteriorScene(container, callbacks = {}) {
-  const { onSelectStation, onProjectHotspots, onPropToast, onUpdatePlayerPose } = callbacks;
+  const { onSelectStation, onProjectHotspots, onExitHouse, onUpdatePlayerPose } = callbacks;
   const width = Math.max(320, container.clientWidth || 960);
   const height = Math.max(320, container.clientHeight || 600);
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x0f172a);
 
-  const camera = new THREE.PerspectiveCamera(64, width / height, 0.08, 140);
+  const isMobileGpu = Boolean(window.matchMedia?.('(pointer: coarse)').matches) || window.innerWidth <= 820;
+  const camera = new THREE.PerspectiveCamera(64, width / height, 0.16, 140);
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer.setSize(width, height);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobileGpu ? 1.35 : 2));
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = isMobileGpu ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.08;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -346,12 +347,14 @@ export function createSkyGardenInteriorScene(container, callbacks = {}) {
   const windowSun = new THREE.DirectionalLight(0xfff3d6, 1.35);
   windowSun.position.set(5.5, 7.5, -14.0);
   windowSun.castShadow = true;
-  windowSun.shadow.mapSize.set(1024, 1024);
+  const sunMapDim = isMobileGpu ? 1024 : 2048;
+  windowSun.shadow.mapSize.set(sunMapDim, sunMapDim);
   windowSun.shadow.camera.left = -10;
   windowSun.shadow.camera.right = 10;
   windowSun.shadow.camera.top = 10;
   windowSun.shadow.camera.bottom = -10;
-  windowSun.shadow.bias = -0.0005;
+  windowSun.shadow.bias = -0.0002;
+  windowSun.shadow.normalBias = 0.04;
   scene.add(windowSun);
 
   // Soft ceiling lights in every zone so every single room feels bright, modern & inviting!
@@ -405,12 +408,12 @@ export function createSkyGardenInteriorScene(container, callbacks = {}) {
   ceilingMesh.position.set(0, H, -0.5);
   scene.add(ceilingMesh);
 
-  // Warm recessed ceiling cove glow strips in central living hall
+  // Warm recessed ceiling cove glow strips in central living hall (non-overlapping corners!)
   [
-    [0, H - 0.05, -1.65, 5.4, 0.05, 0.07],
-    [0, H - 0.05, 5.55, 5.4, 0.05, 0.07],
-    [-2.65, H - 0.05, 1.95, 0.07, 0.05, 7.2],
-    [2.65, H - 0.05, 1.95, 0.07, 0.05, 7.2],
+    [0, H - 0.05, -1.65, 5.23, 0.05, 0.07],
+    [0, H - 0.05, 5.55, 5.23, 0.05, 0.07],
+    [-2.65, H - 0.05, 1.95, 0.07, 0.05, 7.27],
+    [2.65, H - 0.05, 1.95, 0.07, 0.05, 7.27],
   ].forEach(([cx, cy, cz, cw, ch, cd]) => {
     const bar = new THREE.Mesh(new THREE.BoxGeometry(cw, ch, cd), coveMat);
     bar.position.set(cx, cy, cz);
@@ -428,7 +431,7 @@ export function createSkyGardenInteriorScene(container, callbacks = {}) {
     scene.add(m);
   }
 
-  // Outer West, East & South Perimeter Walls
+  // Outer West, East & South Perimeter Walls (strictly non-overlapping at corners!)
   addWallBox(-9.18, -7.0, -9.0, 6.0, 0, H, wallMat);
   addWallBox(9.0, -7.0, 9.18, 6.0, 0, H, wallMat);
   addWallBox(-9.18, 6.0, 9.18, 6.18, 0, H, accentWallMat);
@@ -444,23 +447,23 @@ export function createSkyGardenInteriorScene(container, callbacks = {}) {
     addWallBox(curNX, -7.18, wx1, -7.0, 0, H, accentWallMat);
     addWallBox(wx1, -7.18, wx2, -7.0, 0, 0.66, accentWallMat);
     addWallBox(wx1, -7.18, wx2, -7.0, 3.10, H, accentWallMat);
-    // Modern black steel window frame + glass pane
+    // Modern black steel window frame + glass pane (strictly non-overlapping mullions!)
     const ww = wx2 - wx1;
     const midX = (wx1 + wx2) / 2;
     [
       [midX, 0.68, -7.06, ww + 0.08, 0.08, 0.22],
       [midX, 3.10, -7.06, ww + 0.08, 0.08, 0.22],
-      [wx1, 1.89, -7.06, 0.08, 2.50, 0.22],
-      [wx2, 1.89, -7.06, 0.08, 2.50, 0.22],
-      [midX, 1.89, -7.06, 0.045, 2.42, 0.08],
+      [wx1, 1.89, -7.06, 0.08, 2.34, 0.20],
+      [wx2, 1.89, -7.06, 0.08, 2.34, 0.20],
+      [midX, 1.89, -7.06, 0.045, 2.34, 0.08],
     ].forEach(([mx, my, mz, mw, mh, md]) => {
       const bar = new THREE.Mesh(new THREE.BoxGeometry(mw, mh, md), mullionMat);
       bar.position.set(mx, my, mz);
       scene.add(bar);
     });
     const gp = new THREE.Mesh(
-      new THREE.PlaneGeometry(ww, 2.40),
-      new THREE.MeshPhysicalMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.09, roughness: 0.06 })
+      new THREE.PlaneGeometry(ww - 0.08, 2.34),
+      new THREE.MeshPhysicalMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.09, roughness: 0.06, depthWrite: false })
     );
     gp.position.set(midX, 1.89, -7.06);
     scene.add(gp);
@@ -471,12 +474,27 @@ export function createSkyGardenInteriorScene(container, callbacks = {}) {
   // Decorative wooden acoustic slats in Study Room flanking its panoramic window
   [-2.68, -2.42, -2.16, 2.16, 2.42, 2.68].forEach((sx) => {
     const sl = new THREE.Mesh(new THREE.BoxGeometry(0.085, H - 0.14, 0.07), slatMat);
-    sl.position.set(sx, H / 2, -6.95);
+    sl.position.set(sx, H / 2, -6.955);
     scene.add(sl);
   });
 
-  // Interior Partition Walls (matching SOLID_WALL_RECTS + lintels above the 5 doorways!)
-  SOLID_WALL_RECTS.forEach((r) => addWallBox(r.x1, r.z1, r.x2, r.z2, 0, H, wallMat));
+  // Interior Partition Walls (strictly non-overlapping at T-junctions so zero faces are coplanar!)
+  [
+    // West spine x = -3.0
+    { x1: -3.14, z1: -7.0, x2: -2.86, z2: -1.96 },
+    { x1: -3.14, z1: -0.64, x2: -2.86, z2: 1.34 },
+    { x1: -3.14, z1: 2.66, x2: -2.86, z2: 6.0 },
+    // East spine x = +3.0
+    { x1: 2.86, z1: -7.0, x2: 3.14, z2: -1.96 },
+    { x1: 2.86, z1: -0.64, x2: 3.14, z2: 1.34 },
+    { x1: 2.86, z1: 2.66, x2: 3.14, z2: 6.0 },
+    // North Study wall (trimmed cleanly between West & East spines: x in [-2.86, +2.86]!)
+    { x1: -2.86, z1: -2.14, x2: -0.66, z2: -1.86 },
+    { x1: 0.66, z1: -2.14, x2: 2.86, z2: -1.86 },
+    // West & East cross walls (trimmed cleanly to outer side of spines!)
+    { x1: -9.0, z1: -0.64, x2: -3.14, z2: -0.36 },
+    { x1: 3.14, z1: -0.64, x2: 9.0, z2: -0.36 },
+  ].forEach((r) => addWallBox(r.x1, r.z1, r.x2, r.z2, 0, H, wallMat));
   // Door lintels (y = 2.32..H)
   addWallBox(-3.14, -1.96, -2.86, -0.64, 2.32, H, wallMat);
   addWallBox(-3.14, 1.34, -2.86, 2.66, 2.32, H, wallMat);
@@ -484,16 +502,24 @@ export function createSkyGardenInteriorScene(container, callbacks = {}) {
   addWallBox(2.86, 1.34, 3.14, 2.66, 2.32, H, wallMat);
   addWallBox(-0.66, -2.14, 0.66, -1.86, 2.32, H, wallMat);
 
-  // Entrance Front Door (visual anchor on South Wall of Living Hall)
+  // Entrance Front Door (visual anchor on South Wall of Living Hall — 3-piece jamb frame + clean leaf, zero z-fighting!)
   const frontDoor = new THREE.Group();
-  frontDoor.position.set(0, 0, 5.95);
-  const fdFrame = new THREE.Mesh(new THREE.BoxGeometry(1.36, 2.36, 0.12), darkWalnutMat);
-  fdFrame.position.y = 1.18;
-  const fdLeaf = new THREE.Mesh(new THREE.BoxGeometry(1.18, 2.24, 0.08), oakMat);
-  fdLeaf.position.set(0, 1.12, -0.02);
+  frontDoor.position.set(0, 0, 5.99);
+  const fdJambL = new THREE.Mesh(new THREE.BoxGeometry(0.09, 2.27, 0.10), darkWalnutMat);
+  fdJambL.position.set(-0.635, 1.135, -0.05);
+  const fdJambR = fdJambL.clone();
+  fdJambR.position.x = 0.635;
+  const fdHead = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.09, 0.11), darkWalnutMat);
+  fdHead.position.set(0, 2.315, -0.055);
+  const fdLeaf = new THREE.Mesh(new THREE.BoxGeometry(1.18, 2.26, 0.06), oakMat);
+  fdLeaf.position.set(0, 1.13, -0.045);
+  const fdInsetTop = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.78, 0.015), darkWalnutMat);
+  fdInsetTop.position.set(0, 1.66, -0.08);
+  const fdInsetBot = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.78, 0.015), darkWalnutMat);
+  fdInsetBot.position.set(0, 0.64, -0.08);
   const fdKnob = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 8), brassMat);
-  fdKnob.position.set(0.42, 1.05, -0.08);
-  frontDoor.add(fdFrame, fdLeaf, fdKnob);
+  fdKnob.position.set(0.42, 1.05, -0.105);
+  frontDoor.add(fdJambL, fdJambR, fdHead, fdLeaf, fdInsetTop, fdInsetBot, fdKnob);
   scene.add(frontDoor);
 
   // =========================================================================
@@ -504,6 +530,16 @@ export function createSkyGardenInteriorScene(container, callbacks = {}) {
     interactiveHits.push(obj);
   }
 
+  // Click South entrance front door to exit straight back to the Sky Garden!
+  const frontDoorHit = new THREE.Mesh(
+    new THREE.BoxGeometry(1.38, 2.36, 0.28),
+    new THREE.MeshBasicMaterial({ visible: false })
+  );
+  frontDoorHit.position.set(0, 1.18, -0.06);
+  frontDoorHit.userData.interact = { type: 'exit_house' };
+  frontDoor.add(frontDoorHit);
+  registerHit(frontDoorHit);
+
   const doorsMap = {};
   FLOORPLAN_META.doors.forEach((dSpec) => {
     const grp = new THREE.Group();
@@ -511,19 +547,19 @@ export function createSkyGardenInteriorScene(container, callbacks = {}) {
     if (dSpec.axis === 'x') grp.rotation.y = Math.PI / 2;
     scene.add(grp);
 
-    // Crisp dark walnut doorframe jambs & top transom bar
-    const jambL = new THREE.Mesh(new THREE.BoxGeometry(0.09, 2.34, 0.30), darkWalnutMat);
-    jambL.position.set(-0.63, 1.17, 0);
+    // Crisp dark walnut doorframe jambs & top transom bar (non-overlapping corner joints!)
+    const jambL = new THREE.Mesh(new THREE.BoxGeometry(0.09, 2.255, 0.305), darkWalnutMat);
+    jambL.position.set(-0.63, 1.1275, 0);
     const jambR = jambL.clone();
     jambR.position.x = 0.63;
-    const headBar = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.09, 0.30), darkWalnutMat);
+    const headBar = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.09, 0.315), darkWalnutMat);
     headBar.position.set(0, 2.30, 0);
     grp.add(jambL, jambR, headBar);
 
     // Room nameplate plaque mounted neatly above doorway on BOTH sides!
     const plTex = makeRoomPlaqueTexture(dSpec.label);
     const plMat = new THREE.MeshBasicMaterial({ map: plTex });
-    [0.16, -0.16].forEach((pz, pi) => {
+    [0.165, -0.165].forEach((pz, pi) => {
       const plaque = new THREE.Mesh(new THREE.PlaneGeometry(0.92, 0.23), plMat);
       plaque.position.set(0, 2.52, pz);
       if (pi === 1) plaque.rotation.y = Math.PI;
@@ -538,25 +574,32 @@ export function createSkyGardenInteriorScene(container, callbacks = {}) {
     leaf.castShadow = true;
     // Recessed decorative panels + glass transom window + brass lever handles on BOTH sides!
     const topGlass = new THREE.Mesh(
-      new THREE.BoxGeometry(0.76, 0.62, 0.075),
-      new THREE.MeshPhysicalMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.34, roughness: 0.08 })
+      new THREE.BoxGeometry(0.76, 0.62, 0.078),
+      new THREE.MeshPhysicalMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.34, roughness: 0.08, depthWrite: false })
     );
     topGlass.position.set(0.58, 1.62, 0);
-    const botPanel = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.72, 0.075), darkWalnutMat);
+    const botPanel = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.72, 0.078), darkWalnutMat);
     botPanel.position.set(0.58, 0.68, 0);
     const hF = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.028, 0.05), brassMat);
-    hF.position.set(1.01, 1.04, 0.055);
+    hF.position.set(1.01, 1.04, 0.058);
     const hB = hF.clone();
-    hB.position.z = -0.055;
+    hB.position.z = -0.058;
     pivot.add(leaf, topGlass, botPanel, hF, hB);
     grp.add(pivot);
 
-    // Clickable hit mesh attached directly inside pivot so clicking door opens/closes it!
+    // Clickable hit meshes: both on the door leaf AND inside the open doorway frame
+    // Click 1 opens the door; Click 2 enters the room smoothly!
     const doorHit = new THREE.Mesh(new THREE.BoxGeometry(1.20, 2.24, 0.24), new THREE.MeshBasicMaterial({ visible: false }));
     doorHit.position.set(0.58, 1.12, 0);
     doorHit.userData.interact = { type: 'door', doorId: dSpec.id };
     pivot.add(doorHit);
     registerHit(doorHit);
+
+    const doorwayHit = new THREE.Mesh(new THREE.BoxGeometry(1.22, 2.26, 0.34), new THREE.MeshBasicMaterial({ visible: false }));
+    doorwayHit.position.set(0, 1.13, 0);
+    doorwayHit.userData.interact = { type: 'door', doorId: dSpec.id };
+    grp.add(doorwayHit);
+    registerHit(doorwayHit);
 
     // Swing inward toward the connected room cleanly!
     const openSign = dSpec.id === 'door_kitchen' || dSpec.id === 'door_bedroom' ? -1 : 1;
@@ -586,7 +629,7 @@ export function createSkyGardenInteriorScene(container, callbacks = {}) {
   lampGrp.position.set(-2.15, 0, 4.45);
   scene.add(lampGrp);
   const wallArtGrp = new THREE.Group();
-  wallArtGrp.position.set(-2.84, 1.88, 4.15);
+  wallArtGrp.position.set(-2.82, 1.88, 4.15);
   wallArtGrp.rotation.y = Math.PI / 2;
   scene.add(wallArtGrp);
   const plantGrp = new THREE.Group();
@@ -616,9 +659,9 @@ export function createSkyGardenInteriorScene(container, callbacks = {}) {
       rugGrp.add(m, inner);
     } else if (id === 'cloud_blue') {
       const mat = new THREE.MeshStandardMaterial({ color: 0xbae6fd, roughness: 0.94 });
-      [[0, rz, 1.32], [-1.05, rz + 0.13, 0.85], [1.05, rz + 0.10, 0.88], [-0.45, rz - 0.72, 0.76], [0.52, rz - 0.70, 0.74]].forEach(([rx, rzz, rr]) => {
+      [[0, rz, 1.32], [-1.05, rz + 0.13, 0.85], [1.05, rz + 0.10, 0.88], [-0.45, rz - 0.72, 0.76], [0.52, rz - 0.70, 0.74]].forEach(([rx, rzz, rr], di) => {
         const disc = new THREE.Mesh(new THREE.CylinderGeometry(rr, rr, 0.024, 24), mat);
-        disc.position.set(rx, 0.014, rzz);
+        disc.position.set(rx, 0.014 + di * 0.002, rzz);
         rugGrp.add(disc);
       });
     } else if (id === 'star_indigo') {
@@ -702,7 +745,7 @@ export function createSkyGardenInteriorScene(container, callbacks = {}) {
       new THREE.PlaneGeometry(1.82, 1.24),
       new THREE.MeshStandardMaterial({ map: drawWallArtCanvas(artId || 'math_geo'), roughness: 0.45 })
     );
-    canvasPlane.position.z = 0.038;
+    canvasPlane.position.z = 0.042;
     wallArtGrp.add(frame, canvasPlane);
   }
 
@@ -944,18 +987,26 @@ export function createSkyGardenInteriorScene(container, callbacks = {}) {
         }
         if (!meta) return;
 
+        if (meta.type === 'exit_house') {
+          onExitHouse?.();
+          return;
+        }
         if (meta.type === 'door') {
           const door = doorsMap[meta.doorId];
           if (door) {
-            door.isOpen = !door.isOpen;
-            door.manualClosedUntil = door.isOpen ? 0 : performance.now() + 3500;
-            onPropToast?.(`${door.isOpen ? 'Đã mở' : 'Đã đóng'} cửa ${door.spec.label}`);
+            if (!door.isOpen) {
+              door.isOpen = true;
+              door.manualClosedUntil = 0;
+            } else {
+              const curRoom = detectRoomAt(pov.x, pov.z);
+              const nextTarget = curRoom.id === door.spec.room ? 'living' : door.spec.room;
+              focusStation(nextTarget);
+            }
           }
           return;
         }
         if (meta.type === 'living_lamp') {
           livingLampOn = !livingLampOn;
-          onPropToast?.(livingLampOn ? 'Đã bật đèn phòng khách' : 'Đã tắt đèn phòng khách');
           return;
         }
         if (meta.type === 'station' && meta.stationId) {
@@ -963,8 +1014,7 @@ export function createSkyGardenInteriorScene(container, callbacks = {}) {
           onSelectStation?.(meta.stationId);
           return;
         }
-        const msg = roomsApi.handlePropInteraction(meta);
-        if (msg) onPropToast?.(msg);
+        roomsApi.handlePropInteraction(meta);
       }
     }
   }
@@ -1043,6 +1093,10 @@ export function createSkyGardenInteriorScene(container, callbacks = {}) {
   function animate() {
     if (disposed) return;
     rafId = requestAnimationFrame(animate);
+    if (document.hidden) {
+      clock.getDelta();
+      return;
+    }
     const dt = Math.min(0.05, clock.getDelta());
     const t = clock.getElapsedTime();
     const nowMs = performance.now();

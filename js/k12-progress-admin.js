@@ -58,7 +58,7 @@ function shiftMonthKey(monthKey, delta) {
 
 function formatMonthLabel(monthKey) {
   const [yStr, mStr] = String(monthKey || '2026-01').split('-');
-  return `Tháng ${Number(mStr)} / ${yStr}`;
+  return `Tháng ${Number(mStr)}/${yStr}`;
 }
 
 function formatK12MultilineHtml(text) {

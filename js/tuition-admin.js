@@ -330,7 +330,7 @@ export function renderTuitionAdminSection({ students, classes, tuition: rawTuiti
       </div>
       <div class="card tui-kpi-card is-ok">
         <div class="tui-kpi-lbl">Đã nộp học phí</div>
-        <div class="tui-kpi-val">${paidRows.length} / ${allEnrolled.length}</div>
+        <div class="tui-kpi-val">${paidRows.length}/${allEnrolled.length}</div>
       </div>
       <div class="card tui-kpi-card">
         <div class="tui-kpi-lbl">Đã thu</div>

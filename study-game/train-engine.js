@@ -677,7 +677,7 @@
     return `
       <div class="tr-desk-wrap">
         <article class="tr-folder tr-folder-splash">
-          <div class="tr-folder-tab">TOA 0${st.number} / 0${PACK.stages.length}</div>
+          <div class="tr-folder-tab">TOA 0${st.number}/0${PACK.stages.length}</div>
           <div class="tr-splash-body">
             <div class="tr-splash-ico">${ART.icon(ico, 28)}</div>
             <h2 class="tr-splash-h2">${MATH.escapeHtml(st.name)}</h2>
@@ -907,7 +907,7 @@
     return `
       <div class="tr-desk-wrap">
         <article class="tr-folder">
-          <div class="tr-folder-tab">${end.passed ? "PHÁ ÁN THÀNH CÔNG" : "HỒ SƠ CHƯA KHÉP"} · ${end.pct}% / ${end.passRate}%</div>
+          <div class="tr-folder-tab">${end.passed ? "PHÁ ÁN THÀNH CÔNG" : "HỒ SƠ CHƯA KHÉP"} · ${end.pct}%/${end.passRate}%</div>
           <div class="tr-v-head">
             <div>
               ${PACK.label ? `<div class="tr-kicker">${MATH.escapeHtml(PACK.label)}</div>` : ""}

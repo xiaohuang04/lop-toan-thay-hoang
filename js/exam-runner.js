@@ -9,8 +9,8 @@ import {
   prepareExamInstance,
   gradeExam,
 } from './exam-engine.js?v=20261219b';
-import { api } from './api.js?v=20261219b';
-import { renderFlipClockHtml, updateFlipClock } from './ux-effects.js?v=20261125l';
+import { api } from './api.js?v=20261224c';
+import { renderFlipClockHtml, updateFlipClock } from './ux-effects.js?v=20261224a';
 import {
   EXAM_THEMES,
   normalizeExamTheme,
@@ -977,7 +977,7 @@ export function createExamRunner({ rootEl, uiHelpers }) {
                         </div>
                         <div class="progress-meta">
                           <span>Đã hoàn thành</span>
-                          <span id="progressCountText">${done} / ${total} câu</span>
+                          <span id="progressCountText">${done}/${total} câu</span>
                         </div>
                       `
                       : `
@@ -1152,7 +1152,7 @@ export function createExamRunner({ rootEl, uiHelpers }) {
               res.part1.total > 0
                 ? `<div class="rb-card">
                     <div class="rb-label">PHẦN I</div>
-                    <div class="rb-score" style="color:var(--p1-text)">${formatScoreVN(res.part1.score)} / ${formatScoreVN(res.part1.max)}đ</div>
+                    <div class="rb-score" style="color:var(--p1-text)">${formatScoreVN(res.part1.score)}/${formatScoreVN(res.part1.max)}đ</div>
                     <div class="rb-detail">Đúng ${res.part1.correct}/${res.part1.total} câu</div>
                   </div>`
                 : ''
@@ -1161,7 +1161,7 @@ export function createExamRunner({ rootEl, uiHelpers }) {
               res.part2.total > 0
                 ? `<div class="rb-card">
                     <div class="rb-label">PHẦN II</div>
-                    <div class="rb-score" style="color:var(--p2-text)">${formatScoreVN(res.part2.score)} / ${formatScoreVN(res.part2.max)}đ</div>
+                    <div class="rb-score" style="color:var(--p2-text)">${formatScoreVN(res.part2.score)}/${formatScoreVN(res.part2.max)}đ</div>
                     <div class="rb-detail">Đúng ${res.part2.totalStatementsRight}/${res.part2.totalStatements} ý (${res.part2.fullCorrect} câu trọn điểm)</div>
                   </div>`
                 : ''
@@ -1170,7 +1170,7 @@ export function createExamRunner({ rootEl, uiHelpers }) {
               res.part3.total > 0
                 ? `<div class="rb-card">
                     <div class="rb-label">PHẦN III</div>
-                    <div class="rb-score" style="color:var(--p3-text)">${formatScoreVN(res.part3.score)} / ${formatScoreVN(res.part3.max)}đ</div>
+                    <div class="rb-score" style="color:var(--p3-text)">${formatScoreVN(res.part3.score)}/${formatScoreVN(res.part3.max)}đ</div>
                     <div class="rb-detail">Đúng ${res.part3.correct}/${res.part3.total} câu</div>
                   </div>`
                 : ''
@@ -1179,7 +1179,7 @@ export function createExamRunner({ rootEl, uiHelpers }) {
               hasP4
                 ? `<div class="rb-card is-p4">
                     <div class="rb-label">PHẦN IV (TỰ LUẬN)</div>
-                    <div class="rb-score" style="color:#b45309">${formatScoreVN(res.part4.score)} / ${formatScoreVN(res.part4.max)}đ</div>
+                    <div class="rb-score" style="color:#b45309">${formatScoreVN(res.part4.score)}/${formatScoreVN(res.part4.max)}đ</div>
                     <div class="rb-detail">${escapeHtml(p4StatusTxt)}</div>
                   </div>`
                 : ''
@@ -1636,7 +1636,7 @@ export function createExamRunner({ rootEl, uiHelpers }) {
           hideAiGradingOverlay();
           if (out?.submission?.result) {
             state.result = out.submission.result;
-            showToast(`Đã chấm xong Phần IV! Điểm mới: ${formatScoreVN(state.result.totalScore)} / ${formatScoreVN(state.result.maxScore)}đ`, 'success');
+            showToast(`Đã chấm xong Phần IV! Điểm mới: ${formatScoreVN(state.result.totalScore)}/${formatScoreVN(state.result.maxScore)}đ`, 'success');
             render(true);
           }
         } catch (err) {
@@ -1851,7 +1851,7 @@ export function createExamRunner({ rootEl, uiHelpers }) {
     const txt = rootEl.querySelector('#progressCountText');
     const floatProg = rootEl.querySelector('#examFloatTimerProg');
     if (fill) fill.style.width = `${total ? Math.round((done / total) * 100) : 0}%`;
-    if (txt) txt.textContent = `${done} / ${total} câu`;
+    if (txt) txt.textContent = `${done}/${total} câu`;
     if (floatProg) floatProg.textContent = `${done}/${total}`;
     const omrBtn = rootEl.querySelector(`[data-omr="${qId}"]`);
     if (omrBtn) omrBtn.className = `omr-cell ${getOmrCellClass(part, qId, false, null)}`;
@@ -2047,7 +2047,7 @@ export function createExamRunner({ rootEl, uiHelpers }) {
     state.strictTestMode = false;
     state.filter = 'all';
     setHeaderStatus('');
-    showToast(`Đã nộp bài! Điểm số: ${formatScoreVN(res.totalScore)} / ${formatScoreVN(res.maxScore)}`, 'success');
+    showToast(`Đã nộp bài! Điểm số: ${formatScoreVN(res.totalScore)}/${formatScoreVN(res.maxScore)}`, 'success');
     render(true);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }

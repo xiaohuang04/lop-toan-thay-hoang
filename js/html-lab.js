@@ -541,7 +541,7 @@ export function createHtmlLabController({
         <div class="autocap-progress-box">
           <div class="autocap-status-row">
             <strong id="acStatusTitle">Đang chuẩn bị...</strong>
-            <span id="acStatusCount" class="badge badge-p1">0 / ${targetModels.length}</span>
+            <span id="acStatusCount" class="badge badge-p1">0/${targetModels.length}</span>
           </div>
           <div class="storage-bar-track" style="margin:10px 0 14px;">
             <div class="storage-bar-fill is-ok" id="acProgressBar" style="width:2%;"></div>
@@ -571,7 +571,7 @@ export function createHtmlLabController({
           if (aborted) break;
           const mdl = targetModels[i];
           titleEl.textContent = `Đang chụp: ${mdl.name}`;
-          countEl.textContent = `${i + 1} / ${targetModels.length}`;
+          countEl.textContent = `${i + 1}/${targetModels.length}`;
           barEl.style.width = `${Math.max(4, Math.round((i / targetModels.length) * 100))}%`;
 
           try {

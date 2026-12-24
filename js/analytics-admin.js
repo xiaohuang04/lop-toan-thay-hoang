@@ -217,7 +217,7 @@ export function renderAnalyticsAdminSection({ students, classes, modelsSummary, 
       </div>
       <div class="card tui-kpi-card">
         <div class="tui-kpi-lbl">HS đã truy cập</div>
-        <div class="tui-kpi-val">${snap.activeStudentsCount} / ${snap.studentRows.length}</div>
+        <div class="tui-kpi-val">${snap.activeStudentsCount}/${snap.studentRows.length}</div>
       </div>
       <div class="card tui-kpi-card">
         <div class="tui-kpi-lbl">Mô hình xem nhiều nhất</div>

@@ -10,8 +10,10 @@ Supports:
 """
 
 import base64
+import gzip
 import hashlib
 import json
+import mimetypes
 import os
 import re
 import secrets
@@ -47,6 +49,7 @@ from latex_bank_engine import (
 from live_game_engine import LiveGameEngine
 from parsers import (
     compile_exam_latex_fields,
+    compile_exam_tex_to_pdf,
     parse_docx_bytes,
     parse_extest_latex,
     parse_presentation_source,
@@ -2603,14 +2606,135 @@ def sync_submissions_scoring_with_exam(db: dict, exam: dict) -> int:
     return updated_count
 
 
+_LAST_SCORING_SYNC_SIG: str = ""
+
+
+def _compute_scoring_sync_sig(db: dict) -> str:
+    parts = [str(len(db.get("submissions", [])))]
+    for ex in db.get("exams", []):
+        if isinstance(ex, dict) and ex.get("id"):
+            parts.append(f"{ex.get('id')}:{ex.get('updatedAt', '')}:{len(ex.get('part4') or [])}")
+    return "|".join(parts)
+
+
 def sync_all_submissions_scoring_if_needed(db: dict) -> int:
+    global _LAST_SCORING_SYNC_SIG
+    sig = _compute_scoring_sync_sig(db)
+    if sig == _LAST_SCORING_SYNC_SIG:
+        return 0
     total_synced = 0
     for ex in db.get("exams", []):
         if isinstance(ex, dict) and ex.get("id"):
             total_synced += sync_submissions_scoring_with_exam(db, ex)
     if total_synced > 0:
         save_db(db, keys=["submissions"])
+    _LAST_SCORING_SYNC_SIG = _compute_scoring_sync_sig(db)
     return total_synced
+
+
+_MISSING_IMG_DIV_RE = re.compile(
+    r'<div\b[^>]*class="[^"]*\bis-missing-img\b[^"]*"[^>]*data-missing-img="([^"]+)"',
+    re.IGNORECASE,
+)
+_RAW_INCLUDEGRAPHICS_RE = re.compile(r"\\includegraphics\*?\s*(?:\[[^\]]*\])?\s*\{([^}]+)\}", re.IGNORECASE)
+
+
+def _scan_exam_missing_image_names(exam: dict) -> list[str]:
+    names: list[str] = []
+    seen: set[str] = set()
+
+    def scan_text(val) -> None:
+        if not isinstance(val, str) or ("is-missing-img" not in val and "\\includegraphics" not in val):
+            return
+        for rx in (_MISSING_IMG_DIV_RE, _RAW_INCLUDEGRAPHICS_RE):
+            for m in rx.finditer(val):
+                nm = str(m.group(1) or "").strip()
+                if nm and nm not in seen:
+                    seen.add(nm)
+                    names.append(nm)
+
+    for pk in ("part1", "part2", "part3", "part4"):
+        for q in exam.get(pk) or []:
+            if not isinstance(q, dict):
+                continue
+            scan_text(q.get("stem"))
+            scan_text(q.get("explanation"))
+            for opt in q.get("options") or []:
+                if isinstance(opt, dict):
+                    scan_text(opt.get("text"))
+            for st in q.get("statements") or []:
+                if isinstance(st, dict):
+                    scan_text(st.get("text"))
+    return names
+
+
+def exam_summary(exam: dict) -> dict:
+    """Lightweight exam metadata for list/dashboard views (strips heavy questions & TikZ images)."""
+    p1 = len(exam.get("part1") or [])
+    p2 = len(exam.get("part2") or [])
+    p3 = len(exam.get("part3") or [])
+    p4 = len(exam.get("part4") or [])
+    return {
+        "id": exam.get("id", ""),
+        "code": exam.get("code", ""),
+        "title": exam.get("title", ""),
+        "subject": exam.get("subject", ""),
+        "grade": exam.get("grade", ""),
+        "description": exam.get("description", ""),
+        "durationMinutes": exam.get("durationMinutes", 45),
+        "scoring": exam.get("scoring"),
+        "presentationOnly": bool(exam.get("presentationOnly", False)),
+        "startQuestionNumber": exam.get("startQuestionNumber", 1),
+        "updatedAt": exam.get("updatedAt", ""),
+        "createdAt": exam.get("createdAt", ""),
+        "partCounts": {"part1": p1, "part2": p2, "part3": p3, "part4": p4},
+        "totalQuestions": p1 + p2 + p3 + p4,
+        "hasEssay": p4 > 0,
+        "missingImageNames": _scan_exam_missing_image_names(exam),
+        "isSummary": True,
+    }
+
+
+def submission_summary(sub: dict) -> dict:
+    """Lightweight submission metadata (strips base64 Part IV essay photos & full examSnapshot)."""
+    ans = sub.get("answers") if isinstance(sub.get("answers"), dict) else {}
+    raw_imgs = ans.get("part4Images") if isinstance(ans.get("part4Images"), list) else []
+    img_count = len([u for u in raw_imgs if isinstance(u, str) and u.strip()])
+    if img_count == 0 and isinstance(ans.get("part4Image"), str) and ans.get("part4Image").strip():
+        img_count = 1
+    return {
+        "id": sub.get("id", ""),
+        "assignmentId": sub.get("assignmentId", ""),
+        "assignmentTitle": sub.get("assignmentTitle", ""),
+        "examId": sub.get("examId", ""),
+        "studentId": sub.get("studentId", ""),
+        "studentName": sub.get("studentName", ""),
+        "studentClass": sub.get("studentClass", ""),
+        "result": sub.get("result") or {},
+        "elapsedSeconds": sub.get("elapsedSeconds", 0),
+        "submittedAt": sub.get("submittedAt", ""),
+        "decorTheme": sub.get("decorTheme", ""),
+        "part4ImageCount": img_count,
+        "isSummary": True,
+    }
+
+
+def draft_summary(draft: dict | None) -> dict | None:
+    if not isinstance(draft, dict):
+        return None
+    return {
+        "answeredCount": int(draft.get("answeredCount") or 0),
+        "totalCount": int(draft.get("totalCount") or 0),
+        "elapsedSeconds": int(draft.get("elapsedSeconds") or 0),
+        "updatedAt": draft.get("updatedAt", ""),
+        "isSummary": True,
+    }
+
+
+_STATIC_GZIP_CACHE: dict[tuple[str, int, int], bytes] = {}
+_STATIC_GZIP_LOCK = threading.Lock()
+_COMPRESSIBLE_EXTS = {".css", ".js", ".mjs", ".html", ".htm", ".svg", ".json", ".txt", ".xml"}
+_VERSIONABLE_EXTS = {".css", ".js", ".mjs", ".svg", ".png", ".jpg", ".jpeg", ".webp", ".ico", ".woff2", ".woff"}
 
 
 def format_notifications_for_admin_inbox(user: dict, db: dict) -> dict:
@@ -2689,16 +2813,95 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 except Exception:
                     pass
 
+    def _accepts_gzip(self) -> bool:
+        ae = self.headers.get("Accept-Encoding", "")
+        return "gzip" in ae.lower()
+
     def end_headers(self):
         if (
-            not self.path.startswith("/api/")
+            not getattr(self, "_cache_header_sent", False)
+            and not self.path.startswith("/api/")
             and not self.path.startswith("/model/")
             and not self.path.startswith("/file/")
         ):
-            self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
-            self.send_header("Pragma", "no-cache")
-            self.send_header("Expires", "0")
+            self.send_header("Cache-Control", "no-cache")
         super().end_headers()
+
+    def _serve_static_optimized(self, fs_path: Path, query_str: str = "") -> bool:
+        """Serves static files with Gzip compression, ETag 304, and immutable caching for ?v= assets."""
+        try:
+            resolved = fs_path.resolve()
+            base_resolved = BASE_DIR.resolve()
+            if base_resolved not in resolved.parents and resolved != base_resolved:
+                return False
+            if not resolved.is_file():
+                return False
+            st = resolved.stat()
+        except OSError:
+            return False
+
+        ext = resolved.suffix.lower()
+        etag = f'W/"{st.st_mtime_ns:x}-{st.st_size:x}"'
+        is_html = ext in (".html", ".htm")
+        has_version = "v=" in query_str
+        host_hdr = (self.headers.get("Host", "") or "").lower().split(":", 1)[0]
+        is_local_dev = host_hdr in ("localhost", "127.0.0.1")
+        if is_html:
+            cache_ctrl = "no-cache"
+        elif has_version and ext in _VERSIONABLE_EXTS:
+            cache_ctrl = "no-cache" if is_local_dev else "public, max-age=31536000, immutable"
+        else:
+            cache_ctrl = "no-cache" if is_local_dev else "public, max-age=300"
+
+        if self.headers.get("If-None-Match", "").strip() == etag:
+            self._cache_header_sent = True
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", cache_ctrl)
+            self.end_headers()
+            return True
+
+        ctype, _ = mimetypes.guess_type(str(resolved))
+        if ext in (".js", ".mjs"):
+            ctype = "application/javascript; charset=utf-8"
+        elif ext == ".css":
+            ctype = "text/css; charset=utf-8"
+        elif ext in (".html", ".htm"):
+            ctype = "text/html; charset=utf-8"
+        elif ext == ".svg":
+            ctype = "image/svg+xml"
+        elif ext == ".json":
+            ctype = "application/json; charset=utf-8"
+        elif not ctype:
+            ctype = "application/octet-stream"
+
+        use_gzip = self._accepts_gzip() and ext in _COMPRESSIBLE_EXTS and 512 <= st.st_size <= 8 * 1024 * 1024
+        if use_gzip:
+            cache_key = (str(resolved), st.st_mtime_ns, st.st_size)
+            with _STATIC_GZIP_LOCK:
+                body = _STATIC_GZIP_CACHE.get(cache_key)
+            if body is None:
+                raw = resolved.read_bytes()
+                body = gzip.compress(raw, compresslevel=6)
+                with _STATIC_GZIP_LOCK:
+                    if len(_STATIC_GZIP_CACHE) >= 96:
+                        _STATIC_GZIP_CACHE.clear()
+                    _STATIC_GZIP_CACHE[cache_key] = body
+        else:
+            body = resolved.read_bytes()
+
+        self._cache_header_sent = True
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("ETag", etag)
+        self.send_header("Cache-Control", cache_ctrl)
+        if use_gzip:
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Vary", "Accept-Encoding")
+        self.end_headers()
+        self.wfile.write(body)
+        return True
 
     def log_message(self, format, *args):
         # Clean concise server log
@@ -2706,16 +2909,22 @@ class EduLabHandler(SimpleHTTPRequestHandler):
         sys.stdout.flush()
 
     def send_json(self, status: int, payload: object, extra_headers: list[tuple[str, str]] | None = None) -> None:
-        raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        use_gzip = self._accepts_gzip() and len(raw) >= 1024
+        body = gzip.compress(raw, compresslevel=5) if use_gzip else raw
+        self._cache_header_sent = True
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        if use_gzip:
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Vary", "Accept-Encoding")
         if extra_headers:
             for hk, hv in extra_headers:
                 self.send_header(hk, hv)
         self.end_headers()
-        self.wfile.write(raw)
+        self.wfile.write(body)
 
     def _get_cookie_token(self) -> str:
         cookie_hdr = self.headers.get("Cookie", "")
@@ -2905,12 +3114,22 @@ class EduLabHandler(SimpleHTTPRequestHandler):
             return
 
         # Classroom uploaded files (PDF handout inline viewer / image / video with Range support / download)
+        # Fetch metadata quickly under LOCK, then fetch heavy bytes from Supabase/disk OUTSIDE LOCK!
         if path.startswith("/file/"):
-            file_id = path.split("/file/", 1)[1].strip("/")
+            file_id = unquote(path.split("/file/", 1)[1]).strip("/")
             qs = parse_qs(parsed.query)
             force_dl = qs.get("download", ["0"])[0] == "1"
+            etag = f'W/"file-{file_id}"'
+            if not force_dl and self.headers.get("If-None-Match", "").strip() == etag:
+                self._cache_header_sent = True
+                self.send_response(304)
+                self.send_header("ETag", etag)
+                self.send_header("Cache-Control", "public, max-age=86400, immutable")
+                self.end_headers()
+                return
             with LOCK:
-                meta, raw_bytes = STORE.get_file(file_id)
+                meta = STORE.get_file_meta(file_id)
+            meta, raw_bytes = STORE.read_file_bytes(file_id, meta)
             if not meta or raw_bytes is None:
                 self.send_error(404, "Không tìm thấy tệp đính kèm.")
                 return
@@ -2934,25 +3153,29 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                     end = min(end, total_len - 1)
                     if 0 <= start <= end:
                         chunk = raw_bytes[start : end + 1]
+                        self._cache_header_sent = True
                         self.send_response(206)
                         self.send_header("Content-Type", mime)
                         self.send_header("Accept-Ranges", "bytes")
                         self.send_header("Content-Range", f"bytes {start}-{end}/{total_len}")
                         self.send_header("Content-Length", str(len(chunk)))
                         self.send_header("Content-Disposition", f"{disp}; filename*=UTF-8''{quote(fname)}")
-                        self.send_header("Cache-Control", "public, max-age=3600")
+                        self.send_header("ETag", etag)
+                        self.send_header("Cache-Control", "public, max-age=86400, immutable")
                         self.end_headers()
                         self.wfile.write(chunk)
                         return
                 except Exception:
                     pass
 
+            self._cache_header_sent = True
             self.send_response(200)
             self.send_header("Content-Type", mime)
             self.send_header("Accept-Ranges", "bytes")
             self.send_header("Content-Length", str(total_len))
             self.send_header("Content-Disposition", f"{disp}; filename*=UTF-8''{quote(fname)}")
-            self.send_header("Cache-Control", "public, max-age=3600")
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", "public, max-age=86400, immutable")
             self.end_headers()
             self.wfile.write(raw_bytes)
             return
@@ -2960,9 +3183,11 @@ class EduLabHandler(SimpleHTTPRequestHandler):
         if not path.startswith("/api/"):
             if self.block_private_paths(path):
                 return
-            # Clean SPA routes (/lop-hoc, /mo-hinh, /so-bao-giang, ...) -> serve index.html
+            # Clean SPA routes (/lop-hoc, /mo-hinh, /so-bao-giang, ...) -> serve gzipped index.html
             if (
-                path == "/lop-hoc"
+                path == "/"
+                or path == "/index.html"
+                or path == "/lop-hoc"
                 or path.startswith("/lop-hoc/")
                 or path == "/mo-hinh"
                 or path.startswith("/mo-hinh/")
@@ -2983,13 +3208,10 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 or path == "/ngan-hang-de"
                 or path.startswith("/ngan-hang-de/")
             ):
-                idx_bytes = (BASE_DIR / "index.html").read_bytes()
-                self.send_response(200)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
-                self.send_header("Content-Length", str(len(idx_bytes)))
-                self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
-                self.end_headers()
-                self.wfile.write(idx_bytes)
+                if self._serve_static_optimized(BASE_DIR / "index.html", parsed.query):
+                    return
+            rel_path = unquote(path).lstrip("/")
+            if rel_path and self._serve_static_optimized(BASE_DIR / rel_path, parsed.query):
                 return
             return super().do_GET()
 
@@ -3071,7 +3293,7 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                         "studentGrade": stu_grade,
                     })
 
-                all_models = STORE.list_models()
+                all_models = STORE.list_models_meta() if summary_only else STORE.list_models()
                 if not is_admin_user:
                     all_models = [m for m in all_models if m.get("visible", True)]
                     if vis_mode == "own_grade":
@@ -3079,8 +3301,6 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                             all_models = [m for m in all_models if str(m.get("grade")) == stu_grade]
                         else:
                             all_models = []
-                if summary_only:
-                    all_models = [{k: v for k, v in m.items() if k != "html"} for m in all_models]
                 return self.send_json(200, {
                     "models": all_models,
                     "modelsVisibilityMode": vis_mode,
@@ -3524,6 +3744,48 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 except Exception as e:
                     return self.send_json(400, {"error": str(e)})
 
+            # On-demand full Exam detail for Admin (keeps /api/admin/overview tiny even with 100+ exams)
+            if path.startswith("/api/admin/exams/"):
+                if user["role"] != "admin":
+                    return self.send_json(403, {"error": "Chỉ tài khoản Giáo viên (Admin) mới có quyền truy cập."})
+                exam_id = unquote(path.split("/api/admin/exams/", 1)[1]).strip("/")
+                exam = next((e for e in db["exams"] if e["id"] == exam_id), None)
+                if not exam:
+                    return self.send_json(404, {"error": "Không tìm thấy đề thi."})
+                return self.send_json(200, {"exam": exam})
+
+            # On-demand full Exam + Draft for Student starting/resuming an assignment
+            if path.startswith("/api/student/assignments/") and path.endswith("/exam"):
+                asg_id = unquote(path[len("/api/student/assignments/") : -len("/exam")]).strip("/")
+                asg = next((a for a in db["assignments"] if a["id"] == asg_id), None)
+                if not asg:
+                    return self.send_json(404, {"error": "Không tìm thấy bài tập được giao."})
+                if user["role"] == "student" and not student_matches_assignment(user, asg):
+                    return self.send_json(403, {"error": "Bạn không thuộc danh sách được giao bài này."})
+                exam = next((e for e in db["exams"] if e["id"] == asg.get("examId")), None)
+                if not exam:
+                    return self.send_json(404, {"error": "Không tìm thấy dữ liệu đề thi."})
+                my_subs = [s for s in db["submissions"] if s["assignmentId"] == asg_id and s["studentId"] == user["id"]]
+                if user["role"] == "student" and is_before_open(asg.get("openAt")) and not my_subs:
+                    return self.send_json(403, {"error": "Chưa đến thời gian mở đề."})
+                drafts_map = db.get("assignment_drafts") if isinstance(db.get("assignment_drafts"), dict) else {}
+                my_draft = drafts_map.get(f"{asg_id}:{user['id']}") if (not my_subs and not asg.get("timedMode")) else None
+                return self.send_json(200, {
+                    "exam": exam,
+                    "draft": my_draft if isinstance(my_draft, dict) else None,
+                })
+
+            # On-demand full Submission + Exam detail (with essay photos & examSnapshot) for Review
+            if path.startswith("/api/submissions/"):
+                sub_id = unquote(path.split("/api/submissions/", 1)[1]).strip("/")
+                sub = next((s for s in db["submissions"] if s["id"] == sub_id), None)
+                if not sub:
+                    return self.send_json(404, {"error": "Không tìm thấy bài nộp."})
+                if user["role"] != "admin" and sub.get("studentId") != user["id"]:
+                    return self.send_json(403, {"error": "Bạn không có quyền xem bài nộp này."})
+                exam = sub.get("examSnapshot") or next((e for e in db["exams"] if e["id"] == sub.get("examId")), None)
+                return self.send_json(200, {"submission": sub, "exam": exam})
+
             if path == "/api/admin/overview":
                 if user["role"] != "admin":
                     return self.send_json(403, {"error": "Chỉ tài khoản Giáo viên (Admin) mới có quyền truy cập."})
@@ -3545,7 +3807,7 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                         "visible": bool(m.get("visible", True)),
                         "lessonId": m.get("lessonId", ""),
                     }
-                    for m in STORE.list_models()
+                    for m in STORE.list_models_meta()
                 ]
                 process_due_notifications(db)
                 sync_all_submissions_scoring_if_needed(db)
@@ -3562,10 +3824,10 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                     "user": public_user(user),
                     "storageMode": STORE.mode,
                     "storageError": STORE.supabase_error,
-                    "exams": db["exams"],
+                    "exams": [exam_summary(e) for e in db["exams"]],
                     "students": students,
                     "assignments": db["assignments"],
-                    "submissions": db["submissions"],
+                    "submissions": [submission_summary(s) for s in db["submissions"]],
                     "posts": posts,
                     "notifications": notifications,
                     "notificationSettings": ensure_notification_settings(db),
@@ -3615,8 +3877,8 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 safe_exams_by_id: dict[str, dict] = {}
                 for s in my_subs:
                     sub_ex_id = s.get("examId", "")
-                    if sub_ex_id and sub_ex_id in exams_by_id:
-                        safe_exams_by_id[sub_ex_id] = exams_by_id[sub_ex_id]
+                    if sub_ex_id and sub_ex_id in exams_by_id and sub_ex_id not in safe_exams_by_id:
+                        safe_exams_by_id[sub_ex_id] = exam_summary(exams_by_id[sub_ex_id])
 
                 for asg in db["assignments"]:
                     if not student_matches_assignment(user, asg):
@@ -3650,6 +3912,7 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                     if not exam:
                         continue
                     asg_subs = sorted(subs_by_asg.get(asg["id"], []), key=lambda x: x["submittedAt"], reverse=True)
+                    asg_sub_summaries = [submission_summary(s) for s in asg_subs]
                     not_open = is_before_open(asg.get("openAt"))
                     # Never leak question counts, part breakdown, or exam content before openAt
                     if not_open and not asg_subs:
@@ -3659,10 +3922,11 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                             "subject": exam.get("subject", ""),
                             "durationMinutes": exam.get("durationMinutes", 45),
                             "locked": True,
+                            "isSummary": True,
                         }
                     else:
-                        exam_payload = exam
-                        safe_exams_by_id[exam["id"]] = exam
+                        exam_payload = exam_summary(exam)
+                        safe_exams_by_id[exam["id"]] = exam_payload
 
                     sanitized = {k: v for k, v in asg.items() if k != "manualChecks"}
                     drafts_map = db.get("assignment_drafts") if isinstance(db.get("assignment_drafts"), dict) else {}
@@ -3678,8 +3942,8 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                         "isNotOpen": not_open,
                         "isExpired": is_past_due(asg.get("dueAt")),
                         "exam": exam_payload,
-                        "mySubmissions": asg_subs,
-                        "myDraft": my_draft if isinstance(my_draft, dict) else None,
+                        "mySubmissions": asg_sub_summaries,
+                        "myDraft": draft_summary(my_draft),
                     })
 
                 stu_class = str(user.get("className", "")).strip().lower()
@@ -3702,7 +3966,7 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                     "serverNow": now_iso(),
                     "user": public_user(user),
                     "assignments": assigned_list,
-                    "submissions": sorted(my_subs, key=lambda x: x["submittedAt"], reverse=True),
+                    "submissions": [submission_summary(s) for s in sorted(my_subs, key=lambda x: x["submittedAt"], reverse=True)],
                     "examsById": safe_exams_by_id,
                     "posts": visible_posts,
                     "tuition": build_student_tuition_payload(user, ensure_tuition(db)),
@@ -5284,6 +5548,29 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                     payload["warnings"] = compile_warnings
                 return self.send_json(200, payload)
 
+            # Compile full ex_test LaTeX exam source to PDF (local pdflatex + bundled ex_test.sty, cloud fallback)
+            if path == "/api/admin/exams/compile-pdf":
+                tex_source = str(body.get("tex") or "")
+                if not tex_source.strip():
+                    return self.send_json(400, {"error": "Thiếu nội dung LaTeX để biên dịch PDF."})
+                if len(tex_source.encode("utf-8")) > 2 * 1024 * 1024:
+                    return self.send_json(400, {"error": "File LaTeX vượt quá giới hạn 2 MB."})
+                raw_name = str(body.get("filename") or "de_thi.pdf").strip()
+                safe_name = re.sub(r"[^a-zA-Z0-9._-]+", "_", raw_name).strip("._") or "de_thi.pdf"
+                if not safe_name.lower().endswith(".pdf"):
+                    safe_name += ".pdf"
+                pdf_bytes, err = compile_exam_tex_to_pdf(tex_source)
+                if not pdf_bytes:
+                    return self.send_json(422, {"error": err or "Không biên dịch được file PDF."})
+                self.send_response(200)
+                self.send_header("Content-Type", "application/pdf")
+                self.send_header("Content-Length", str(len(pdf_bytes)))
+                self.send_header("Content-Disposition", f'attachment; filename="{safe_name}"')
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(pdf_bytes)
+                return
+
             # Create Assignment (supports both Online Exam and External Link / Google Form)
             if path == "/api/admin/assignments":
                 asg, err = build_or_update_assignment(db, body)
@@ -5760,9 +6047,176 @@ class EduLabHandler(SimpleHTTPRequestHandler):
             if user["role"] != "admin":
                 return self.send_json(403, {"error": "Chỉ tài khoản Giáo viên (Admin) mới có quyền chỉnh sửa."})
 
-            # Update Exam
+            # Fast Surgical Patch for Exam (metadata-only, single-question, or changed-questions delta!)
+            if path.startswith("/api/admin/exams/") and path.endswith("/patch"):
+                exam_id = unquote(path[len("/api/admin/exams/") : -len("/patch")]).strip("/")
+                idx = next((i for i, e in enumerate(db["exams"]) if e["id"] == exam_id), None)
+                if idx is None:
+                    return self.send_json(404, {"error": "Không tìm thấy đề thi."})
+                existing = db["exams"][idx]
+                updated = {**existing}
+                scoring_or_p4_changed = False
+                compile_warnings: list[str] = []
+                pend_pdfs: dict = {}
+                batch_pdf = None
+                skip_compile = bool(body.get("_skipLatexCompile"))
+
+                # 1. Optional metadata patch (e.g. rename title, code, duration, description, scoring)
+                meta = body.get("metadata")
+                if isinstance(meta, dict):
+                    if "title" in meta:
+                        t_val = str(meta.get("title") or "").strip()
+                        if t_val:
+                            updated["title"] = t_val
+                    if "subject" in meta:
+                        updated["subject"] = str(meta.get("subject") or "").strip()
+                    if "code" in meta:
+                        updated["code"] = str(meta.get("code") or "").strip()
+                    if "durationMinutes" in meta:
+                        updated["durationMinutes"] = max(1, int(meta.get("durationMinutes") or 45))
+                    if "description" in meta:
+                        updated["description"] = str(meta.get("description") or "").strip()
+                    if "presentationOnly" in meta:
+                        updated["presentationOnly"] = bool(meta.get("presentationOnly"))
+                    if "startQuestionNumber" in meta:
+                        updated["startQuestionNumber"] = max(1, int(meta.get("startQuestionNumber") or 1))
+                    if "scoring" in meta and isinstance(meta.get("scoring"), dict):
+                        updated["scoring"] = meta["scoring"]
+                        scoring_or_p4_changed = True
+
+                # 2. Optional single-question instant update (compiles ONLY that 1 question!)
+                single_q = body.get("singleQuestion")
+                returned_single_q = None
+                if isinstance(single_q, dict):
+                    part_key = str(single_q.get("part") or "")
+                    q_obj = single_q.get("question")
+                    q_idx = single_q.get("index")
+                    if part_key in ("part1", "part2", "part3", "part4") and isinstance(q_obj, dict):
+                        compiled_q = q_obj
+                        if not skip_compile:
+                            tmp_ex = {"part1": [], "part2": [], "part3": [], "part4": []}
+                            tmp_ex[part_key] = [q_obj]
+                            tmp_ex, pend_pdfs, batch_pdf = compile_exam_latex_fields(
+                                tmp_ex, return_pending=True, warnings_out=compile_warnings
+                            )
+                            compiled_q = tmp_ex[part_key][0]
+                        part_list = list(updated.get(part_key) or [])
+                        target_i = None
+                        qid = compiled_q.get("id")
+                        if qid:
+                            target_i = next((i for i, x in enumerate(part_list) if isinstance(x, dict) and x.get("id") == qid), None)
+                        if target_i is None and isinstance(q_idx, int) and 0 <= q_idx < len(part_list):
+                            target_i = q_idx
+                        if target_i is not None:
+                            part_list[target_i] = compiled_q
+                        else:
+                            part_list.append(compiled_q)
+                        updated[part_key] = part_list
+                        returned_single_q = compiled_q
+                        if part_key == "part4":
+                            scoring_or_p4_changed = True
+
+                # 3. Optional delta part patches (only changed/added questions are compiled & sent!)
+                part_patches = body.get("partPatches")
+                updated_questions_out: dict[str, dict] = {}
+                if isinstance(part_patches, dict):
+                    tmp_batch = {"part1": [], "part2": [], "part3": [], "part4": []}
+                    batch_qids: dict[str, list[str]] = {"part1": [], "part2": [], "part3": [], "part4": []}
+                    has_any_to_compile = False
+                    for pk in ("part1", "part2", "part3", "part4"):
+                        pp = part_patches.get(pk)
+                        if not isinstance(pp, dict):
+                            continue
+                        changed_map = pp.get("changed")
+                        if isinstance(changed_map, dict) and changed_map:
+                            for qid, q_obj in changed_map.items():
+                                if isinstance(q_obj, dict):
+                                    tmp_batch[pk].append(q_obj)
+                                    batch_qids[pk].append(str(qid))
+                                    has_any_to_compile = True
+
+                    if has_any_to_compile and not skip_compile:
+                        tmp_batch, pend_pdfs, batch_pdf = compile_exam_latex_fields(
+                            tmp_batch, return_pending=True, warnings_out=compile_warnings
+                        )
+
+                    for pk in ("part1", "part2", "part3", "part4"):
+                        pp = part_patches.get(pk)
+                        if not isinstance(pp, dict):
+                            continue
+                        old_list = list(updated.get(pk) or [])
+                        old_by_id = {str(x.get("id")): x for x in old_list if isinstance(x, dict) and x.get("id")}
+                        compiled_by_id = {}
+                        for qid_s, q_compiled in zip(batch_qids[pk], tmp_batch[pk]):
+                            compiled_by_id[qid_s] = q_compiled
+                        if compiled_by_id:
+                            updated_questions_out[pk] = compiled_by_id
+                        order_ids = pp.get("order")
+                        if isinstance(order_ids, list):
+                            new_list = []
+                            for raw_qid in order_ids:
+                                qid_s = str(raw_qid)
+                                if qid_s in compiled_by_id:
+                                    new_list.append(compiled_by_id[qid_s])
+                                elif qid_s in old_by_id:
+                                    new_list.append(old_by_id[qid_s])
+                            updated[pk] = new_list
+                        elif compiled_by_id:
+                            updated[pk] = [
+                                compiled_by_id.get(str(x.get("id")), x) if isinstance(x, dict) else x
+                                for x in old_list
+                            ]
+                        if pk == "part4":
+                            scoring_or_p4_changed = True
+
+                updated["updatedAt"] = now_iso()
+                db["exams"][idx] = updated
+                synced_subs = sync_submissions_scoring_with_exam(db, updated) if scoring_or_p4_changed else 0
+                save_db(db, keys=["exams", "submissions"] if synced_subs else ["exams"])
+                payload = {
+                    "ok": True,
+                    "summary": exam_summary(updated),
+                    "updatedAt": updated["updatedAt"],
+                    "syncedSubmissions": synced_subs,
+                }
+                if returned_single_q is not None:
+                    payload["question"] = returned_single_q
+                if updated_questions_out:
+                    payload["updatedQuestions"] = updated_questions_out
+                if pend_pdfs:
+                    payload["pendingTikzPdfs"] = pend_pdfs
+                if batch_pdf:
+                    payload["pendingTikzBatchPdf"] = batch_pdf
+                if compile_warnings:
+                    payload["warnings"] = compile_warnings
+                return self.send_json(200, payload)
+
+            # Compile full ex_test LaTeX exam source to PDF (local pdflatex + bundled ex_test.sty, cloud fallback)
+            if path == "/api/admin/exams/compile-pdf":
+                tex_source = str(body.get("tex") or "")
+                if not tex_source.strip():
+                    return self.send_json(400, {"error": "Thiếu nội dung LaTeX để biên dịch PDF."})
+                if len(tex_source.encode("utf-8")) > 2 * 1024 * 1024:
+                    return self.send_json(400, {"error": "File LaTeX vượt quá giới hạn 2 MB."})
+                raw_name = str(body.get("filename") or "de_thi.pdf").strip()
+                safe_name = re.sub(r"[^a-zA-Z0-9._-]+", "_", raw_name).strip("._") or "de_thi.pdf"
+                if not safe_name.lower().endswith(".pdf"):
+                    safe_name += ".pdf"
+                pdf_bytes, err = compile_exam_tex_to_pdf(tex_source)
+                if not pdf_bytes:
+                    return self.send_json(422, {"error": err or "Không biên dịch được file PDF."})
+                self.send_response(200)
+                self.send_header("Content-Type", "application/pdf")
+                self.send_header("Content-Length", str(len(pdf_bytes)))
+                self.send_header("Content-Disposition", f'attachment; filename="{safe_name}"')
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(pdf_bytes)
+                return
+
+            # Update Exam (full fallback — still skips compiling unchanged questions!)
             if path.startswith("/api/admin/exams/"):
-                exam_id = path.split("/api/admin/exams/", 1)[1]
+                exam_id = unquote(path.split("/api/admin/exams/", 1)[1]).strip("/")
                 idx = next((i for i, e in enumerate(db["exams"]) if e["id"] == exam_id), None)
                 if idx is None:
                     return self.send_json(404, {"error": "Không tìm thấy đề thi."})
@@ -5787,9 +6241,31 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 pend_pdfs: dict = {}
                 batch_pdf = None
                 if not body.get("_skipLatexCompile"):
-                    updated, pend_pdfs, batch_pdf = compile_exam_latex_fields(
-                        updated, return_pending=True, warnings_out=compile_warnings
-                    )
+                    # Only compile questions that actually changed compared to `existing`!
+                    dirty_batch = {"part1": [], "part2": [], "part3": [], "part4": []}
+                    dirty_locs: dict[str, list[int]] = {"part1": [], "part2": [], "part3": [], "part4": []}
+                    any_dirty = False
+                    for pk in ("part1", "part2", "part3", "part4"):
+                        old_map = {
+                            str(q.get("id")): q
+                            for q in (existing.get(pk) or [])
+                            if isinstance(q, dict) and q.get("id")
+                        }
+                        for qi, q in enumerate(updated.get(pk) or []):
+                            if not isinstance(q, dict):
+                                continue
+                            old_q = old_map.get(str(q.get("id") or ""))
+                            if old_q != q:
+                                dirty_batch[pk].append(q)
+                                dirty_locs[pk].append(qi)
+                                any_dirty = True
+                    if any_dirty:
+                        dirty_batch, pend_pdfs, batch_pdf = compile_exam_latex_fields(
+                            dirty_batch, return_pending=True, warnings_out=compile_warnings
+                        )
+                        for pk in ("part1", "part2", "part3", "part4"):
+                            for qi, compiled_q in zip(dirty_locs[pk], dirty_batch[pk]):
+                                updated[pk][qi] = compiled_q
                 db["exams"][idx] = updated
                 synced_subs = sync_submissions_scoring_with_exam(db, updated)
                 save_db(db, keys=["exams", "submissions"] if synced_subs else ["exams"])
@@ -5801,6 +6277,29 @@ class EduLabHandler(SimpleHTTPRequestHandler):
                 if compile_warnings:
                     payload["warnings"] = compile_warnings
                 return self.send_json(200, payload)
+
+            # Compile full ex_test LaTeX exam source to PDF (local pdflatex + bundled ex_test.sty, cloud fallback)
+            if path == "/api/admin/exams/compile-pdf":
+                tex_source = str(body.get("tex") or "")
+                if not tex_source.strip():
+                    return self.send_json(400, {"error": "Thiếu nội dung LaTeX để biên dịch PDF."})
+                if len(tex_source.encode("utf-8")) > 2 * 1024 * 1024:
+                    return self.send_json(400, {"error": "File LaTeX vượt quá giới hạn 2 MB."})
+                raw_name = str(body.get("filename") or "de_thi.pdf").strip()
+                safe_name = re.sub(r"[^a-zA-Z0-9._-]+", "_", raw_name).strip("._") or "de_thi.pdf"
+                if not safe_name.lower().endswith(".pdf"):
+                    safe_name += ".pdf"
+                pdf_bytes, err = compile_exam_tex_to_pdf(tex_source)
+                if not pdf_bytes:
+                    return self.send_json(422, {"error": err or "Không biên dịch được file PDF."})
+                self.send_response(200)
+                self.send_header("Content-Type", "application/pdf")
+                self.send_header("Content-Length", str(len(pdf_bytes)))
+                self.send_header("Content-Disposition", f'attachment; filename="{safe_name}"')
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(pdf_bytes)
+                return
 
             # Update Student Account (including optional password reset)
             if path.startswith("/api/admin/students/"):

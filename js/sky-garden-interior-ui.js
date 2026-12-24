@@ -1,6 +1,6 @@
 import { api } from './api.js?v=20261220o';
 import { escapeHtml, escapeAttr } from './exam-engine.js?v=20261127p';
-import { createSkyGardenInteriorScene, FLOORPLAN_META } from './sky-garden-interior-3d.js?v=20261220t';
+import { createSkyGardenInteriorScene, FLOORPLAN_META } from './sky-garden-interior-3d.js?v=20261224m';
 import { renderCosmeticIcon } from './sky-garden-cosmetics-icons.js?v=20261220o';
 import { renderPlantAvatar } from './sky-garden-avatars.js?v=20261219a';
 
@@ -565,7 +565,7 @@ export function createHouseInteriorController({ showToast, onGardenUpdated, onCl
 
       body = `
         <div class="sgi-study-card">
-          <div class="sgi-study-rule">Mỗi ngày hoàn thành <strong>1 phiên tập trung</strong> (20 / 25 / 30 phút) để nhận thưởng Giọt Nắng!</div>
+          <div class="sgi-study-rule">Mỗi ngày hoàn thành <strong>1 phiên tập trung</strong> (20/25/30 phút) để nhận thưởng Giọt Nắng!</div>
           ${
             done
               ? `<div class="sgi-study-done">
@@ -1186,9 +1186,7 @@ export function createHouseInteriorController({ showToast, onGardenUpdated, onCl
           renderStationPanel();
         },
         onProjectHotspots: sync3dHotspots,
-        onPropToast: (msg) => {
-          if (msg) showToast(msg, 'info');
-        },
+        onExitHouse: () => close(),
         onUpdatePlayerPose: handlePoseUpdate,
       });
       scene3d.syncHouseData(garden, skyTheme);

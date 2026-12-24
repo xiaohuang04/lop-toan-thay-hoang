@@ -1,4 +1,4 @@
-import { api } from './api.js?v=20261218a';
+import { api } from './api.js?v=20261224c';
 import {
   escapeHtml,
   escapeAttr,
@@ -9,9 +9,6 @@ import {
   getDeadlineStatus,
   defaultVnDateTime,
 } from './exam-engine.js?v=20261218b';
-import { loadPdfJs } from './pdf-reader.js?v=20261123d';
-import { mountAnimatedDropzone } from './ux-dropzone.js?v=20261124z2';
-import { renderExamThemePickerHtml, bindExamThemePicker } from './exam-themes.js?v=20261221e';
 
 export function openPdfViewerModal(url, title = 'Tài liệu PDF', uiHelpers = {}) {
   const { openModal, closeModal } = uiHelpers;
@@ -85,18 +82,27 @@ export function openPdfViewerModal(url, title = 'Tài liệu PDF', uiHelpers = {
         applyZoom();
       });
 
-      scrollEl.addEventListener('scroll', () => {
-        if (!pageInfos.length) return;
-        const mid = scrollEl.scrollTop + scrollEl.clientHeight * 0.35;
-        let cur = 1;
-        for (const info of pageInfos) {
-          if (info.wrap.offsetTop <= mid) cur = info.pageNum;
-        }
-        if (statusEl) statusEl.textContent = `Trang ${cur} / ${pageInfos.length}`;
-      });
+      let scrollRaf = 0;
+      scrollEl.addEventListener(
+        'scroll',
+        () => {
+          if (scrollRaf || !pageInfos.length) return;
+          scrollRaf = window.requestAnimationFrame(() => {
+            scrollRaf = 0;
+            const mid = scrollEl.scrollTop + scrollEl.clientHeight * 0.35;
+            let cur = 1;
+            for (const info of pageInfos) {
+              if (info.wrap.offsetTop <= mid) cur = info.pageNum;
+            }
+            if (statusEl) statusEl.textContent = `Trang ${cur}/${pageInfos.length}`;
+          });
+        },
+        { passive: true }
+      );
 
       try {
-        const [pdfjsLib, resp] = await Promise.all([loadPdfJs(), fetch(url)]);
+        const [pdfMod, resp] = await Promise.all([import('./pdf-reader.js?v=20261123d'), fetch(url)]);
+        const pdfjsLib = await pdfMod.loadPdfJs();
         if (!resp.ok) throw new Error(`Không tải được tệp PDF (${resp.status})`);
         const buf = await resp.arrayBuffer();
         if (cancelled || !document.body.contains(stackEl)) return;
@@ -105,19 +111,22 @@ export function openPdfViewerModal(url, title = 'Tài liệu PDF', uiHelpers = {
         if (cancelled || !document.body.contains(stackEl)) return;
 
         const totalPages = pdf.numPages;
-        if (statusEl) statusEl.textContent = `Trang 1 / ${totalPages}`;
+        if (statusEl) statusEl.textContent = `Trang 1/${totalPages}`;
         stackEl.innerHTML = '';
 
         const innerW = Math.max(220, scrollEl.clientWidth - 20);
         const innerH = Math.max(260, scrollEl.clientHeight - 38);
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const isMobileView = Boolean(window.matchMedia?.('(pointer: coarse)').matches) || window.innerWidth <= 820;
+        const dpr = Math.min(window.devicePixelRatio || 1, isMobileView ? 1.5 : 2);
 
         for (let p = 1; p <= totalPages; p++) {
           if (cancelled || !document.body.contains(stackEl)) return;
           const page = await pdf.getPage(p);
           const baseVp = page.getViewport({ scale: 1 });
           const fitScale = Math.min(innerW / baseVp.width, innerH / baseVp.height);
-          const renderScale = Math.max(fitScale * dpr * 1.6, 1.6);
+          const renderScale = isMobileView
+            ? Math.min(Math.max(fitScale * dpr * 1.2, 1.15), 1.65)
+            : Math.max(fitScale * dpr * 1.6, 1.6);
           const vp = page.getViewport({ scale: renderScale });
 
           const wrap = document.createElement('div');
@@ -132,7 +141,7 @@ export function openPdfViewerModal(url, title = 'Tài liệu PDF', uiHelpers = {
 
           const numTag = document.createElement('div');
           numTag.className = 'pdf-page-num';
-          numTag.textContent = `Trang ${p} / ${totalPages}`;
+          numTag.textContent = `Trang ${p}/${totalPages}`;
 
           wrap.appendChild(canvas);
           wrap.appendChild(numTag);
@@ -308,7 +317,7 @@ function renderPostLinkedAssignmentZone(post, { isAdmin = false, assignmentsById
               </span>
               ${asg.dueAt ? `<span class="badge ${statusBadgeCls}">Hạn: ${escapeHtml(formatDateTimeVN(asg.dueAt))}</span>` : ''}
               <span class="badge ${allDone ? 'badge-success' : 'badge-p2'}">
-                Đã nộp: ${checkedCount} / ${targets.length} HS
+                Đã nộp: ${checkedCount}/${targets.length} HS
               </span>
             </div>
             <div class="feed-asg-title">Nộp bài tập qua link</div>
@@ -388,7 +397,7 @@ function renderPostLinkedAssignmentZone(post, { isAdmin = false, assignmentsById
               ${asgType === 'test' ? 'Bài kiểm tra Online' : 'Bài tập Online'}
             </span>
             <span class="badge ${statusBadgeCls}">${escapeHtml(dl.label)}</span>
-            <span class="badge badge-p2">Đã nộp: ${submittedIds.size} / ${targets.length} HS</span>
+            <span class="badge badge-p2">Đã nộp: ${submittedIds.size}/${targets.length} HS</span>
           </div>
           <div class="feed-asg-title">${escapeHtml(exam?.title || asg.title)}</div>
           <div class="feed-asg-sub">
@@ -593,7 +602,7 @@ export function renderFeedPostCard(
           <div class="feed-avatar ${authorAvSrc ? 'is-img' : ''}" ${authorAvSrc ? '' : 'aria-hidden="true"'}>
             ${
               authorAvSrc
-                ? `<img src="${escapeAttr(authorAvSrc)}" alt="${escapeAttr(authorName)}" loading="lazy" />`
+                ? `<img src="${escapeAttr(authorAvSrc)}" alt="${escapeAttr(authorName)}" loading="lazy" decoding="async" />`
                 : escapeHtml(authorInitials)
             }
           </div>
@@ -645,14 +654,25 @@ export function renderFeedPostCard(
                   (v) => `
                 <div class="feed-video-card">
                   <div class="feed-video-frame">
-                    <iframe
-                      src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(v.videoId)}"
-                      title="${escapeAttr(v.title || 'Video bài giảng')}"
-                      frameborder="0"
-                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                      allowfullscreen
-                      loading="lazy"
-                    ></iframe>
+                    <button
+                      type="button"
+                      class="feed-yt-facade"
+                      data-yt-id="${escapeAttr(v.videoId)}"
+                      data-yt-title="${escapeAttr(v.title || 'Video bài giảng')}"
+                      aria-label="Phát video: ${escapeAttr(v.title || 'Video bài giảng')}"
+                    >
+                      <img
+                        src="https://i.ytimg.com/vi/${encodeURIComponent(v.videoId)}/hqdefault.jpg"
+                        alt="${escapeAttr(v.title || 'Video bài giảng')}"
+                        loading="lazy"
+                        decoding="async"
+                      />
+                      <span class="feed-yt-play" aria-hidden="true">
+                        <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor">
+                          <path d="M8 5.14v14l11-7-11-7z"/>
+                        </svg>
+                      </span>
+                    </button>
                   </div>
                   ${v.title ? `<div class="feed-video-caption">${escapeHtml(v.title)}</div>` : ''}
                 </div>
@@ -688,7 +708,7 @@ export function renderFeedPostCard(
                 .map(
                   (img) => `
                 <button type="button" class="feed-photo-item" data-lightbox-src="${escapeAttr(img.url)}" data-lightbox-title="${escapeAttr(img.title || img.fileName || '')}">
-                  <img src="${escapeAttr(img.url)}" alt="${escapeAttr(img.title || img.fileName || 'Hình ảnh đính kèm')}" loading="lazy" />
+                  <img src="${escapeAttr(img.url)}" alt="${escapeAttr(img.title || img.fileName || 'Hình ảnh đính kèm')}" loading="lazy" decoding="async" />
                 </button>
               `
                 )
@@ -814,6 +834,7 @@ export function renderFeedList({
   exams = [],
   students = [],
   submissions = [],
+  limit = 0,
   emptyTitle = 'Chưa có bài viết nào',
   emptyText = '',
 } = {}) {
@@ -833,9 +854,24 @@ export function renderFeedList({
   }
   const assignmentsById = new Map((assignments || []).map((a) => [a.id, a]));
   const examsById = new Map((exams || []).map((e) => [e.id, e]));
-  return `<div class="feed-stream">${posts
-    .map((p) => renderFeedPostCard(p, { isAdmin, assignmentsById, examsById, students, submissions }))
-    .join('')}</div>`;
+  const visiblePosts = limit > 0 && posts.length > limit ? posts.slice(0, limit) : posts;
+  const remaining = Math.max(0, posts.length - visiblePosts.length);
+  return `
+    <div class="feed-stream">${visiblePosts
+      .map((p) => renderFeedPostCard(p, { isAdmin, assignmentsById, examsById, students, submissions }))
+      .join('')}</div>
+    ${
+      remaining > 0
+        ? `
+          <div class="list-load-more-wrap">
+            <button type="button" class="btn btn-secondary list-load-more-btn" data-feed-load-more="1">
+              Xem thêm bài viết (còn ${remaining} bài)
+            </button>
+          </div>
+        `
+        : ''
+    }
+  `;
 }
 
 export function bindFeedEvents(
@@ -852,10 +888,33 @@ export function bindFeedEvents(
     onViewSubs,
     onTakeAssignment,
     onReviewSubmission,
+    onLoadMore,
   } = {}
 ) {
   const { openModal, closeModal, showToast } = uiHelpers;
   const reducedMotion = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+  // Lite YouTube Facade: mount iframe ONLY when the user clicks Play
+  container.querySelectorAll('[data-yt-id]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const vid = btn.dataset.ytId;
+      const title = btn.dataset.ytTitle || 'Video bài giảng';
+      const frame = btn.parentElement;
+      if (!vid || !frame) return;
+      const iframe = document.createElement('iframe');
+      iframe.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(vid)}?autoplay=1&rel=0`;
+      iframe.title = title;
+      iframe.frameBorder = '0';
+      iframe.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share';
+      iframe.allowFullscreen = true;
+      frame.innerHTML = '';
+      frame.appendChild(iframe);
+    });
+  });
+
+  if (typeof onLoadMore === 'function') {
+    container.querySelector('[data-feed-load-more]')?.addEventListener('click', () => onLoadMore());
+  }
 
   function rollCounterTo(rollEl, nextVal, up) {
     if (!rollEl || rollEl.children.length < 2) return;
@@ -1086,7 +1145,7 @@ export function bindFeedEvents(
  * Rich Post Composer Modal for Teacher (supports YouTube embed, PDF/Word/Image uploads,
  * External Links, and Linked Assignment: Online Exam or External Link / Google Form)
  */
-export function openPostComposerModal({
+export async function openPostComposerModal({
   existing = null,
   linkedAssignment = null,
   classes = [],
@@ -1095,6 +1154,10 @@ export function openPostComposerModal({
   onSaved,
 }) {
   const { showToast, openModal, closeModal } = uiHelpers;
+  const [{ renderExamThemePickerHtml, bindExamThemePicker }, { mountAnimatedDropzone }] = await Promise.all([
+    import('./exam-themes.js?v=20261221e'),
+    import('./ux-dropzone.js?v=20261124z2'),
+  ]);
   const attachments = existing ? structuredClone(existing.attachments || []) : [];
   const initTargetAll = existing ? Boolean(existing.targetAll) : true;
   const chosenClasses = new Set(existing?.targetClasses || []);

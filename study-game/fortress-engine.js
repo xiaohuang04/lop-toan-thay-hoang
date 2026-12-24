@@ -775,7 +775,7 @@
       <div class="fr-center-screen">
         <div class="fr-chapter-card">
           <div class="fr-cc-ico">${ART.icon(ico, 28)}</div>
-          <div class="fr-kicker">CHẶNG 0${st.number} / 0${PACK.stages.length}</div>
+          <div class="fr-kicker">CHẶNG 0${st.number}/0${PACK.stages.length}</div>
           <h2 class="fr-cc-title">${MATH.escapeHtml(st.name)}</h2>
           <div class="fr-brief-box">
             <p class="fr-brief-line">${br.text}</p>
@@ -826,7 +826,7 @@
       leftSceneHtml = `
         ${ART.watchtowerPanoramaSvg(solvedFlags, towerIdx, qp.solved ? "unlocked" : state.animState)}
         <div class="fr-scene-footer-bar">
-          <span>Phong hỏa đài đã thắp: <strong>${solvedFlags.filter(Boolean).length} / ${qs.length}</strong></span>
+          <span>Phong hỏa đài đã thắp: <strong>${solvedFlags.filter(Boolean).length}/${qs.length}</strong></span>
           <span>Tháp canh #${qInStage}</span>
         </div>
       `;
@@ -920,7 +920,7 @@
           ${renderTeacherStrip(q)}
           <div class="fr-dossier-head">
             <span class="fr-dh-stage">${MATH.escapeHtml(st.name)}</span>
-            <span class="fr-dh-num">${qInStage} / ${qs.length}</span>
+            <span class="fr-dh-num">${qInStage}/${qs.length}</span>
           </div>
 
           <div class="fr-q-body">${MATH.formatRichText(q.prompt)}</div>

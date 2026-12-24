@@ -168,7 +168,7 @@ window.FortressArt = (function () {
         ? `PHONG HỎA ĐÀI #${currentTowerIdx + 1} ĐÃ RỰC SÁNG`
         : animState === "jammed"
         ? `CHƯA MỞ ĐƯỢC THÁP #${currentTowerIdx + 1}`
-        : `THÁP CANH #${currentTowerIdx + 1} / ${total}`;
+        : `THÁP CANH #${currentTowerIdx + 1}/${total}`;
 
     return `
     <div class="fr-scene-canvas is-${animState}">

@@ -34,7 +34,7 @@ function shiftMonthKey(monthKey, delta) {
 
 function formatMonthLabel(monthKey) {
   const [yStr, mStr] = String(monthKey || getTutoringCurrentMonthKey()).split('-');
-  return `Tháng ${Number(mStr)} / ${yStr}`;
+  return `Tháng ${Number(mStr)}/${yStr}`;
 }
 
 function parseIsoDate(iso) {
