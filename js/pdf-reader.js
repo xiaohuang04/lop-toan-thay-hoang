@@ -144,7 +144,10 @@ export async function extractGradebookFromPdfFile(file) {
 
   const sections = []; // [{ className, term, numTx, relFrame, rawRows }]
   let lastTerm = 1;
-  let lastRelFrame = null; // { relGkCenter, relCkCenter, relTbCenter, colW }
+  let lastRelFrame = null; // { relGkCenter, relCkCenter, relTbCenter, relTxLeft, colW }
+
+  const NON_STUDENT_NAME_RE =
+    /^(số\s+học\s+sinh|sổ\s+theo\s+dõi|giáo\s+viên|không\s+ghi|khi\s+sửa|hướng\s+dẫn|nhà\s+trường|trường\s*:|môn\s*:|học\s+k[ìíi]|tốt|khá|đạt|chưa\s+đạt|tổng\s+cộng)\b/i;
 
   for (let p = 1; p <= pdf.numPages; p++) {
     const page = await pdf.getPage(p);
@@ -173,13 +176,18 @@ export async function extractGradebookFromPdfFile(file) {
     let pageGkCenterX = null;
     let pageCkCenterX = null;
     let pageTbCenterX = null;
+    let pageTxHeaderCx = null;
+    let pageSttHeaderX = null;
     let pageDobHeaderRight = null;
+    let pageNoteHeaderX = null;
 
     for (const r of rows) {
       const joined = r.items.map((it) => it.str).join(' ');
       if (!pageClassName) {
-        const cm = joined.match(/L[ỚỜO]P\s*[:\-]?\s*([0-9A-Za-zÀ-ỹ/_-]+)/i);
-        if (cm) pageClassName = cm[1].trim();
+        const cm = joined.match(
+          /L[ỚỜO]P\s*[:\-]\s*([0-9A-Za-zÀ-ỹ/_-]+)|L[ỚỜO]P\s+([0-9]{1,2}[A-Za-zÀ-ỹ/_-][0-9A-Za-zÀ-ỹ/_-]*)/i
+        );
+        if (cm) pageClassName = (cm[1] || cm[2] || '').trim();
       }
       if (/H[ỌO]C\s*K[ÌÍI]\s*(II|2)\b/i.test(joined)) {
         pageTerm = 2;
@@ -189,7 +197,11 @@ export async function extractGradebookFromPdfFile(file) {
 
       for (const it of r.items) {
         const low = it.str.toLowerCase().replace(/\s+/g, '');
-        if (low === 'gk' || low === 'đđggk' || low === 'ddggk') {
+        if (low === 'stt') {
+          if (pageSttHeaderX === null) pageSttHeaderX = it.x;
+        } else if (low === 'đđgtx' || low === 'ddgtx') {
+          if (pageTxHeaderCx === null) pageTxHeaderCx = it.cx;
+        } else if (low === 'gk' || low === 'đđggk' || low === 'ddggk') {
           if (pageGkCenterX === null) pageGkCenterX = it.cx;
         } else if (low === 'ck' || low === 'đđgck' || low === 'ddgck') {
           if (pageCkCenterX === null) pageCkCenterX = it.cx;
@@ -197,6 +209,8 @@ export async function extractGradebookFromPdfFile(file) {
           if (pageTbCenterX === null) pageTbCenterX = it.cx;
         } else if (low.includes('ngàysinh') || low === 'sinh') {
           if (pageDobHeaderRight === null) pageDobHeaderRight = it.right;
+        } else if (low.includes('nhậnxét') || low === 'nhận') {
+          if (pageNoteHeaderX === null) pageNoteHeaderX = it.x;
         }
       }
     }
@@ -205,32 +219,105 @@ export async function extractGradebookFromPdfFile(file) {
     const effectiveTerm = pageTerm !== null ? pageTerm : lastTerm;
     const effectiveNumTx = effectiveTerm === 2 ? 5 : 4;
 
-    // Pass 2 (PER-PAGE): extract student rows using STT + Ngày sinh anchor
+    // Pre-estimate column width & score/note horizontal bounds for header-aware row splitting
+    let pageColW = lastRelFrame?.colW || 32;
+    if (pageGkCenterX !== null && pageCkCenterX !== null && pageCkCenterX > pageGkCenterX + 8) {
+      pageColW = pageCkCenterX - pageGkCenterX;
+    } else if (pageCkCenterX !== null && pageTbCenterX !== null && pageTbCenterX > pageCkCenterX + 8) {
+      pageColW = pageTbCenterX - pageCkCenterX;
+      if (pageGkCenterX === null) pageGkCenterX = pageCkCenterX - pageColW;
+    }
+
+    let pageTxLeftX = null;
+    if (pageTxHeaderCx !== null && pageGkCenterX !== null) {
+      const gkLeftX = pageGkCenterX - pageColW / 2;
+      if (gkLeftX > pageTxHeaderCx + 10) {
+        pageTxLeftX = 2 * pageTxHeaderCx - gkLeftX;
+      }
+    }
+    const pageNoteZoneLeft =
+      pageTbCenterX !== null
+        ? pageTbCenterX + pageColW * 0.55
+        : pageNoteHeaderX !== null
+          ? pageNoteHeaderX - 4
+          : null;
+
+    // Detect whether this page uses a Ngày sinh (DD/MM/YYYY) column
+    const pageHasDob = rows.some((r) => {
+      if (r.items.length < 3 || !/^\d{1,3}$/.test(r.items[0].str)) return false;
+      return r.items.some((it, idx) => idx >= 1 && /^\d{1,2}\/\d{1,2}\/\d{4}$/.test(it.str));
+    });
+
+    // Pass 2 (PER-PAGE): extract student rows (supports BOTH with-DOB and Thông tư 22 without-DOB layouts!)
     const pageRows = [];
     for (const r of rows) {
-      if (r.items.length < 3) continue;
+      if (r.items.length < 2) continue;
       const first = r.items[0];
       if (!/^\d{1,3}$/.test(first.str)) continue;
       const stt = Number(first.str);
       if (stt <= 0 || stt > 200) continue;
+      if (pageSttHeaderX !== null && Math.abs(first.x - pageSttHeaderX) > 45) continue;
 
       const dobIdx = r.items.findIndex(
         (it, idx) => idx >= 1 && /^\d{1,2}\/\d{1,2}\/\d{4}$/.test(it.str)
       );
-      if (dobIdx === -1) continue;
 
-      const dobItem = r.items[dobIdx];
-      const nameParts = r.items
-        .slice(1, dobIdx)
-        .map((it) => it.str)
-        .join(' ')
-        .replace(/\s{2,}/g, ' ')
-        .trim();
+      let nameParts = '';
+      let dobStr = '';
+      let dobRight = 0;
+      let nameRight = first.right;
+      let scoreStartIdx = 1;
+
+      if (dobIdx !== -1) {
+        const dobItem = r.items[dobIdx];
+        dobStr = formatDobVNAdmin(dobItem.str);
+        dobRight = dobItem.right;
+        nameParts = r.items
+          .slice(1, dobIdx)
+          .map((it) => it.str)
+          .join(' ')
+          .replace(/\s{2,}/g, ' ')
+          .trim();
+        if (dobIdx > 1) nameRight = r.items[dobIdx - 1].right;
+        scoreStartIdx = dobIdx + 1;
+      } else if (!pageHasDob) {
+        // Layout without Ngày sinh column (Thông tư 22 THPT Sổ theo dõi và đánh giá học sinh)
+        const nameTokens = [];
+        scoreStartIdx = r.items.length;
+        for (let i = 1; i < r.items.length; i++) {
+          const it = r.items[i];
+          const normNum = it.str.replace(',', '.');
+          const isScoreNum =
+            /^\d{1,2}(\.\d{1,2})?$/.test(normNum) &&
+            Number(normNum) >= 0 &&
+            Number(normNum) <= 10;
+          const inScoreZone = pageTxLeftX !== null && it.cx >= pageTxLeftX - 3;
+          const inNoteZone = pageNoteZoneLeft !== null && it.x >= pageNoteZoneLeft;
+          if (isScoreNum || inScoreZone || inNoteZone) {
+            scoreStartIdx = i;
+            break;
+          }
+          nameTokens.push(it);
+        }
+        if (nameTokens.length === 0) continue;
+        nameParts = nameTokens
+          .map((it) => it.str)
+          .join(' ')
+          .replace(/\s{2,}/g, ' ')
+          .trim();
+        nameRight = nameTokens[nameTokens.length - 1].right;
+        // Reject stray headers/footers/instruction rows
+        if (!/[A-Za-zÀ-ỹ]{2}/.test(nameParts) || NON_STUDENT_NAME_RE.test(nameParts)) continue;
+      } else {
+        continue;
+      }
+
       if (!nameParts || nameParts.length < 2) continue;
 
       const scoreItems = [];
-      for (let i = dobIdx + 1; i < r.items.length; i++) {
+      for (let i = scoreStartIdx; i < r.items.length; i++) {
         const it = r.items[i];
+        if (pageNoteZoneLeft !== null && it.x >= pageNoteZoneLeft) break;
         const norm = it.str.replace(',', '.');
         if (/^\d{1,2}(\.\d{1,2})?$/.test(norm)) {
           const val = Number(norm);
@@ -242,49 +329,62 @@ export async function extractGradebookFromPdfFile(file) {
 
       pageRows.push({
         stt,
+        sttX: first.x,
         fullName: nameParts,
-        dob: formatDobVNAdmin(dobItem.str),
-        dobRight: dobItem.right,
+        dob: dobStr,
+        dobRight,
+        nameRight,
         scoreItems,
       });
     }
 
     if (pageRows.length === 0) continue;
 
-    // Normalize THIS page's coordinates relative to THIS page's own Ngày sinh right edge.
-    // This makes parsing 100% invariant to odd/even alternating page margins!
-    const pageDobRightMax = pageRows.reduce(
-      (mx, r) => Math.max(mx, r.dobRight || 0),
-      pageDobHeaderRight || 180
-    );
-
-    let pageColW = lastRelFrame?.colW || 40;
-    if (pageGkCenterX !== null && pageCkCenterX !== null && pageCkCenterX > pageGkCenterX + 10) {
-      pageColW = pageCkCenterX - pageGkCenterX;
-    } else if (pageCkCenterX !== null && pageTbCenterX !== null && pageTbCenterX > pageCkCenterX + 10) {
-      pageColW = pageTbCenterX - pageCkCenterX;
-      if (pageGkCenterX === null) pageGkCenterX = pageCkCenterX - pageColW;
+    // Normalize THIS page's coordinates relative to a margin-invariant left anchor:
+    // - With Ngày sinh: right edge of Ngày sinh column (existing exact behavior)
+    // - Without Ngày sinh: median X of STT numbers on THIS page (100% invariant to odd/even binding margins!)
+    let pageAnchorX;
+    if (pageHasDob) {
+      pageAnchorX = pageRows.reduce(
+        (mx, r) => Math.max(mx, r.dobRight || 0),
+        pageDobHeaderRight || 180
+      );
+    } else {
+      const sortedSttXs = pageRows.map((r) => r.sttX).sort((a, b) => a - b);
+      pageAnchorX = sortedSttXs[Math.floor(sortedSttXs.length / 2)] || 0;
     }
+
+    const maxNameRelRight = pageRows.reduce(
+      (mx, r) => Math.max(mx, (r.nameRight || 0) - pageAnchorX),
+      80
+    );
 
     let pageRelFrame;
     if (pageGkCenterX !== null) {
-      const relGkCenter = pageGkCenterX - pageDobRightMax;
+      const relGkCenter = pageGkCenterX - pageAnchorX;
       const relCkCenter =
-        pageCkCenterX !== null ? pageCkCenterX - pageDobRightMax : relGkCenter + pageColW;
+        pageCkCenterX !== null ? pageCkCenterX - pageAnchorX : relGkCenter + pageColW;
       const relTbCenter =
-        pageTbCenterX !== null ? pageTbCenterX - pageDobRightMax : relCkCenter + pageColW;
-      pageRelFrame = { relGkCenter, relCkCenter, relTbCenter, colW: pageColW };
+        pageTbCenterX !== null ? pageTbCenterX - pageAnchorX : relCkCenter + pageColW;
+      const relTxLeft = pageHasDob
+        ? 6
+        : pageTxLeftX !== null
+          ? Math.max(20, pageTxLeftX - pageAnchorX)
+          : Math.max(20, maxNameRelRight + 6);
+      pageRelFrame = { relGkCenter, relCkCenter, relTbCenter, relTxLeft, colW: pageColW };
       lastRelFrame = pageRelFrame;
     } else if (lastRelFrame) {
       // Continuation page without repeated header: inherit relative offsets from previous page's frame,
-      // anchored to THIS page's own pageDobRightMax (still immune to odd/even margin shifts!).
+      // anchored to THIS page's own pageAnchorX (still immune to odd/even margin shifts!).
       pageRelFrame = { ...lastRelFrame };
     } else {
-      const relGkCenter = (effectiveNumTx + 0.5) * pageColW + 8;
+      const relTxLeft = pageHasDob ? 6 : maxNameRelRight + 6;
+      const relGkCenter = relTxLeft + (effectiveNumTx + 0.5) * pageColW + 8;
       pageRelFrame = {
         relGkCenter,
         relCkCenter: relGkCenter + pageColW,
         relTbCenter: relGkCenter + 2 * pageColW,
+        relTxLeft,
         colW: pageColW,
       };
     }
@@ -295,7 +395,7 @@ export async function extractGradebookFromPdfFile(file) {
       fullName: row.fullName,
       dob: row.dob,
       scoreItems: row.scoreItems.map((sc) => ({
-        relCx: sc.cx - pageDobRightMax,
+        relCx: sc.cx - pageAnchorX,
         val: sc.val,
       })),
     }));
@@ -341,22 +441,23 @@ export async function extractGradebookFromPdfFile(file) {
     const relCkLeft = (relGkCenter + relCkCenter) / 2;
     const relTbLeft = (relCkCenter + relTbCenter) / 2;
 
-    const txRegionLeft = 6;
+    const txRegionLeft = Math.max(4, sec.relFrame.relTxLeft ?? 6);
     const rawTxSpan = Math.max(40, relGkLeft - txRegionLeft);
 
     const txScoreXs = [];
     for (const row of sec.rawRows) {
       for (const sc of row.scoreItems) {
-        if (sc.relCx > 1 && sc.relCx < relGkLeft - 2) {
+        if (sc.relCx > txRegionLeft - 8 && sc.relCx < relGkLeft - 2) {
           txScoreXs.push(sc.relCx);
         }
       }
     }
     txScoreXs.sort((a, b) => a - b);
+    const clusterTol = Math.min(10, Math.max(5, colW * 0.35));
     const clusters = [];
     for (const cx of txScoreXs) {
       const last = clusters[clusters.length - 1];
-      if (last && Math.abs(cx - last.mean) <= 10) {
+      if (last && Math.abs(cx - last.mean) <= clusterTol) {
         last.sum += cx;
         last.count += 1;
         last.mean = last.sum / last.count;
@@ -372,7 +473,7 @@ export async function extractGradebookFromPdfFile(file) {
       let minGap = Infinity;
       for (let i = 1; i < clusters.length; i++) {
         const gap = clusters[i].mean - clusters[i - 1].mean;
-        if (gap >= 16 && gap < minGap) minGap = gap;
+        if (gap >= 12 && gap < minGap) minGap = gap;
       }
       if (Number.isFinite(minGap)) {
         if (colW > 0 && minGap > colW * 1.45) {
@@ -388,7 +489,7 @@ export async function extractGradebookFromPdfFile(file) {
     } else {
       const pdfTxCols = Math.max(
         numTx,
-        Math.min(6, Math.round(rawTxSpan / Math.max(18, colW)))
+        Math.min(6, Math.round(rawTxSpan / Math.max(16, colW)))
       );
       txStep = rawTxSpan / pdfTxCols;
       relTxStart = relGkLeft - pdfTxCols * txStep;

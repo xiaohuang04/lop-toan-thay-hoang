@@ -1,6 +1,6 @@
 import { api } from './api.js?v=20261124m';
 import { escapeHtml, escapeAttr } from './exam-engine.js?v=20261123d';
-import { extractGradebookFromPdfFile, formatDobVNAdmin } from './pdf-reader.js?v=20261124o';
+import { extractGradebookFromPdfFile, formatDobVNAdmin } from './pdf-reader.js?v=20261225a';
 import { mountAnimatedDropzone } from './ux-dropzone.js?v=20261124z';
 import { renderMorphBarChartHtml, bindMorphBarChart } from './ux-effects.js?v=20261125l';
 
@@ -1143,6 +1143,7 @@ export function createGradebookController({ rootEl, uiHelpers, onRouteChange }) 
       const cols = getColumnsForTerm(targetTerm);
       const previewRows = parsedPdf.students.slice(0, 5);
       const previewCols = cols.filter((c) => selectedCols.has(c.key));
+      const hasAnyDob = parsedPdf.students.some((r) => Boolean(r.dob));
 
       bodyEl.innerHTML = `
         <div class="gb-pdf-detected">
@@ -1251,7 +1252,7 @@ export function createGradebookController({ rootEl, uiHelpers, onRouteChange }) 
                 <tr>
                   <th>STT</th>
                   <th>Họ và tên</th>
-                  <th>Ngày sinh</th>
+                  ${hasAnyDob ? '<th>Ngày sinh</th>' : ''}
                   ${previewCols.map((c) => `<th style="text-align:center;">${escapeHtml(c.shortLabel)}</th>`).join('')}
                 </tr>
               </thead>
@@ -1262,7 +1263,7 @@ export function createGradebookController({ rootEl, uiHelpers, onRouteChange }) 
                   <tr>
                     <td>${r.stt}</td>
                     <td><strong>${escapeHtml(r.fullName)}</strong></td>
-                    <td>${escapeHtml(formatDobVNAdmin(r.dob))}</td>
+                    ${hasAnyDob ? `<td>${escapeHtml(formatDobVNAdmin(r.dob))}</td>` : ''}
                     ${previewCols
                       .map(
                         (c) =>

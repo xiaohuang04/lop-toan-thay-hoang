@@ -291,7 +291,7 @@ const omrRoot = document.getElementById('omrRoot');
 // =========================================================================
 // TRUE ON-DEMAND LAZY MODULE LOADERS (Students never parse 1.5MB+ Admin JS!)
 // =========================================================================
-const MOD_VER = '20261224m';
+const MOD_VER = '20261225a';
 
 function showTabLoadingSkeleton(rootEl, label = 'Đang tải dữ liệu...') {
   if (!rootEl || rootEl.children.length > 0) return;
@@ -561,7 +561,7 @@ async function loadGradebookCtrl() {
   if (_gradebookInst) return _gradebookInst;
   if (!_gradebookPromise) {
     showTabLoadingSkeleton(document.getElementById('gradebookRoot'), 'Đang tải Sổ điểm...');
-    _gradebookPromise = import(`./gradebook.js?v=20261218b`).then(({ createGradebookController }) => {
+    _gradebookPromise = import(`./gradebook.js?v=${MOD_VER}`).then(({ createGradebookController }) => {
       _gradebookInst = createGradebookController({
         rootEl: document.getElementById('gradebookRoot'),
         uiHelpers,
