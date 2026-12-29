@@ -203,7 +203,7 @@ export function renderK12ProgressAdminSection({ k12Progress, state }) {
         const showTime = Boolean(s.time) && !(fixedRule && fixedRule.time === s.time);
         const hasBody = Boolean(showTime || s.title || s.note);
         return `
-          <div class="tut-day k12-day is-single k12-c-${colId} ${outsideCls} ${cell.isToday ? 'is-today' : ''}" data-k12-edit-sess="${escapeAttr(s.id)}">
+          <div class="tut-day k12-day is-single k12-c-${colId} ${outsideCls} ${cell.isToday ? 'is-today' : ''}" draggable="true" data-k12-edit-sess="${escapeAttr(s.id)}" data-k12-sess-date="${escapeAttr(s.date)}">
             <div class="tut-day-top">
               ${numHtml}
               ${addBtnHtml}
@@ -228,7 +228,7 @@ export function renderK12ProgressAdminSection({ k12Progress, state }) {
             const colId = resolveColorId(s.color, data.defaultColor);
             const showTime = Boolean(s.time) && !(fixedRule && fixedRule.time === s.time);
             return `
-              <div class="k12-sub-card k12-c-${colId}" data-k12-edit-sess="${escapeAttr(s.id)}">
+              <div class="k12-sub-card k12-c-${colId}" draggable="true" data-k12-edit-sess="${escapeAttr(s.id)}" data-k12-sess-date="${escapeAttr(s.date)}">
                 ${showTime ? `<div class="k12-time-txt">${formatK12MultilineHtml(s.time)}</div>` : ''}
                 ${s.title ? `<div class="k12-title-txt">${formatK12MultilineHtml(s.title)}</div>` : ''}
                 ${s.note ? `<div class="k12-note-txt">${formatK12MultilineHtml(s.note)}</div>` : ''}
@@ -324,14 +324,43 @@ export function renderK12ProgressAdminSection({ k12Progress, state }) {
             }
           </div>
 
-          <button type="button" class="btn btn-secondary btn-sm k12-gen-month-btn" id="btnK12GenerateMonth">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/>
-              <line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
-              <line x1="12" y1="13" x2="12" y2="19"/><line x1="9" y1="16" x2="15" y2="16"/>
-            </svg>
-            Tạo buổi cố định tháng này
-          </button>
+          <div class="k12-cal-head-right">
+            <div class="k12-history-group" role="group" aria-label="Hoàn tác và làm lại">
+              <button
+                type="button"
+                class="k12-history-btn"
+                id="btnK12Undo"
+                title="Hoàn tác (Ctrl+Z)"
+                aria-label="Hoàn tác"
+                ${Array.isArray(state.k12UndoStack) && state.k12UndoStack.length > 0 ? '' : 'disabled'}
+              >
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M9 14L4 9l5-5"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/>
+                </svg>
+              </button>
+              <button
+                type="button"
+                class="k12-history-btn"
+                id="btnK12Redo"
+                title="Làm lại (Ctrl+Y)"
+                aria-label="Làm lại"
+                ${Array.isArray(state.k12RedoStack) && state.k12RedoStack.length > 0 ? '' : 'disabled'}
+              >
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M15 14l5-5-5-5"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/>
+                </svg>
+              </button>
+            </div>
+
+            <button type="button" class="btn btn-secondary btn-sm k12-gen-month-btn" id="btnK12GenerateMonth">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/>
+                <line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
+                <line x1="12" y1="13" x2="12" y2="19"/><line x1="9" y1="16" x2="15" y2="16"/>
+              </svg>
+              Tạo buổi cố định tháng này
+            </button>
+          </div>
         </div>
 
         <div class="tut-cal-weekdays k12-cal-weekdays">
@@ -366,6 +395,80 @@ export function bindK12ProgressAdminEvents({
 }) {
   const data = normalizeK12Data(k12Progress);
   const monthKey = state.k12Month || getK12DefaultMonthKey(data);
+  if (!Array.isArray(state.k12UndoStack)) state.k12UndoStack = [];
+  if (!Array.isArray(state.k12RedoStack)) state.k12RedoStack = [];
+
+  const MAX_HISTORY = 40;
+
+  async function saveWithHistory(draft, successMsg) {
+    if (state.k12HistoryBusy) return;
+    state.k12HistoryBusy = true;
+    const prevSnapshot = cloneK12Data(k12Progress);
+    const prevRedo = [...state.k12RedoStack];
+    state.k12UndoStack.push(prevSnapshot);
+    if (state.k12UndoStack.length > MAX_HISTORY) state.k12UndoStack.shift();
+    state.k12RedoStack = [];
+    try {
+      const ok = await onSaveK12Progress(draft, successMsg);
+      if (ok === false) {
+        state.k12UndoStack.pop();
+        state.k12RedoStack = prevRedo;
+      }
+    } finally {
+      state.k12HistoryBusy = false;
+    }
+  }
+
+  async function performUndo() {
+    if (state.k12HistoryBusy || !state.k12UndoStack.length) return;
+    state.k12HistoryBusy = true;
+    const prevSnapshot = state.k12UndoStack.pop();
+    const curSnapshot = cloneK12Data(k12Progress);
+    state.k12RedoStack.push(curSnapshot);
+    if (state.k12RedoStack.length > MAX_HISTORY) state.k12RedoStack.shift();
+    try {
+      const ok = await onSaveK12Progress(prevSnapshot, 'Đã hoàn tác thay đổi.');
+      if (ok === false) {
+        state.k12RedoStack.pop();
+        state.k12UndoStack.push(prevSnapshot);
+      }
+    } finally {
+      state.k12HistoryBusy = false;
+    }
+  }
+
+  async function performRedo() {
+    if (state.k12HistoryBusy || !state.k12RedoStack.length) return;
+    state.k12HistoryBusy = true;
+    const nextSnapshot = state.k12RedoStack.pop();
+    const curSnapshot = cloneK12Data(k12Progress);
+    state.k12UndoStack.push(curSnapshot);
+    if (state.k12UndoStack.length > MAX_HISTORY) state.k12UndoStack.shift();
+    try {
+      const ok = await onSaveK12Progress(nextSnapshot, 'Đã làm lại thay đổi.');
+      if (ok === false) {
+        state.k12UndoStack.pop();
+        state.k12RedoStack.push(nextSnapshot);
+      }
+    } finally {
+      state.k12HistoryBusy = false;
+    }
+  }
+
+  function formatShortDateVN(iso) {
+    const [, m, d] = String(iso || '').split('-');
+    return d && m ? `${Number(d)}/${Number(m)}` : iso;
+  }
+
+  function findSessionLoc(draft, sid) {
+    const months = draft.months && typeof draft.months === 'object' ? draft.months : {};
+    for (const [mKey, mObj] of Object.entries(months)) {
+      const list = Array.isArray(mObj?.sessions) ? mObj.sessions : [];
+      const idx = list.findIndex((s) => s.id === sid);
+      if (idx >= 0) return { mKey, list, idx, sess: list[idx] };
+    }
+    return null;
+  }
 
   function ensureMonthObj(draft, mKey) {
     if (!draft.months || typeof draft.months !== 'object') draft.months = {};
@@ -471,7 +574,7 @@ export function bindK12ProgressAdminEvents({
           const mRec = ensureMonthObj(draft, sessMonth);
           mRec.sessions = mRec.sessions.filter((x) => x.id !== session.id);
           closeModal();
-          await onSaveK12Progress(draft, 'Đã xóa buổi dạy khỏi lịch tháng.');
+          await saveWithHistory(draft, 'Đã xóa buổi dạy khỏi lịch tháng.');
         });
 
         m.querySelector('#btnK12SaveSess')?.addEventListener('click', async () => {
@@ -513,7 +616,7 @@ export function bindK12ProgressAdminEvents({
             state.k12Month = targetMonth;
           }
           closeModal();
-          await onSaveK12Progress(draft, isEdit ? 'Đã cập nhật buổi dạy.' : 'Đã thêm buổi dạy vào lịch Khối 12.');
+          await saveWithHistory(draft, isEdit ? 'Đã cập nhật buổi dạy.' : 'Đã thêm buổi dạy vào lịch Khối 12.');
         });
       },
     });
@@ -599,7 +702,7 @@ export function bindK12ProgressAdminEvents({
           });
           draft.fixedSchedule = nextFixed;
           closeModal();
-          await onSaveK12Progress(draft, 'Đã lưu cài đặt lịch Khối 12.');
+          await saveWithHistory(draft, 'Đã lưu cài đặt lịch Khối 12.');
         });
       },
     });
@@ -666,12 +769,211 @@ export function bindK12ProgressAdminEvents({
       showToast(`${formatMonthLabel(monthKey)} đã có đủ các buổi cố định.`, 'info');
       return;
     }
-    await onSaveK12Progress(draft, `Đã tạo ${added} buổi cố định cho ${formatMonthLabel(monthKey)}.`);
+    await saveWithHistory(draft, `Đã tạo ${added} buổi cố định cho ${formatMonthLabel(monthKey)}.`);
+  });
+
+  // Undo & Redo buttons + keyboard shortcuts (Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z)
+  rootEl.querySelector('#btnK12Undo')?.addEventListener('click', () => performUndo());
+  rootEl.querySelector('#btnK12Redo')?.addEventListener('click', () => performRedo());
+
+  if (window.__k12HistoryKeyHandler) {
+    document.removeEventListener('keydown', window.__k12HistoryKeyHandler);
+  }
+  window.__k12HistoryKeyHandler = (e) => {
+    if (!rootEl.querySelector('.k12-wrap')) return;
+    const modalBackdrop = document.getElementById('modalBackdrop');
+    if (modalBackdrop && !modalBackdrop.classList.contains('hidden')) return;
+    const tag = String(document.activeElement?.tagName || '').toUpperCase();
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || document.activeElement?.isContentEditable) return;
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    const k = String(e.key || '').toLowerCase();
+    if (k === 'z' && !e.shiftKey) {
+      e.preventDefault();
+      performUndo();
+    } else if (k === 'y' || (k === 'z' && e.shiftKey)) {
+      e.preventDefault();
+      performRedo();
+    }
+  };
+  document.addEventListener('keydown', window.__k12HistoryKeyHandler);
+
+  // Drag & Drop: drag one session onto another session to SWAP dates, or onto an empty day to MOVE
+  let draggedSessId = null;
+  let lastDragEndTs = 0;
+
+  function clearDragVisuals() {
+    rootEl.querySelectorAll('.is-dragging, .is-drop-swap, .is-drop-move').forEach((node) => {
+      node.classList.remove('is-dragging', 'is-drop-swap', 'is-drop-move');
+    });
+  }
+
+  async function handleReorderSessionOnto(srcId, dstId) {
+    if (!srcId || !dstId || srcId === dstId) return;
+    const draft = cloneK12Data(k12Progress);
+    const monthsObj = draft.months && typeof draft.months === 'object' ? draft.months : {};
+
+    // Collect every session across all months in chronological order (preserving intra-day order)
+    const ordered = [];
+    Object.keys(monthsObj)
+      .sort()
+      .forEach((mKey) => {
+        const list = Array.isArray(monthsObj[mKey]?.sessions) ? monthsObj[mKey].sessions : [];
+        list.forEach((sess, idx) => {
+          ordered.push({ sess, date: String(sess?.date || ''), order: idx });
+        });
+      });
+
+    ordered.sort((a, b) => a.date.localeCompare(b.date) || a.order - b.order);
+
+    const srcIdx = ordered.findIndex((e) => e.sess.id === srcId);
+    const dstIdx = ordered.findIndex((e) => e.sess.id === dstId);
+    if (srcIdx < 0 || dstIdx < 0 || srcIdx === dstIdx) return;
+
+    const srcDate = ordered[srcIdx].sess.date;
+    const dstDate = ordered[dstIdx].sess.date;
+    const lo = Math.min(srcIdx, dstIdx);
+    const hi = Math.max(srcIdx, dstIdx);
+
+    // Keep the exact timeline date slots in [lo..hi], splice src to dst, and shift intermediate sessions to fill the gap
+    const slotDates = ordered.slice(lo, hi + 1).map((e) => e.sess.date);
+    const rangeSessions = ordered.slice(lo, hi + 1).map((e) => e.sess);
+    const [movedSess] = rangeSessions.splice(srcIdx - lo, 1);
+    rangeSessions.splice(dstIdx - lo, 0, movedSess);
+
+    for (let k = 0; k < rangeSessions.length; k++) {
+      rangeSessions[k].date = slotDates[k];
+      ordered[lo + k].sess = rangeSessions[k];
+    }
+
+    // Rebuild month buckets cleanly from the updated chronological list
+    Object.keys(monthsObj).forEach((mKey) => {
+      if (monthsObj[mKey] && typeof monthsObj[mKey] === 'object') {
+        monthsObj[mKey].sessions = [];
+      }
+    });
+    ordered.forEach(({ sess }) => {
+      const targetMonth = String(sess.date || '').slice(0, 7) || monthKey;
+      ensureMonthObj(draft, targetMonth).sessions.push(sess);
+    });
+
+    const shiftedCount = hi - lo;
+    const msg =
+      srcDate === dstDate
+        ? `Đã đổi thứ tự buổi ngày ${formatShortDateVN(srcDate)}.`
+        : shiftedCount === 1
+          ? `Đã đổi chỗ buổi ${formatShortDateVN(srcDate)} ↔ ${formatShortDateVN(dstDate)}.`
+          : `Đã chèn buổi ${formatShortDateVN(srcDate)} vào ${formatShortDateVN(dstDate)} (dạt ${shiftedCount} buổi còn lại).`;
+    await saveWithHistory(draft, msg);
+  }
+
+  async function handleMoveSessionToDate(srcId, targetIso) {
+    if (!srcId || !/^\d{4}-\d{2}-\d{2}$/.test(targetIso)) return;
+    const draft = cloneK12Data(k12Progress);
+    const loc = findSessionLoc(draft, srcId);
+    if (!loc || loc.sess.date === targetIso) return;
+
+    const targetMonth = targetIso.slice(0, 7);
+    const moved = { ...loc.sess, date: targetIso };
+    loc.list.splice(loc.idx, 1);
+    const dstRec = ensureMonthObj(draft, targetMonth);
+    dstRec.sessions.push(moved);
+    await saveWithHistory(draft, `Đã chuyển buổi sang ngày ${formatShortDateVN(targetIso)}.`);
+  }
+
+  rootEl.querySelectorAll('[data-k12-edit-sess][draggable="true"]').forEach((el) => {
+    el.addEventListener('dragstart', (e) => {
+      if (e.target && e.target.closest?.('.k12-day-plus')) {
+        e.preventDefault();
+        return;
+      }
+      e.stopPropagation();
+      draggedSessId = el.getAttribute('data-k12-edit-sess');
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', draggedSessId || '');
+      }
+      requestAnimationFrame(() => el.classList.add('is-dragging'));
+    });
+
+    el.addEventListener('dragend', () => {
+      draggedSessId = null;
+      lastDragEndTs = Date.now();
+      clearDragVisuals();
+    });
+
+    el.addEventListener('dragover', (e) => {
+      const targetId = el.getAttribute('data-k12-edit-sess');
+      if (!draggedSessId || draggedSessId === targetId) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+      if (!el.classList.contains('is-drop-swap')) {
+        rootEl.querySelectorAll('.is-drop-swap, .is-drop-move').forEach((n) => {
+          if (n !== el) n.classList.remove('is-drop-swap', 'is-drop-move');
+        });
+        el.classList.add('is-drop-swap');
+      }
+    });
+
+    el.addEventListener('dragleave', (e) => {
+      if (!el.contains(e.relatedTarget)) {
+        el.classList.remove('is-drop-swap');
+      }
+    });
+
+    el.addEventListener('drop', async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const srcId = draggedSessId || e.dataTransfer?.getData('text/plain');
+      const dstId = el.getAttribute('data-k12-edit-sess');
+      clearDragVisuals();
+      draggedSessId = null;
+      lastDragEndTs = Date.now();
+      if (srcId && dstId && srcId !== dstId) {
+        await handleReorderSessionOnto(srcId, dstId);
+      }
+    });
+  });
+
+  // Drop onto empty day tile or multi-session day background -> MOVE session to that date
+  rootEl.querySelectorAll('.k12-day.is-empty[data-k12-add-date], .k12-day.is-multi[data-k12-day-cell]').forEach((dayEl) => {
+    const targetIso = dayEl.getAttribute('data-k12-add-date') || dayEl.getAttribute('data-k12-day-cell') || '';
+    dayEl.addEventListener('dragover', (e) => {
+      if (!draggedSessId || !targetIso) return;
+      if (e.target && e.target.closest?.('[data-k12-edit-sess]')) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+      if (!dayEl.classList.contains('is-drop-move')) {
+        rootEl.querySelectorAll('.is-drop-swap, .is-drop-move').forEach((n) => {
+          if (n !== dayEl) n.classList.remove('is-drop-swap', 'is-drop-move');
+        });
+        dayEl.classList.add('is-drop-move');
+      }
+    });
+
+    dayEl.addEventListener('dragleave', (e) => {
+      if (!dayEl.contains(e.relatedTarget)) {
+        dayEl.classList.remove('is-drop-move');
+      }
+    });
+
+    dayEl.addEventListener('drop', async (e) => {
+      if (e.target && e.target.closest?.('[data-k12-edit-sess]')) return;
+      e.preventDefault();
+      const srcId = draggedSessId || e.dataTransfer?.getData('text/plain');
+      clearDragVisuals();
+      draggedSessId = null;
+      lastDragEndTs = Date.now();
+      if (srcId && targetIso) {
+        await handleMoveSessionToDate(srcId, targetIso);
+      }
+    });
   });
 
   // Add session on specific date (+ button or empty day click)
   rootEl.querySelectorAll('[data-k12-add-date]').forEach((el) => {
     el.addEventListener('click', (e) => {
+      if (Date.now() - lastDragEndTs < 250) return;
       e.stopPropagation();
       const iso = el.getAttribute('data-k12-add-date') || '';
       openSessionModal({ defaultDate: iso });
@@ -686,6 +988,7 @@ export function bindK12ProgressAdminEvents({
   ];
   rootEl.querySelectorAll('[data-k12-edit-sess]').forEach((el) => {
     el.addEventListener('click', (e) => {
+      if (Date.now() - lastDragEndTs < 250) return;
       if (e.target.closest('[data-k12-add-date]')) return;
       e.stopPropagation();
       const sid = el.getAttribute('data-k12-edit-sess');

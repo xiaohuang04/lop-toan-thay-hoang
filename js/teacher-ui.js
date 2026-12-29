@@ -96,7 +96,7 @@ import {
   getK12DefaultMonthKey,
   renderK12ProgressAdminSection,
   bindK12ProgressAdminEvents,
-} from './k12-progress-admin.js?v=20261229a';
+} from './k12-progress-admin.js?v=20261229c';
 import { mountAnimatedDropzone } from './ux-dropzone.js?v=20261124z2';
 import { attachJellyTabs, createSaveProgressBar } from './ux-effects.js?v=20261224a';
 import {
@@ -4786,8 +4786,10 @@ export function createTeacherController({ rootEl, examRunner, uiHelpers, onPrese
             state.data.k12Progress = res.k12Progress;
             if (successMsg) showToast(successMsg, 'success');
             render();
+            return true;
           } catch (err) {
             showToast(err.message || 'Không thể lưu tiến độ Khối 12.', 'error');
+            return false;
           }
         },
         onChangeView: () => render(),

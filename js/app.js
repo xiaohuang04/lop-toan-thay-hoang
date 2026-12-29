@@ -291,7 +291,7 @@ const omrRoot = document.getElementById('omrRoot');
 // =========================================================================
 // TRUE ON-DEMAND LAZY MODULE LOADERS (Students never parse 1.5MB+ Admin JS!)
 // =========================================================================
-const MOD_VER = '20261229a';
+const MOD_VER = '20261229c';
 
 function showTabLoadingSkeleton(rootEl, label = 'Đang tải dữ liệu...') {
   if (!rootEl || rootEl.children.length > 0) return;

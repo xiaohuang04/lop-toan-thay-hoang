@@ -27546,6 +27546,70 @@ body:has(#panel-review.active) {
   flex-direction: column;
   gap: 5px;
 }
+.k12-cal-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.k12-history-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.k12-history-btn {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 9px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #334155;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, opacity 0.14s ease;
+}
+.k12-history-btn:hover:not(:disabled) {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+.k12-history-btn:active:not(:disabled) {
+  background: #e2e8f0;
+}
+.k12-history-btn:disabled {
+  opacity: 0.36;
+  cursor: not-allowed;
+}
+
+.k12-day.is-single[draggable="true"],
+.k12-sub-card[draggable="true"] {
+  cursor: grab;
+}
+.k12-day.is-single[draggable="true"]:active,
+.k12-sub-card[draggable="true"]:active {
+  cursor: grabbing;
+}
+.k12-day.is-dragging,
+.k12-sub-card.is-dragging {
+  opacity: 0.4;
+}
+.k12-day.is-drop-swap,
+.k12-sub-card.is-drop-swap {
+  outline: 2px dashed #2563eb;
+  outline-offset: -2px;
+  background-color: #eff6ff !important;
+  opacity: 1 !important;
+}
+.k12-day.is-drop-move {
+  outline: 2px dashed #059669;
+  outline-offset: -2px;
+  background-color: #ecfdf5 !important;
+  opacity: 1 !important;
+}
+
 .k12-gen-month-btn {
   display: inline-flex;
   align-items: center;
