@@ -24143,10 +24143,14 @@ body:has(#panel-review.active) {
 
 .tut-day.is-outside {
   background: #f8fafc;
-  border-color: #f1f5f9;
-  color: #cbd5e1;
-  cursor: default;
-  pointer-events: none;
+  border-color: #eef2f6;
+  color: #94a3b8;
+  opacity: 0.62;
+  transition: opacity 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;
+}
+.tut-day.is-outside:hover {
+  opacity: 0.92;
+  border-color: #cbd5e1;
 }
 
 .tut-day.is-attended {
@@ -24197,9 +24201,15 @@ body:has(#panel-review.active) {
   color: #334155;
   line-height: 1;
 }
-.tut-day.is-outside .tut-day-num {
-  color: #cbd5e1;
-  font-weight: 500;
+.tut-day.is-outside .tut-day-num:not(.is-today-badge) {
+  color: #94a3b8;
+  font-weight: 600;
+}
+.tut-day.is-outside.is-single .tut-day-num:not(.is-today-badge),
+.tut-day.is-outside.is-multi .tut-day-num:not(.is-today-badge),
+.tut-day.is-outside.is-attended .tut-day-num:not(.is-today-badge),
+.tut-day.is-outside.is-makeup .tut-day-num:not(.is-today-badge) {
+  color: #475569;
 }
 .tut-day-num.is-today-badge {
   background: #2563eb;

@@ -91,12 +91,12 @@ import {
   getTutoringCurrentMonthKey,
   renderTutoringAdminSection,
   bindTutoringAdminEvents,
-} from './tutoring-admin.js?v=20261218b';
+} from './tutoring-admin.js?v=20261229a';
 import {
   getK12DefaultMonthKey,
   renderK12ProgressAdminSection,
   bindK12ProgressAdminEvents,
-} from './k12-progress-admin.js?v=20261219e';
+} from './k12-progress-admin.js?v=20261229a';
 import { mountAnimatedDropzone } from './ux-dropzone.js?v=20261124z2';
 import { attachJellyTabs, createSaveProgressBar } from './ux-effects.js?v=20261224a';
 import {

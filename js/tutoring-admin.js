@@ -190,10 +190,22 @@ function computeTutoringMonthData(student, monthKey, todayIso) {
     const dayNum = i - leadingEmpty + 1;
     if (dayNum < 1 || dayNum > daysInMonth) {
       const d = new Date(year, month - 1, dayNum);
+      const iso = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+      const dow = d.getDay();
+      const fixedTime = schedByDow.has(dow) ? schedByDow.get(dow) : null;
+      const isAbsent = Boolean(fixedTime && absSet.has(iso));
+      const isElapsed = iso <= todayIso;
+      const makeups = makeupsByDate.get(iso) || [];
       cells.push({
         outside: true,
+        iso,
         day: d.getDate(),
-        iso: `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`,
+        dow,
+        fixedTime,
+        isAbsent,
+        isElapsed,
+        isToday: iso === todayIso,
+        makeups,
       });
     } else {
       const iso = `${year}-${pad2(month)}-${pad2(dayNum)}`;
@@ -409,16 +421,6 @@ export function renderTutoringAdminSection({ tutoring, state }) {
 }
 
 function renderCalendarCell(cell) {
-  if (cell.outside) {
-    return `
-      <div class="tut-day is-outside" aria-hidden="true">
-        <div class="tut-day-top">
-          <span class="tut-day-num">${cell.day}</span>
-        </div>
-      </div>
-    `;
-  }
-
   const hasFixed = Boolean(cell.fixedTime);
   const isAttendedFixed = hasFixed && !cell.isAbsent && cell.isElapsed;
   const isUpcomingFixed = hasFixed && !cell.isAbsent && !cell.isElapsed;
@@ -432,6 +434,7 @@ function renderCalendarCell(cell) {
   // - Absent day -> NO fill color at all (plain white!)
   // - Upcoming fixed day -> plain white with muted scheduled time
   const classes = ['tut-day'];
+  if (cell.outside) classes.push('is-outside');
   if (cell.isToday) classes.push('is-today');
   if (hasMakeup) {
     classes.push('is-makeup');

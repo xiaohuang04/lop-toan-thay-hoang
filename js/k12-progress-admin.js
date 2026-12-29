@@ -110,13 +110,21 @@ function buildCalendarCells(monthKey, todayIso) {
   const year = Number(yStr) || 2026;
   const month = Number(mStr) || 1;
   const daysInMonth = new Date(year, month, 0).getDate();
-  const prevMonthDays = new Date(year, month - 1, 0).getDate();
   const firstDow = new Date(year, month - 1, 1).getDay();
   const lead = firstDow === 0 ? 6 : firstDow - 1;
 
   const cells = [];
   for (let i = lead - 1; i >= 0; i--) {
-    cells.push({ outside: true, day: prevMonthDays - i });
+    const d = new Date(year, month - 1, -i);
+    const iso = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+    cells.push({
+      outside: true,
+      day: d.getDate(),
+      month: d.getMonth() + 1,
+      iso,
+      dow: d.getDay(),
+      isToday: iso === todayIso,
+    });
   }
   for (let day = 1; day <= daysInMonth; day++) {
     const iso = `${year}-${pad2(month)}-${pad2(day)}`;
@@ -124,6 +132,7 @@ function buildCalendarCells(monthKey, todayIso) {
     cells.push({
       outside: false,
       day,
+      month,
       iso,
       dow,
       isToday: iso === todayIso,
@@ -131,7 +140,16 @@ function buildCalendarCells(monthKey, todayIso) {
   }
   let nextDay = 1;
   while (cells.length % 7 !== 0) {
-    cells.push({ outside: true, day: nextDay++ });
+    const d = new Date(year, month, nextDay++);
+    const iso = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+    cells.push({
+      outside: true,
+      day: d.getDate(),
+      month: d.getMonth() + 1,
+      iso,
+      dow: d.getDay(),
+      isToday: iso === todayIso,
+    });
   }
   return { year, month, daysInMonth, cells };
 }
@@ -145,36 +163,33 @@ export function renderK12ProgressAdminSection({ k12Progress, state }) {
   const currentMonthKey = todayIso.slice(0, 7);
   const isCurrentMonth = monthKey === currentMonthKey;
 
-  const { month, cells } = buildCalendarCells(monthKey, todayIso);
-  const sessions = getMonthSessions(data, monthKey);
+  const { cells } = buildCalendarCells(monthKey, todayIso);
+  const prevMonthKey = shiftMonthKey(monthKey, -1);
+  const nextMonthKey = shiftMonthKey(monthKey, 1);
+  const visibleSessions = [
+    ...getMonthSessions(data, prevMonthKey),
+    ...getMonthSessions(data, monthKey),
+    ...getMonthSessions(data, nextMonthKey),
+  ];
   const defColorInfo = COLOR_MAP[data.defaultColor] || COLOR_PRESETS[0];
 
   const fixedByDow = new Map();
   data.fixedSchedule.forEach((item) => fixedByDow.set(Number(item.dow), item));
 
   const sessionsByDate = new Map();
-  sessions.forEach((s) => {
+  visibleSessions.forEach((s) => {
     if (!sessionsByDate.has(s.date)) sessionsByDate.set(s.date, []);
     sessionsByDate.get(s.date).push(s);
   });
 
   const gridHtml = cells
     .map((cell) => {
-      if (cell.outside) {
-        return `
-          <div class="tut-day k12-day is-outside" aria-hidden="true">
-            <div class="tut-day-top">
-              <span class="tut-day-num">${cell.day}</span>
-            </div>
-          </div>
-        `;
-      }
-
+      const outsideCls = cell.outside ? 'is-outside' : '';
       const daySessions = sessionsByDate.get(cell.iso) || [];
       const fixedRule = fixedByDow.get(cell.dow) || null;
       const numHtml = `<span class="tut-day-num ${cell.isToday ? 'is-today-badge' : ''}">${cell.day}</span>`;
       const addBtnHtml = `
-        <button type="button" class="k12-day-plus" data-k12-add-date="${escapeAttr(cell.iso)}" title="Thêm buổi ngày ${cell.day}/${month}" aria-label="Thêm buổi ngày ${cell.day}/${month}">
+        <button type="button" class="k12-day-plus" data-k12-add-date="${escapeAttr(cell.iso)}" title="Thêm buổi ngày ${cell.day}/${cell.month}" aria-label="Thêm buổi ngày ${cell.day}/${cell.month}">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
           </svg>
@@ -188,7 +203,7 @@ export function renderK12ProgressAdminSection({ k12Progress, state }) {
         const showTime = Boolean(s.time) && !(fixedRule && fixedRule.time === s.time);
         const hasBody = Boolean(showTime || s.title || s.note);
         return `
-          <div class="tut-day k12-day is-single k12-c-${colId} ${cell.isToday ? 'is-today' : ''}" data-k12-edit-sess="${escapeAttr(s.id)}">
+          <div class="tut-day k12-day is-single k12-c-${colId} ${outsideCls} ${cell.isToday ? 'is-today' : ''}" data-k12-edit-sess="${escapeAttr(s.id)}">
             <div class="tut-day-top">
               ${numHtml}
               ${addBtnHtml}
@@ -222,7 +237,7 @@ export function renderK12ProgressAdminSection({ k12Progress, state }) {
           })
           .join('');
         return `
-          <div class="tut-day k12-day is-multi ${cell.isToday ? 'is-today' : ''}" data-k12-day-cell="${escapeAttr(cell.iso)}">
+          <div class="tut-day k12-day is-multi ${outsideCls} ${cell.isToday ? 'is-today' : ''}" data-k12-day-cell="${escapeAttr(cell.iso)}">
             <div class="tut-day-top">
               ${numHtml}
               ${addBtnHtml}
@@ -234,12 +249,12 @@ export function renderK12ProgressAdminSection({ k12Progress, state }) {
 
       // Empty day
       return `
-        <div class="tut-day k12-day is-empty ${fixedRule ? 'is-fixed-empty' : ''} ${cell.isToday ? 'is-today' : ''}" data-k12-add-date="${escapeAttr(cell.iso)}">
+        <div class="tut-day k12-day is-empty ${outsideCls} ${!cell.outside && fixedRule ? 'is-fixed-empty' : ''} ${cell.isToday ? 'is-today' : ''}" data-k12-add-date="${escapeAttr(cell.iso)}">
           <div class="tut-day-top">
             ${numHtml}
             ${addBtnHtml}
           </div>
-          ${fixedRule ? `<div class="k12-empty-cue">+ Ghi bài</div>` : ''}
+          ${!cell.outside && fixedRule ? `<div class="k12-empty-cue">+ Ghi bài</div>` : ''}
         </div>
       `;
     })
@@ -452,7 +467,8 @@ export function bindK12ProgressAdminEvents({
 
         m.querySelector('#btnK12DeleteSess')?.addEventListener('click', async () => {
           const draft = cloneK12Data(k12Progress);
-          const mRec = ensureMonthObj(draft, monthKey);
+          const sessMonth = session?.date ? session.date.slice(0, 7) : monthKey;
+          const mRec = ensureMonthObj(draft, sessMonth);
           mRec.sessions = mRec.sessions.filter((x) => x.id !== session.id);
           closeModal();
           await onSaveK12Progress(draft, 'Đã xóa buổi dạy khỏi lịch tháng.');
@@ -492,7 +508,10 @@ export function bindK12ProgressAdminEvents({
           } else {
             targetRec.sessions.push(nextObj);
           }
-          state.k12Month = targetMonth;
+          const visibleMonths = new Set([shiftMonthKey(monthKey, -1), monthKey, shiftMonthKey(monthKey, 1)]);
+          if (!visibleMonths.has(targetMonth)) {
+            state.k12Month = targetMonth;
+          }
           closeModal();
           await onSaveK12Progress(draft, isEdit ? 'Đã cập nhật buổi dạy.' : 'Đã thêm buổi dạy vào lịch Khối 12.');
         });
@@ -659,13 +678,18 @@ export function bindK12ProgressAdminEvents({
     });
   });
 
-  // Click session tile or sub-card to edit
+  // Click session tile or sub-card to edit (searches active + adjacent visible months)
+  const visibleSearchSessions = [
+    ...getMonthSessions(data, shiftMonthKey(monthKey, -1)),
+    ...getMonthSessions(data, monthKey),
+    ...getMonthSessions(data, shiftMonthKey(monthKey, 1)),
+  ];
   rootEl.querySelectorAll('[data-k12-edit-sess]').forEach((el) => {
     el.addEventListener('click', (e) => {
       if (e.target.closest('[data-k12-add-date]')) return;
       e.stopPropagation();
       const sid = el.getAttribute('data-k12-edit-sess');
-      const sess = getMonthSessions(data, monthKey).find((x) => x.id === sid);
+      const sess = visibleSearchSessions.find((x) => x.id === sid);
       if (sess) openSessionModal({ session: sess });
     });
   });
